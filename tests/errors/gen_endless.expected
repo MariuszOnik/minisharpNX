@@ -1,0 +1,1 @@
+compile error: line 1: generic type name too long; does a generic class use itself with ever bigger type arguments?

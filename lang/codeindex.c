@@ -396,18 +396,27 @@ static int has_word(const char* list, const char* w) {
 }
 
 /* the classes a member of 'type' can come from: the class itself, then its base classes and interfaces */
+/* the length of a type's name without its type arguments: "Stack<int>" -> 5 */
+static int name_len(const char* s, int len) {
+    const char* lt = memchr(s, '<', len);
+    return lt ? (int)(lt - s) : len;
+}
+
 static int lineage(const CodeIndex* ci, const char* type, const char** out, int max) {
     int n = 0;
     if (max > 0) out[n++] = type;
     for (int q = 0; q < n && n < max; q++) {
-        int k = -1;
-        for (int i = 0; i < ci->nclasses; i++) if (!strcmp(ci->cls[i].name, out[q])) { k = i; break; }
+        int k = -1, ql = name_len(out[q], (int)strlen(out[q]));
+        for (int i = 0; i < ci->nclasses; i++)
+            if ((int)strlen(ci->cls[i].name) == ql && !memcmp(ci->cls[i].name, out[q], ql)) { k = i; break; }
         if (k < 0) continue;
+        if (q == 0 && out[0] != ci->cls[k].name) out[0] = ci->cls[k].name;     /* Stack<int>: its members are Stack's */
         for (const char* b = ci->cls[k].bases; *b && n < max; ) {
             const char* e = strchr(b, ' ');
             int len = e ? (int)(e - b) : (int)strlen(b);
+            int bl = name_len(b, len);
             for (int i = 0; i < ci->nclasses; i++)
-                if ((int)strlen(ci->cls[i].name) == len && !memcmp(ci->cls[i].name, b, len)) {
+                if ((int)strlen(ci->cls[i].name) == bl && !memcmp(ci->cls[i].name, b, bl)) {
                     int dup = 0;
                     for (int j = 0; j < n; j++) dup |= !strcmp(out[j], ci->cls[i].name);
                     if (!dup && n < max) out[n++] = ci->cls[i].name;

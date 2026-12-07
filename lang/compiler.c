@@ -374,11 +374,25 @@ static void collect(C* c, ProgramAST* ast) {
         k->base = -1;
         k->type = (Type*)arena_alloc(&c->A, sizeof(Type));
         k->type->k = d->isEnum ? T_ENUM : d->isStruct ? T_STRUCT : T_CLASS; k->type->cls = i;
-        if (d->nlen >= 32) cfail(c, d->line, "class name too long");
+        if (d->nlen >= 32 && !d->tmpl) cfail(c, d->line, "class name too long");
         /* a user class may reuse a built-in name (e.g. 'Game'); the user's class wins */
         for (int j = 0; j < i; j++)
             if (class_in(c, j, d->ns.s, d->ns.l, d->name, d->nlen))
                 cfail(c, d->line, "class '%s%s%.*s' is defined twice", d->ns.s, d->ns.l ? "." : "", d->nlen, d->name);
+    }
+
+    /* the type arguments of generic classes (Stack<Stack<int>> after Stack<int>: in the order they were made) */
+    for (int i = 0; i < nc; i++) {
+        ClassDecl* d = &ast->classes[i];
+        if (!d->tmpl) continue;
+        CClass* k = &c->classes[i];
+        k->targs = (Type**)arena_alloc(&c->A, sizeof(Type*) * d->ntp);
+        c->scope = d->site;
+        for (int q = 0; q < d->ntp; q++) {
+            Type* t = resolve_typenode(c, d->targs[q], 0);
+            if (t->k == T_VOID) cfail(c, d->targs[q]->line, "void cannot be a type argument");
+            k->targs[q] = t;
+        }
     }
 
     /* base class and interfaces */
@@ -390,7 +404,7 @@ static void collect(C* c, ProgramAST* ast) {
         if (k->isStruct && d->nbases) cfail(c, d->bases[0]->line, "a struct cannot derive from a class or implement an interface here; use a class");
         for (int j = 0; j < d->nbases; j++) {
             TypeNode* b = d->bases[j];
-            int bi = find_class(c, b->name, b->nlen);
+            int bi = b->nargs || type_param(c, b) ? generic_class(c, b) : find_class(c, b->name, b->nlen);
             if (bi < 0) cfail(c, b->line, "unknown class or interface '%.*s'%s", b->nlen, b->name, class_hint(c, b->name, b->nlen));
             if (bi == i) cfail(c, b->line, "'%.*s' cannot derive from itself", d->nlen, d->name);
             CClass* bk = &c->classes[bi];
@@ -939,6 +953,7 @@ static Program* compile(const char* src, char* err, int errlen, char* replDecls,
     modules_on(ast);
     add_sources(c, ast);
     lower_props(c, ast);
+    make_generics(c, ast);
     collect(c, ast);
     c->scope = -1;
     if (replDecls) {

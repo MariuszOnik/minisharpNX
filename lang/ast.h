@@ -63,7 +63,8 @@ enum {
     E_STACK,                        /* compiler only: a value already on the stack (for a?.b) */
     E_INTERP,                       /* $"...": args = the parts in order; text pieces are E_STRING with prefix = 1 */
     E_SEQ,                          /* a, b: only in the first and the third part of 'for' (each part a statement) */
-    E_THROW                         /* 'throw a' as an expression: after '??', in '?:' and in '=> throw a' */
+    E_THROW,                        /* 'throw a' as an expression: after '??', in '?:' and in '=> throw a' */
+    E_DEFAULT                       /* default(T) (tn = T), or 'default' alone (tn NULL: the type comes from where it goes) */
 };
 
 typedef struct Expr Expr;
@@ -138,7 +139,7 @@ typedef struct {
 /* a namespace name with dots, e.g. "Lib.Monsters"; in a class's 'usings' an entry with alias = 'using G = Lib.Monsters;'
  * (G stands for the namespace or class s), without alias = 'using Lib.Monsters;' */
 typedef struct { const char* s; int l; const char* alias; int alen; } NsName;
-typedef struct {
+typedef struct ClassDecl {
     int line; const char* name; int nlen;
     NsName ns;                              /* namespace it is declared in (l = 0: the global one) */
     NsName* usings; int nusings;            /* 'using X;' in effect where it is declared (its file and namespace blocks) */
@@ -151,6 +152,12 @@ typedef struct {
     const char *s0, *s1;                    /* source text from the first attribute or modifier to the closing '}' */
     int order;                              /* [Order(n)]: its Main/Update/Draw run before the ones of higher numbers (0 by default) */
     int fromSource;                         /* added by ms_register_source, not written in the program */
+    /* generics: a template 'class Stack<T, U>' has ntp type parameters (tps[i] / tpl[i]: names). The compiler makes
+       one class for each set of type arguments the program uses (an instance: name "Stack<int>", tmpl = the template,
+       targs = the arguments as written, site = the class where they are written, whose names they use); the instance
+       shares the template's members, and T in them means targs[i]. */
+    const char** tps; int* tpl; int ntp;
+    struct ClassDecl* tmpl; TypeNode** targs; int site;
 } ClassDecl;
 typedef struct { ClassDecl* classes; int nclasses; int nlambdas; } ProgramAST;
 
@@ -159,6 +166,8 @@ typedef struct {
     Arena* A;
     jmp_buf* jb;
     char* err; int errlen;
+    /* Stack<int>.Count: the name 'Stack<int>' (an E_NAME whose text is the whole type) and its TypeNode */
+    TypeNode** gnames; int ngnames, gcap;
 } ParseCtx;
 
 /* Both functions longjmp to ctx->jb on error, after writing ctx->err. */

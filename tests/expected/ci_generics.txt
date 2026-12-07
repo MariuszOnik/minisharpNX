@@ -1,0 +1,2 @@
+Main.cs:14: Stos<int> -> items Count Push Pop
+Main.cs:16: Stos<string> -> Push

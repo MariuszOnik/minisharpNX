@@ -192,6 +192,10 @@ int small_const(Type* t, Expr* e) { return type_small(t) && e->k == E_INT && e->
 void expr_to(C* c, Expr* e, Type* t, int line, const char* what) {
     if (e->k == E_THROW) cfail(c, e->line, "'throw' can be a value only after '?\?', in '?:' or after '=>'");
     if (t->k == T_FUNC && e->k == E_LAMBDA) { compile_lambda(c, e, t); return; }
+    if (e->k == E_DEFAULT && !e->tn) {                  /* T x = default; */
+        if (t->k == T_VOID) cfail(c, line, "%s: 'default' needs a type here; write default(T)", what);
+        c->line = e->line; push_default(c, t); return;
+    }
     if (t->k == T_FUNC && method_group(c, e, t, line)) return;
     if (e->k == E_LAMBDA) cfail(c, line, "%s: a lambda cannot become %s", what, type_name(c, t));
     if (small_const(t, e)) { c->line = e->line; emit_op1(c, OP_ICONST, e->ival); return; }

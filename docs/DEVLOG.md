@@ -288,3 +288,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   paletę, a kolor cienia (RLE rodzaj 3) jest z nagłówka obrazka tylko przy jego własnej palecie, inaczej kolor 0.
   `tools/nx_ftp.sh`: `md5sum` w Git Bashu daje `*ścieżka` – push nie wysyłał nowych testów; poprawione,
   plus `--disable-epsv`. Prawdziwa konsola: 293 ok. Testy PC 527, yuzu 295.
+- 2026-12-07: N1.5a – własne klasy generyczne (`class Stos<T>`, `struct`, interfejsy, kilka parametrów, `where`
+  czytane bez sprawdzania, `Stos<int>.Pole`, `default(T)` i samo `default`). Monomorfizacja jak w C#: `lang/comp_generic.c`
+  przed `collect` zbiera każde użyte `Nazwa<argumenty>` (także wewnątrz instancji) i dokłada klasę „Stos<int>”, która
+  dzieli AST z szablonem; `T` rozwiązuje `resolve_typenode` przez `CClass.targs` klasy w zasięgu. Edytor podpowiada
+  składowe `Stos<int>` (bez podstawiania `T` w typach zwracanych). Testy PC 544 ok; rozdział 23.

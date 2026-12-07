@@ -79,7 +79,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        ZIP, w środku `.spr` – format w `D:\Programowanie\FreeFT\src\game\sprite_legacy.cpp`, część danych w gzipie),
        klatki zapisane do `.bmp`. W repo i CI tylko sztuczny plik w tym formacie (pliki gry są chronione), prawdziwe
        pliki – test ręczny u użytkownika (`C:\Program Files (x86)\Steam\steamapps\common\Fallout Tactics`).
-5. [ ] **Własne generyki**: `class Stos<T>`, metody `T Max<T>(...)` (bez ograniczeń `where` na start).
+5. [ ] **Własne generyki** (fundament pod LINQ), krokami:
+       a. [x] klasy/struktury/interfejsy generyczne (`class Stos<T>`, `Para<K, V>`, `Stos<int>.Pole`, `default(T)`,
+          `default`) – zrobione 2026-12-07 (monomorfizacja: `lang/comp_generic.c`; `where` czytane, niesprawdzane);
+       b. [ ] metody generyczne `T Max<T>(T a, T b)` z wnioskowaniem typów z argumentów (`Max(3, 5)`) i jawnie `Max<int>(...)`;
+       c. [ ] ograniczenia `where T : class / struct / new() / IFoo / Baza` – sprawdzane przy użyciu, `new T()`;
+          `IComparable<T>`/`CompareTo` dla `int`, `float`, `string`;
+       d. [ ] `IEnumerable<T>` (List, tablice, własne klasy z `yield return`) i `Func<T, R>` jako zwykłe typy
+          w parametrach metod generycznych – wtedy LINQ to biblioteka w MiniSharpie (`lib/`), jak strumienie.
 6. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
        Sum Min Max ToList ToArray` (zachłannie, bez leniwego `IEnumerable`).
 7. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
@@ -135,7 +142,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 527 ok (`tools\test.ps1`). Switch w yuzu: 295 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 544 ok (`tools\test.ps1`). Switch w yuzu: 295 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
   dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 293 ok (2026-12-07, N1.4d); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
@@ -178,6 +185,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    Braki zauważone przy N1.4 (kandydaci do N1.8): `using` na klasie bez `IDisposable` kompiluje się;
    `byte/int.ToString("X2")` (formaty liczb); `Directory.GetFiles`; `long`; sumy kontrolne przy rozpakowaniu,
    gzip z kilku członów; czytanie ZIP (`.bos`) wprost – `DeflateStream` już jest, brakuje `ZipArchive`.
-1. **N1.5 własne generyki** (`class Stos<T>`, metody `T Max<T>(...)`, ograniczenia `where T : ...`) –
-   fundament pod LINQ (`IEnumerable<T>`, `Func<T, R>`).
+1. **N1.5 własne generyki** – (a) klasy generyczne zrobione 2026-12-07. Teraz **N1.5b metody generyczne**
+   (`static T Max<T>(T a, T b)`, wnioskowanie z argumentów). Wskazówki: parser – `<T>` po nazwie metody w deklaracji
+   i `Max<int>(...)` w wywołaniu (rozpoznanie jak `Stos<int>.` w `parse_primary_`, `ParseCtx.gnames`); kompilator –
+   monomorfizacja jak dla klas, ale instancje odkrywane dopiero przy kompilacji wywołań (typy argumentów), więc
+   potrzebna kolejka metod do skompilowania po bieżącej i rezerwa w `P->funcs` (dziś liczona z góry w `collect`).
+   Znane braki N1.5a: `where` niesprawdzane; kod szablonu, którego nikt nie użył, nie jest sprawdzany; printer
+   gubi `where`; `IEnumerator.MoveNext/Current` ręcznie (to korutyna) nie działa; `new T()` dla `T = int` = błąd.
 2. N1.6 LINQ (`Where`, `Select`, `OrderBy`, `First`, `Sum`, `ToList`...) na `List<T>`, tablicach i `IEnumerable<T>`.

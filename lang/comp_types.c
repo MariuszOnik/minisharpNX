@@ -329,6 +329,11 @@ static int find_qualified(C* c, const char* ns, int nsl, const char* n, int l) {
  * A name with dots is a full name (Lib.Item), relative to the namespaces around (Monsters.Troll inside Lib),
  * or an enum declared in a class (Player.State). */
 int find_class(C* c, const char* n0, int l0) {
+    if (memchr(n0, '<', l0)) {                          /* Stack<int> written before '.' (see ParseCtx.gnames) */
+        for (int i = 0; i < c->pc.ngnames; i++)
+            if (c->pc.gnames[i]->name == n0) return generic_class(c, c->pc.gnames[i]);
+        return -1;
+    }
     char buf[256]; const char* n = n0; int l = 0;
     for (int i = 0; i < l0 && l < (int)sizeof buf - 1; i++)           /* "Lib . Item" -> "Lib.Item" */
         if (n0[i] != ' ' && n0[i] != '\t' && n0[i] != '\r' && n0[i] != '\n') buf[l++] = n0[i];
@@ -523,6 +528,67 @@ int alloc_temp(C* c) {
     return slot;
 }
 
+/* T in an instance of a generic class: its argument (Stack<int>: T is int); NULL if tn is not a type parameter here */
+Type* type_param(C* c, TypeNode* tn) {
+    if (tn->base != TK_IDENT || tn->nargs || c->scope < 0 || c->scope >= c->nclasses) return NULL;
+    CClass* k = &c->classes[c->scope];
+    if (!k->targs) return NULL;
+    ClassDecl* d = k->decl;
+    for (int i = 0; i < d->ntp; i++)
+        if (nameeq(d->tps[i], d->tpl[i], tn->name, tn->nlen)) return k->targs[i];
+    return NULL;
+}
+
+/* a generic class of the program named like tn (without its namespace), with nargs type parameters */
+static struct ClassDecl* tmpl_named(C* c, TypeNode* tn, int* other) {
+    int i = tn->nlen;
+    while (i > 0 && tn->name[i - 1] != '.') i--;
+    const char* bn = tn->name + i; int bl = tn->nlen - i;
+    *other = -1;
+    for (int q = 0; q < c->ntmpl; q++) {
+        if (!nameeq(c->tmpls[q]->name, c->tmpls[q]->nlen, bn, bl)) continue;
+        if (c->tmpls[q]->ntp == tn->nargs) return c->tmpls[q];
+        *other = c->tmpls[q]->ntp;
+    }
+    return NULL;
+}
+
+/* the instance of a generic class that Name<args> means (the class index), from the types of its arguments */
+static int instance_of(C* c, TypeNode* tn) {
+    int other;
+    struct ClassDecl* t = tmpl_named(c, tn, &other);
+    if (!t) {
+        if (other >= 0) cfail(c, tn->line, "'%.*s' takes %d type argument%s", tn->nlen, tn->name, other, other == 1 ? "" : "s");
+        return -1;
+    }
+    Type* a[16];
+    if (tn->nargs > 16) cfail(c, tn->line, "too many type arguments");
+    for (int i = 0; i < tn->nargs; i++) {
+        a[i] = resolve_typenode(c, tn->args[i], 0);
+        if (a[i]->k == T_VOID) cfail(c, tn->line, "void cannot be a type argument");
+    }
+    for (int i = 0; i < c->nclasses; i++) {
+        CClass* k = &c->classes[i];
+        if (k->decl->tmpl != t || !k->targs) continue;
+        int same = 1;
+        for (int q = 0; q < tn->nargs && same; q++) same = k->targs[q] == a[q];
+        if (same) return i;
+    }
+    cfail(c, tn->line, "internal error: generic class '%.*s<...>' was not made", tn->nlen, tn->name);
+}
+
+int generic_class(C* c, TypeNode* tn) {
+    Type* t = tn->nargs ? NULL : type_param(c, tn);
+    if (t) {
+        if (t->k == T_CLASS || t->k == T_STRUCT || t->k == T_ENUM) return t->cls;
+        cfail(c, tn->line, "'%.*s' is %s here, not a class", tn->nlen, tn->name, type_name(c, t));
+    }
+    if (!tn->nargs) return -1;
+    int ci = instance_of(c, tn);
+    if (ci < 0) cfail(c, tn->line, "'%.*s' is not a generic class", tn->nlen, tn->name);
+    return ci;
+}
+
 Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
     Type* t;
     switch (tn->base) {
@@ -537,6 +603,16 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
         case TK_KUSHORT: t = &tUShort; break;
         case TK_VOID: t = &tVoid; break;
         default: {
+            Type* tp = type_param(c, tn);
+            if (tp) {
+                t = tp;
+                if (tn->rect && (tp->k == T_ARRAY)) cfail(c, tn->line, "%.*s[,] with %.*s = an array is not supported", tn->nlen, tn->name, tn->nlen, tn->name);
+                break;
+            }
+            if (tn->nargs && c->ntmpl) {                /* Stack<int>: a generic class of the program */
+                int gi = instance_of(c, tn);
+                if (gi >= 0) { t = c->classes[gi].type; break; }
+            }
             if (namecs(tn->name, tn->nlen, "Dictionary") || namecs(tn->name, tn->nlen, "KeyValuePair")) {
                 if (!tn->arg2 || tn->nargs > 2) cfail(c, tn->line, "write both types: %.*s<string, int>, ...", tn->nlen, tn->name);
                 Type* kt = resolve_typenode(c, tn->arg, 0);
@@ -576,11 +652,17 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
                 t = func_of(c, ps, np, ret);
                 break;
             }
-            if (tn->arg) cfail(c, tn->line, "'%.*s' is not generic (only List<T> is)", tn->nlen, tn->name);
+            if (tn->arg) cfail(c, tn->line, "'%.*s' is not generic", tn->nlen, tn->name);
             /* IEnumerator (iterator methods) and Coroutine (what StartCoroutine returns) are the same thing here */
             if (namecs(tn->name, tn->nlen, "IEnumerator") || namecs(tn->name, tn->nlen, "Coroutine")) { t = &tCoro; break; }
             int ci = find_class(c, tn->name, tn->nlen);         /* Item, Lib.Item, Player.State (an enum in a class) */
-            if (ci < 0) cfail(c, tn->line, "unknown type '%.*s'%s", tn->nlen, tn->name, class_hint(c, tn->name, tn->nlen));
+            if (ci < 0) {
+                int other;
+                if (tmpl_named(c, tn, &other) == NULL && other > 0)
+                    cfail(c, tn->line, "'%.*s' is generic: write its type argument%s, e.g. %.*s<int%s>", tn->nlen, tn->name,
+                          other == 1 ? "" : "s", tn->nlen, tn->name, other == 1 ? "" : ", int");
+                cfail(c, tn->line, "unknown type '%.*s'%s", tn->nlen, tn->name, class_hint(c, tn->name, tn->nlen));
+            }
             t = c->classes[ci].type;
         }
     }

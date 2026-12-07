@@ -43,6 +43,7 @@ typedef struct {
     int* ifaces; int nifaces;                   /* interfaces listed after ':' (for an interface: the ones it extends) */
     int isInterface, isAbstract, isEnum, isStruct, state;   /* state: hierarchy walk (0 new, 1 visiting, 2 done) */
     int* vtable;                                /* [nsel]: function, -1 not there, -2 abstract */
+    Type** targs;                               /* an instance of a generic class (decl->tmpl): its type arguments */
 } CClass;
 
 /* depth: 0 for the method, 1 inside a lambda, 2 in a lambda inside that...
@@ -110,6 +111,7 @@ typedef struct {
     int replCls;
     char* replDecls; int replDeclsCap;          /* "static int x; " for each of them */
     int replPrint;                              /* native Console.WriteLine(x) */
+    struct ClassDecl** tmpls; int ntmpl;        /* generic classes (templates, not compiled themselves) */
 } C;
 
 /* what a name resolves to (resolve_name) */
@@ -177,6 +179,11 @@ int enum_of(C* c, Expr* e);
 int is_const_field(CField* f);
 void check_out_params(C* c, MethodDecl* d);
 void args_for_m(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro);
+
+/* generic classes (comp_generic.c, comp_types.c) */
+void make_generics(C* c, ProgramAST* ast);      /* adds a class for every Name<args> the program uses */
+int generic_class(C* c, TypeNode* tn);          /* the class of Name<args>, or of T bound to a class; -1: tn is neither */
+Type* type_param(C* c, TypeNode* tn);           /* the argument that type parameter tn means here, or NULL */
 
 /* expressions (comp_expr.c) */
 void coerce(C* c, Type* from, Type* to, int line, const char* what);

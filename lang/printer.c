@@ -287,6 +287,7 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
             } else expr(b, e->a, P_UNARY, level);
             break;
         case E_THROW: puts_(b, "throw "); expr(b, e->a, P_ASSIGN, level); break;
+        case E_DEFAULT: puts_(b, "default"); if (e->tn) { putc_(b, '('); ms_print_type(b, e->tn); putc_(b, ')'); } break;
         case E_LAMBDA:
             if (e->nparams == 1 && !e->params[0].tn) put(b, e->params[0].name, e->params[0].nlen);
             else {
@@ -531,6 +532,8 @@ static void class_decl(MsBuf* b, ClassDecl* cd, int ci) {
     if (cd->isAbstract) puts_(b, "abstract ");
     puts_(b, cd->isInterface ? "interface " : cd->isStruct ? "struct " : "class ");
     put(b, cd->name, cd->nlen);
+    for (int i = 0; i < cd->ntp; i++) { puts_(b, i ? ", " : "<"); put(b, cd->tps[i], cd->tpl[i]); }
+    if (cd->ntp) putc_(b, '>');
     for (int i = 0; i < cd->nbases; i++) { puts_(b, i ? ", " : " : "); ms_print_type(b, cd->bases[i]); }
     puts_(b, " {\n");
     for (int i = 0; i < cd->nfields; i++) field(b, &cd->fields[i], ci);
@@ -593,7 +596,7 @@ void ms_print_program(MsBuf* b, ProgramAST* prog) {
 
 ProgramAST* ms_parse_text(Arena* A, const char* src, char* err, int errlen) {
     jmp_buf jb;
-    ParseCtx c = { A, &jb, err, errlen };
+    ParseCtx c = { A, &jb, err, errlen, NULL, 0, 0 };
     if (setjmp(jb)) return NULL;
     int n; Token* t = ms_lex(&c, src, &n);
     /* not 'return ms_parse(...)': as a tail call this frame (the setjmp target) would be gone before a longjmp */

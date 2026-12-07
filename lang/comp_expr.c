@@ -480,6 +480,14 @@ Type* compile_expr(C* c, Expr* e) {
         }
         case E_SEQ: cfail(c, e->line, "a list with ',' is allowed only in the first and the last part of 'for'");
         case E_THROW: cfail(c, e->line, "'throw' can be a value only after '?\?', in '?:' or after '=>'");
+        case E_DEFAULT: {
+            if (!e->tn) cfail(c, e->line, "'default' alone needs a type from where it goes (T x = default;); write default(T) here");
+            Type* t = resolve_typenode(c, e->tn, 0);
+            if (t->k == T_VOID) cfail(c, e->line, "default(void) has no value");
+            c->line = e->line;
+            push_default(c, t);
+            return t;
+        }
         case E_NULL: emit_op(c, OP_NULL); return &tNull;
         case E_STRING: emit_op1(c, OP_SCONST, add_string(c, e->name, e->nlen)); return &tString;
         case E_INTERP: {                        /* $"a{x}b" is "a" + x + "b"; it starts with a text piece, so a null string gives "" */
@@ -672,7 +680,8 @@ Type* compile_expr(C* c, Expr* e) {
             if (namecs(e->tn->name, e->tn->nlen, "WaitForSeconds") || namecs(e->tn->name, e->tn->nlen, "WaitForSecondsRealtime") ||
                 namecs(e->tn->name, e->tn->nlen, "WaitForEndOfFrame"))
                 cfail(c, e->line, "'new %.*s(...)' can only be used in 'yield return'", e->tn->nlen, e->tn->name);
-            int ci = find_class(c, e->tn->name, e->tn->nlen);
+            int ci = generic_class(c, e->tn);                 /* new Stack<int>(), new T() */
+            if (ci < 0) ci = find_class(c, e->tn->name, e->tn->nlen);
             if (ci < 0) {
                 if (is_builtin_class(e->tn->name, e->tn->nlen)) cfail(c, e->line, "'%.*s' is built-in and cannot be created", e->tn->nlen, e->tn->name);
                 cfail(c, e->line, "unknown class '%.*s'%s", e->tn->nlen, e->tn->name, class_hint(c, e->tn->name, e->tn->nlen));
@@ -880,8 +889,11 @@ Type* compile_expr(C* c, Expr* e) {
             Type* ct = compile_expr(c, e->a);
             need_bool(c, ct, e->line, "condition of '?:'");
             if (e->b->k == E_THROW && e->c->k == E_THROW) cfail(c, e->line, "only one side of '?:' can be 'throw'");
-            Type* tb = e->b->k == E_THROW ? NULL : peek_type(c, e->b);
-            Type* tc = e->c->k == E_THROW ? tb : peek_type(c, e->c);
+            /* 'throw' and 'default' alone take the type of the other side */
+            int nb = e->b->k == E_THROW || (e->b->k == E_DEFAULT && !e->b->tn), nc = e->c->k == E_THROW || (e->c->k == E_DEFAULT && !e->c->tn);
+            if (nb && nc) cfail(c, e->line, "'?:' needs a type from one of its sides (both are 'throw' or 'default')");
+            Type* tb = nb ? NULL : peek_type(c, e->b);
+            Type* tc = nc ? tb : peek_type(c, e->c);
             if (!tb) tb = tc;
             Type* t;
             if (tb == tc) t = tb;

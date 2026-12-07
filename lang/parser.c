@@ -559,6 +559,17 @@ static Expr* parse_new(P* p, int line) {
         next(p);
         parse_type_args(p, tn);
         if (at(p, TK_LBRACK)) goto array;       /* new List<int>[4], new Func<int, int>[] { ... } */
+        int last = tn->nlen;                    /* the name without its namespace */
+        while (last > 0 && tn->name[last - 1] != '.') last--;
+        const char* bn = tn->name + last; int bl = tn->nlen - last;
+        if (!((bl == 4 && !memcmp(bn, "List", 4)) || (bl == 10 && !memcmp(bn, "Dictionary", 10)))) {
+            /* new Stack<int>(...): a generic class of the program */
+            if (!at(p, TK_LPAREN)) fail(p->c, line, "expected '(' after 'new %.*s<...>'", t->len, t->start);
+            Expr* e = mkexpr(p, E_NEW, line);
+            e->tn = tn;
+            e->args = parse_args(p, &e->nargs);
+            return e;
+        }
         Expr* e = mkexpr(p, E_NEWLIST, line);
         e->tn = tn;
         if (at(p, TK_LPAREN)) {
@@ -690,10 +701,28 @@ static Expr* parse_primary_(P* p) {
             int L; e->name = unescape(p, t, &L); e->nlen = L;
             return e;
         }
-        case TK_IDENT: e = mkexpr(p, E_NAME, t->line); e->name = t->start; e->nlen = t->len; return e;
+        case TK_IDENT:
+            e = mkexpr(p, E_NAME, t->line); e->name = t->start; e->nlen = t->len;
+            if (at(p, TK_LT)) {                         /* Stack<int>.Count: a generic class before '.' */
+                int j = skip_type(p, p->pos - 1);
+                if (j > 0 && p->t[j - 1].kind == TK_GT && p->t[j].kind == TK_DOT) {
+                    p->pos--;
+                    TypeNode* tn = parse_type(p);
+                    if (tn->dims || !tn->nargs) fail(p->c, t->line, "expected a generic class before '.'");
+                    e->nlen = (int)(prev_end(p) - t->start);
+                    e->tn = tn;
+                    p->c->gnames = (TypeNode**)arena_grow(p->c->A, p->c->gnames, p->c->ngnames, &p->c->gcap, sizeof(TypeNode*));
+                    p->c->gnames[p->c->ngnames++] = tn;
+                }
+            }
+            return e;
         case TK_INTERP: return parse_interp(p, t);
         case TK_NEW: return parse_new(p, t->line);
         case TK_THROW: e = mkexpr(p, E_THROW, t->line); e->a = parse_expr(p); return e;   /* x ?? throw new E() */
+        case TK_DEFAULT:                                /* default(T), or 'default' alone: T x = default; */
+            e = mkexpr(p, E_DEFAULT, t->line);
+            if (accept(p, TK_LPAREN)) { e->tn = parse_type(p); expect(p, TK_RPAREN); }
+            return e;
         case TK_LPAREN: e = parse_expr(p); expect(p, TK_RPAREN); return e;
         case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR: case TK_KBYTE: case TK_KSBYTE: case TK_KSHORT: case TK_KUSHORT:
             /* int.Parse(s), char.IsDigit(c), string.IsNullOrEmpty(s): the type works like a built-in class */
@@ -1444,19 +1473,54 @@ static void parse_property(P* p, PropDecl* pr) {
     }
 }
 
+/* 'where T : class, new()' after the type parameters (one 'where' for each parameter). Read and checked for
+   its form only: a class gets made for each set of type arguments, so the code is checked with them. */
+static void skip_where(P* p, ClassDecl* cd) {
+    for (;;) {
+        Token* w = peek(p);
+        if (!(w->kind == TK_IDENT && w->len == 5 && !memcmp(w->start, "where", 5) && peekn(p, 1)->kind == TK_IDENT)) return;
+        next(p);
+        Token* tp = expect(p, TK_IDENT);
+        int found = 0;
+        for (int i = 0; i < cd->ntp; i++) found |= cd->tpl[i] == tp->len && !memcmp(cd->tps[i], tp->start, tp->len);
+        if (!found) fail(p->c, tp->line, "'%.*s' is not a type parameter of '%.*s'", tp->len, tp->start, cd->nlen, cd->name);
+        expect(p, TK_COLON);
+        do {
+            if (accept(p, TK_CLASS) || accept(p, TK_STRUCT)) continue;
+            if (accept(p, TK_NEW)) { expect(p, TK_LPAREN); expect(p, TK_RPAREN); continue; }
+            parse_type(p);
+        } while (accept(p, TK_COMMA));
+    }
+}
+
 static void parse_class(P* p, ClassDecl* cd) {
     Token* id = expect(p, TK_IDENT);
     cd->name = id->start; cd->nlen = id->len; cd->line = id->line;
-    if (at(p, TK_LT)) fail(p->c, id->line, "generic classes are not supported");
+    if (accept(p, TK_LT)) {                                 /* class Stack<T, U> */
+        int cap = 0, cap2 = 0;
+        do {
+            Token* tp = expect(p, TK_IDENT);
+            for (int i = 0; i < cd->ntp; i++)
+                if (cd->tpl[i] == tp->len && !memcmp(cd->tps[i], tp->start, tp->len))
+                    fail(p->c, tp->line, "type parameter '%.*s' is listed twice", tp->len, tp->start);
+            if (tp->len == cd->nlen && !memcmp(tp->start, cd->name, cd->nlen))
+                fail(p->c, tp->line, "a type parameter cannot have the name of its class");
+            cd->tps = (const char**)arena_grow(p->c->A, cd->tps, cd->ntp, &cap, sizeof(const char*));
+            cd->tpl = (int*)arena_grow(p->c->A, cd->tpl, cd->ntp, &cap2, sizeof(int));
+            cd->tps[cd->ntp] = tp->start; cd->tpl[cd->ntp] = tp->len; cd->ntp++;
+        } while (accept(p, TK_COMMA));
+        expect(p, TK_GT);
+    }
     if (accept(p, TK_COLON)) {
         int bcap = 0;
         do {
             cd->bases = (TypeNode**)arena_grow(p->c->A, cd->bases, cd->nbases, &bcap, sizeof(TypeNode*));
             TypeNode* b = parse_type(p);
-            if (b->base != TK_IDENT || b->dims || b->arg) fail(p->c, b->line, "a class can only derive from a class or an interface");
+            if (b->base != TK_IDENT || b->dims) fail(p->c, b->line, "a class can only derive from a class or an interface");
             cd->bases[cd->nbases++] = b;
         } while (accept(p, TK_COMMA));
     }
+    skip_where(p, cd);
     const char* what = cd->isInterface ? "interface" : cd->isStruct ? "struct" : "class";
     p->inInterface = cd->isInterface;
     expect(p, TK_LBRACE);

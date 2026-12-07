@@ -1,0 +1,188 @@
+# Klasy generyczne: Stos<T>
+
+`List<int>` i `List<string>` to ta sama klasa `List`, tylko z innym typem w nawiasach ostrych. Takie klasy
+nazywamy **generycznymi**. Możesz pisać własne: raz piszesz klasę z literą `T` zamiast typu, a potem używasz jej
+z dowolnym typem.
+
+## Pierwsza klasa generyczna
+
+```cs
+class Pudelko<T>
+{
+    T zawartosc;
+
+    public void Wloz(T rzecz) { zawartosc = rzecz; }
+    public T Wyjmij() { return zawartosc; }
+}
+
+class Program
+{
+    static void Main()
+    {
+        Pudelko<int> liczby = new Pudelko<int>();
+        liczby.Wloz(42);
+        Console.WriteLine(liczby.Wyjmij() + 1);
+
+        Pudelko<string> napisy = new Pudelko<string>();
+        napisy.Wloz("kot");
+        Console.WriteLine(napisy.Wyjmij().ToUpper());
+    }
+}
+```
+
+```wynik
+43
+KOT
+```
+
+- `class Pudelko<T>`: `T` to **parametr typu**, czyli miejsce na typ, który wybierze ten, kto użyje klasy.
+- W `Pudelko<int>` każde `T` znaczy `int`, a w `Pudelko<string>` znaczy `string`.
+- Kompilator pilnuje typów: do `Pudelko<int>` nie włożysz napisu, a `Wyjmij()` od razu zwraca `int`.
+
+## Stos
+
+Stos to kolekcja, w której ostatni włożony element wychodzi pierwszy, jak talerze w stosie. Oto stos dla
+dowolnego typu:
+
+```cs
+class Stos<T>
+{
+    List<T> elementy = new List<T>();
+
+    public int Count => elementy.Count;
+
+    public void Push(T x) { elementy.Add(x); }
+
+    public T Pop()
+    {
+        if (elementy.Count == 0) throw new InvalidOperationException("stos jest pusty");
+        T x = elementy[elementy.Count - 1];
+        elementy.RemoveAt(elementy.Count - 1);
+        return x;
+    }
+
+    public T Peek() => elementy.Count > 0 ? elementy[elementy.Count - 1] : default;
+}
+
+class Program
+{
+    static void Main()
+    {
+        var ruchy = new Stos<string>();
+        ruchy.Push("w lewo");
+        ruchy.Push("skok");
+        ruchy.Push("w prawo");
+        Console.WriteLine("cofam: " + ruchy.Pop());
+        Console.WriteLine("teraz na górze: " + ruchy.Peek());
+        Console.WriteLine("zostało: " + ruchy.Count);
+    }
+}
+```
+
+```wynik
+cofam: w prawo
+teraz na górze: skok
+zostało: 2
+```
+
+- `default` to wartość domyślna typu: `0` dla `int`, `false` dla `bool`, `null` dla klas i napisów.
+  Gdy typ nie wynika z miejsca, napisz go: `default(T)`.
+
+## Kilka parametrów typu
+
+Klasa może mieć więcej parametrów, np. para dwóch wartości różnych typów:
+
+```cs
+class Para<A, B>
+{
+    public A Pierwszy;
+    public B Drugi;
+    public Para(A a, B b) { Pierwszy = a; Drugi = b; }
+    public Para<B, A> Zamien() => new Para<B, A>(Drugi, Pierwszy);
+    public override string ToString() => "(" + Pierwszy + ", " + Drugi + ")";
+}
+
+class Program
+{
+    static void Main()
+    {
+        var wynik = new Para<string, int>("Ala", 120);
+        Console.WriteLine(wynik);
+        Console.WriteLine(wynik.Zamien());
+    }
+}
+```
+
+```wynik
+(Ala, 120)
+(120, Ala)
+```
+
+## Dziedziczenie i interfejsy
+
+Klasa może dziedziczyć z klasy generycznej z konkretnym typem (`class Wyniki : Stos<int>`) albo dalej z `T`.
+Interfejsy też mogą być generyczne:
+
+```cs
+interface IKontener<T>
+{
+    void Dodaj(T x);
+    int Ile { get; }
+}
+
+class Worek<T> : IKontener<T>
+{
+    List<T> rzeczy = new List<T>();
+    public void Dodaj(T x) { rzeczy.Add(x); }
+    public int Ile => rzeczy.Count;
+}
+
+class Program
+{
+    static void Wypelnij(IKontener<int> k)
+    {
+        for (int i = 0; i < 3; i++) k.Dodaj(i);
+    }
+
+    static void Main()
+    {
+        Worek<int> w = new Worek<int>();
+        Wypelnij(w);
+        Console.WriteLine(w.Ile);
+    }
+}
+```
+
+```wynik
+3
+```
+
+## Pola statyczne
+
+Każdy typ w nawiasach daje osobną klasę, więc `Licznik<int>` i `Licznik<string>` mają **osobne** pola statyczne:
+
+```cs
+class Licznik<T>
+{
+    public static int Ile;
+}
+
+class Program
+{
+    static void Main()
+    {
+        Licznik<int>.Ile += 2;
+        Licznik<string>.Ile += 5;
+        Console.WriteLine(Licznik<int>.Ile + " " + Licznik<string>.Ile);
+    }
+}
+```
+
+```wynik
+2 5
+```
+
+> **Dla zaawansowanych:** `where T : class`, `where T : new()` i podobne ograniczenia można już pisać, ale na razie
+> nie są sprawdzane. Kompilator tworzy osobną klasę dla każdego zestawu typów (`Stos<int>`, `Stos<string>`) i sprawdza
+> jej kod z tymi typami. Dlatego błąd w klasie generycznej pokaże się dopiero wtedy, gdy jej użyjesz. Metody
+> generyczne (`T Max<T>(T a, T b)`) będą w następnej wersji.

@@ -1,0 +1,1 @@
+compile error: line 1: 'default' alone needs a type from where it goes (T x = default;); write default(T) here
