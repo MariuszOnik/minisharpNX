@@ -93,7 +93,7 @@ static void test_complete(void) {
 
     cur = open1(svc, "class Game { static void Main() { Conso| } }");
     n = svc_complete(svc, 0, cur, &start, out, 8);
-    check(n == 2 && has_word(out, n, "Console") && has_word(out, n, "ConsoleColor"), "a built-in class (and the library's enum ConsoleColor)");
+    check(n == 4 && has_word(out, n, "Console") && has_word(out, n, "ConsoleColor") && has_word(out, n, "ConsoleKey") && has_word(out, n, "ConsoleKeyInfo"), "a built-in class (and the library types ConsoleColor, ConsoleKey, ConsoleKeyInfo)");
 
     cur = open1(svc, "class Game { static void Main() { Vector2 v = new Vector2(1, 2); v.mag| } }");
     n = svc_complete(svc, 0, cur, &start, out, 8);

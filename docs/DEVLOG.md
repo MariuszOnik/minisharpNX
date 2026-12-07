@@ -327,3 +327,5 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-07 N1.9 (część 2): formaty liczb jak w .NET (niezmienna kultura) – `{x,5:F2}` w `$""` (parser zamienia dziurę na `string.__Fmt`), `x.ToString("X2")`, `string.Format` z `{0,-5:N0}`; `StringBuilder` jako klasa C# w `lib/format.c`.
 
 - 2026-12-07 N1.9 (część 3): indeksery `this[...]` (1–2 parametry, get/set, `=>`, virtual/override, w interfejsach, `base[i]`). Parser robi z nich metody `get_Item`/`set_Item` (flaga `indexer` – drukarka składa je z powrotem), kompilator `LV_INDEXER`.
+
+- 2026-12-07 N1.9 (część 4): porównywanie napisów w kolejności polskiej (`coll_weight` w `lang/vm.c`: ą po a, ł po l, ż na końcu, małe przed wielkimi) – `Sort`, `CompareTo`, `OrderBy`; `Console.ReadKey` (na razie pierwszy znak linii od hosta), `ConsoleKey`, `ConsoleKeyInfo`, `CursorVisible`.

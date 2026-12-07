@@ -246,6 +246,37 @@ Console.Write("@");
 > `--grid`), `Clear` i `SetCursorPosition` nic nie robią, a kolory są tylko zapamiętywane. Pozycja spoza ekranu to
 > błąd, jak wyjątek w C#. Na ekranie 3DS konsola ma 40 kolumn i 20 wierszy.
 
+## Jeden klawisz: ReadKey
+
+```cs
+class Program
+{
+    static void Main()
+    {
+        Console.WriteLine("t = tak, n = nie");
+        ConsoleKeyInfo k = Console.ReadKey(true);
+        if (k.Key == ConsoleKey.T) Console.WriteLine("Tak!");
+        else Console.WriteLine("Wybrano: " + k.KeyChar);
+    }
+}
+```
+
+```wejscie
+t
+```
+
+```wynik
+t = tak, n = nie
+t
+Tak!
+```
+
+`Key` to nazwa klawisza (`ConsoleKey.A`…`Z`, `D0`…`D9`, `Enter`, `Spacebar`), `KeyChar` – wpisany znak.
+
+> **Uwaga:** na razie `ReadKey` czyta linię (jak `ReadLine`) i bierze jej pierwszy znak – pusta linia to `Enter`.
+> Na Switchu pokazuje się klawiatura ekranowa. Pojedyncze klawisze i przyciski pada dojdą razem z obsługą wejścia
+> platformy. `Console.CursorVisible = false;` jest dozwolone, ale jeszcze nic nie zmienia.
+
 ## W terminalu
 
 W terminalu `ReadLine` też działa: następna linia, którą wpiszesz, jest odpowiedzią, a nie nowym poleceniem.

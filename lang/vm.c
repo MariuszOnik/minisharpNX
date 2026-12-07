@@ -1072,16 +1072,35 @@ static MS_COLD int deleg_op(VM* vm, int remove, Value a, Value b, Value* out) {
 }
 
 /* ================= sorting ================= */
+/* the place of a character in the Polish order (as .NET sorts with the pl-PL culture): spaces and punctuation, then
+   digits, then letters a ą b c ć d e ę ... ł ... ń ó ... ś ... ź ż (case ignored here) */
+static int coll_weight(int cp) {
+    static const int pl[] = { 'a', 0x105, 'b', 'c', 0x107, 'd', 'e', 0x119, 'f', 'g', 'h', 'i', 'j', 'k', 'l', 0x142, 'm', 'n',
+                              0x144, 'o', 0xF3, 'p', 'q', 'r', 's', 0x15B, 't', 'u', 'v', 'w', 'x', 'y', 'z', 0x17A, 0x17C };
+    if (cp >= '0' && cp <= '9') return 0x1000 + cp;
+    int l = ms_char_lower(cp);
+    for (int i = 0; i < (int)(sizeof pl / sizeof pl[0]); i++) if (pl[i] == l) return 0x2000 + i;
+    if (ms_char_is_letter(cp)) return 0x3000 + l;
+    return cp;                                          /* space, punctuation, symbols: before digits */
+}
 static int text_compare(ObjString* a, ObjString* b) {
-    /* close to .NET's default (culture) order for ASCII: letters ignoring case first, then lower case before upper */
-    int n = a->len < b->len ? a->len : b->len;
-    for (int i = 0; i < n; i++) {
-        int x = tolower((unsigned char)a->chars[i]), y = tolower((unsigned char)b->chars[i]);
-        if (x != y) return x < y ? -1 : 1;
+    /* first the letters in the Polish order ignoring case, then a shorter text first, then lower case before upper */
+    int i = 0, j = 0;
+    while (i < a->len && j < b->len) {
+        int da, db;
+        int x = ms_utf8_decode(a->chars + i, a->len - i, &da), y = ms_utf8_decode(b->chars + j, b->len - j, &db);
+        int wx = coll_weight(x), wy = coll_weight(y);
+        if (wx != wy) return wx < wy ? -1 : 1;
+        i += da; j += db;
     }
-    if (a->len != b->len) return a->len < b->len ? -1 : 1;
-    for (int i = 0; i < n; i++)
-        if (a->chars[i] != b->chars[i]) return islower((unsigned char)a->chars[i]) ? -1 : 1;
+    if (i < a->len || j < b->len) return i < a->len ? 1 : -1;
+    i = j = 0;
+    while (i < a->len && j < b->len) {
+        int da, db;
+        int x = ms_utf8_decode(a->chars + i, a->len - i, &da), y = ms_utf8_decode(b->chars + j, b->len - j, &db);
+        if (x != y) return ms_char_lower(x) == x ? -1 : 1;
+        i += da; j += db;
+    }
     return 0;
 }
 static int value_compare(Value a, Value b) {

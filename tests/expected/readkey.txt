@@ -1,0 +1,4 @@
+Naciśnij klawisz:
+A a False
+Enter
+siedem

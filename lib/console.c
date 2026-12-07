@@ -97,6 +97,33 @@ static const char CONSOLE_SRC[] =
     "        get { return (ConsoleColor)Console.__GetBackground(); }\n"
     "        set { Console.__SetBackground((int)value); }\n"
     "    }\n"
+    "    public static bool CursorVisible { get; set; } = true;\n"
+    /* ReadKey: for now a line from the host (like ReadLine; on the Switch the on-screen keyboard), its first character;
+       an empty line (or none) is Enter. Single keys and buttons come with the input of the platform. */
+    "    public static ConsoleKeyInfo ReadKey() => ReadKey(false);\n"
+    "    public static ConsoleKeyInfo ReadKey(bool intercept)\n"
+    "    {\n"
+    "        string s = Console.ReadLine();\n"
+    "        if (s == null || s.Length == 0) return new ConsoleKeyInfo('\\r', ConsoleKey.Enter);\n"
+    "        char c = s[0];\n"
+    "        char u = char.ToUpper(c);\n"
+    "        ConsoleKey k = (ConsoleKey)0;\n"
+    "        if (u >= 'A' && u <= 'Z') k = (ConsoleKey)(int)u;\n"
+    "        else if (c >= '0' && c <= '9') k = (ConsoleKey)(int)c;\n"
+    "        else if (c == ' ') k = ConsoleKey.Spacebar;\n"
+    "        else if (c == '\\t') k = ConsoleKey.Tab;\n"
+    "        return new ConsoleKeyInfo(c, k);\n"
+    "    }\n"
+    "}\n"
+    "enum ConsoleKey { Backspace = 8, Tab = 9, Enter = 13, Escape = 27, Spacebar = 32, PageUp = 33, PageDown = 34, End = 35,\n"
+    "    Home = 36, LeftArrow = 37, UpArrow = 38, RightArrow = 39, DownArrow = 40, Delete = 46,\n"
+    "    D0 = 48, D1, D2, D3, D4, D5, D6, D7, D8, D9,\n"
+    "    A = 65, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z }\n"
+    "struct ConsoleKeyInfo\n"
+    "{\n"
+    "    public char KeyChar { get; }\n"
+    "    public ConsoleKey Key { get; }\n"
+    "    public ConsoleKeyInfo(char keyChar, ConsoleKey key) { KeyChar = keyChar; Key = key; }\n"
     "}\n";
 
 void lib_register_console(void) { MS_REGISTER(console); ms_register_source(CONSOLE_SRC); }
