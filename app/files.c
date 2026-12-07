@@ -113,8 +113,9 @@ void files_scan(Files* fs) {
             snprintf(path, sizeof path, "%s/%s", fs->dir, nm);
             Entry* e = &fs->e[fs->n];
             if (is_dir(path)) {
-                if (!in_root(fs) || !strcmp(nm, "tests") || !strcmp(nm, "themes") || !strcmp(nm, "docs") || !strcmp(nm, "logs"))
-                    continue;                                   /* projects are one level deep; app folders are not projects */
+                if (!in_root(fs) || !strcmp(nm, "tests") || !strcmp(nm, "themes") || !strcmp(nm, "docs") || !strcmp(nm, "logs")
+                    || !strcmp(nm, "lib"))
+                    continue;   /* projects are one level deep; app folders and lib/ (shared libraries: using X; finds lib/X) are not projects */
                 e->isDir = 1;
                 e->ncs = project_count_cs(path);
                 snprintf(e->name, sizeof e->name, "%s/", nm);

@@ -1,6 +1,9 @@
 /* MiniSharpNX - the first Nintendo Switch host (libnx text console), like the first 3DS build of MiniSharp2:
- *   A        run sdmc:/minisharpnx/main.cs (made on the first start); Console output on the screen and in the log,
- *            Console.ReadLine asks with the system keyboard (swkbd)
+ *   menu     the programs and projects of sdmc:/minisharpnx (app/files.c: a .cs file = a program, a folder with .cs
+ *            files = a project, all its files compiled together; lib/<Name> = shared libraries found by 'using Name;')
+ *   Up/Down  choose, L/R a page; A run it: Console output on the screen and in the log, Console.ReadLine asks with the
+ *            system keyboard (swkbd); Y read the card again (after copying files by FTP)
+ *   On the first start main.cs, the project example/ and the library lib/Score are made.
  *   X        the tests from sdmc:/minisharpnx/tests/ (the .cs files there and in errors/, the folders in projects/),
  *            each result to tests/out/<name>.txt (stdout and errors together, like 2>&1 on the PC);
  *            tools/nx_tests.sh compares them with tests/expected/ on the PC
@@ -17,6 +20,7 @@
 #include "modules.h"
 #include "project.h"
 #include "gfx.h"
+#include "files.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -275,15 +279,91 @@ static void ensure_main(void) {
     fclose(f);
 }
 
+/* the example project and shared library, made once (when lib/ is missing) */
+static void write_new(const char* path, const char* text) {
+    FILE* f = fopen(path, "r");
+    if (f) { fclose(f); return; }
+    if ((f = fopen(path, "w"))) { fputs(text, f); fclose(f); }
+}
+static void ensure_example(void) {
+    struct stat st;
+    if (!stat(APP_DIR "/lib", &st)) return;
+    mkdir(APP_DIR "/lib", 0777);
+    mkdir(APP_DIR "/lib/Score", 0777);
+    write_new(APP_DIR "/lib/Score/Score.cs",
+        "// A shared library: every project gets it with 'using Score;' (the folder lib/Score next to the projects).\n"
+        "namespace Score\n{\n    static class Points\n    {\n"
+        "        public static int ForHit(int damage) { return damage * 10; }\n    }\n}\n");
+    mkdir(APP_DIR "/example", 0777);
+    write_new(APP_DIR "/example/Program.cs",
+        "// A project is a folder: all its .cs files are compiled together (Player is in Player.cs).\n"
+        "using System;\nusing Score;\n\nclass Program\n{\n    static void Main()\n    {\n"
+        "        Player p = new Player(\"Ada\");\n        p.Hit(3);\n        p.Hit(5);\n"
+        "        Console.WriteLine(p.name + \" has \" + p.score + \" points\");\n    }\n}\n");
+    write_new(APP_DIR "/example/Player.cs",
+        "using Score;\n\nclass Player\n{\n    public string name;\n    public int score;\n"
+        "    public Player(string name) { this.name = name; }\n"
+        "    public void Hit(int damage) { score += Points.ForHit(damage); }\n}\n");
+}
+
+/* the menu: the list of app/files.c (projects first, then programs) with the chosen one marked */
+#define MENU_ROWS 30
+static Files* g_files;
+static int g_sel, g_top;
+
+/* the full path of entry i ("Game/" -> APP_DIR/Game); returns 1 for a project */
+static int entry_path(int i, char* path, size_t cap) {
+    const char* nm = files_name(g_files, i);
+    int isProj = nm[0] && nm[strlen(nm) - 1] == '/';
+    snprintf(path, cap, APP_DIR "/%.*s", (int)strlen(nm) - isProj, nm);
+    return isProj;
+}
+
 static void menu(const char* status) {
+    files_scan(g_files);
+    int n = files_count(g_files);
+    if (g_sel >= n) g_sel = n ? n - 1 : 0;
+    if (g_sel < 0) g_sel = 0;
+    if (g_sel < g_top) g_top = g_sel;
+    if (g_sel >= g_top + MENU_ROWS) g_top = g_sel - MENU_ROWS + 1;
     consoleClear();
-    printf("MiniSharpNX  (" BUILD_ID ")\n\n");
-    printf("  A  run " MAIN_CS "\n");
-    printf("  X  run the tests from " TESTS_DIR "\n");
-    printf("  +  quit\n\n");
+    printf("MiniSharpNX  (" BUILD_ID ")   " APP_DIR "\n\n");
+    printf("  Up/Down choose   A run   Y read the card again   X tests   + quit\n");
     printf("  (+ and - held = Stop a running program)\n\n");
-    if (status && *status) printf("%s\n", status);
+    if (!n) printf("  (no programs: put a .cs file or a project folder in " APP_DIR ")\n");
+    for (int i = g_top; i < n && i < g_top + MENU_ROWS; i++) {
+        char path[320];
+        int isProj = entry_path(i, path, sizeof path);
+        int ncs = isProj ? project_count_cs(path) : 0;
+        printf(i == g_sel ? "\x1b[7m > %-40s\x1b[0m" : "   %-40s", files_name(g_files, i));
+        if (isProj) {
+            if (ncs) printf("  project, %d file%s", ncs, ncs == 1 ? "" : "s");
+            else printf("  (no .cs files)");
+        }
+        printf("\n");
+    }
+    if (g_top + MENU_ROWS < n) printf("   ... %d more\n", n - g_top - MENU_ROWS);
+    if (status && *status) printf("\n%s\n", status);
     consoleUpdate(NULL);
+}
+
+/* runs the chosen program or project, then waits for A/B/+ */
+static void run_chosen(void) {
+    if (g_sel >= files_count(g_files)) return;
+    char path[320], line[400];
+    int isProj = entry_path(g_sel, path, sizeof path);
+    consoleClear();
+    snprintf(line, sizeof line, "--- run %s%s ---\n", path, isProj ? " (project)" : "");
+    log_write(line);
+    run(path, isProj, -1);
+    log_write("--- end ---\n");
+    printf("\n(A = back to the menu)\n");
+    consoleUpdate(NULL);
+    while (appletMainLoop()) {
+        padUpdate(&g_pad);
+        if (padGetButtonsDown(&g_pad) & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) break;
+        consoleUpdate(NULL);
+    }
 }
 
 int main(int argc, char** argv) {
@@ -295,6 +375,7 @@ int main(int argc, char** argv) {
     mkdir(APP_DIR, 0777);
     log_open();
     ensure_main();
+    ensure_example();
 
     ms_set_clock(frame_millis);
     lib_set_real_clock(real_millis);
@@ -315,25 +396,25 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    g_files = files_new(APP_DIR);
     char status[200] = "";
     menu(status);
     while (appletMainLoop()) {
         padUpdate(&g_pad);
         u64 down = padGetButtonsDown(&g_pad);
         if (down & HidNpadButton_Plus) break;
-        if (down & HidNpadButton_A) {
-            consoleClear();
-            log_write("--- run " MAIN_CS " ---\n");
-            run(MAIN_CS, 0, -1);
-            log_write("--- end ---\n");
-            printf("\n(A = back to the menu)\n");
-            consoleUpdate(NULL);
-            while (appletMainLoop()) {
-                padUpdate(&g_pad);
-                if (padGetButtonsDown(&g_pad) & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) break;
-                consoleUpdate(NULL);
-            }
+        int move = ((down & (HidNpadButton_Down | HidNpadButton_StickLDown)) ? 1 : 0)
+                 - ((down & (HidNpadButton_Up | HidNpadButton_StickLUp)) ? 1 : 0)
+                 + ((down & HidNpadButton_R) ? MENU_ROWS : 0) - ((down & HidNpadButton_L) ? MENU_ROWS : 0);
+        if (move) {
+            g_sel += move;
+            menu(status);
+        } else if (down & HidNpadButton_A) {
+            run_chosen();
             status[0] = 0;
+            menu(status);
+        } else if (down & HidNpadButton_Y) {
+            snprintf(status, sizeof status, "the card was read again");
             menu(status);
         } else if (down & HidNpadButton_X) {
             int n = run_tests();
@@ -343,6 +424,7 @@ int main(int argc, char** argv) {
         }
         consoleUpdate(NULL);
     }
+    files_free(g_files);
     log_close();
     consoleExit(NULL);
     return 0;

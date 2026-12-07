@@ -70,17 +70,29 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        (bez indeksów `v[0]`, `Equals`/`GetHashCode` i niejawnej zamiany Vector2 ↔ Vector3 – brak w języku).
 3. [ ] **Wyjątki**: `throw`, `try`/`catch`/`finally`, `Exception` z `Message`; błędy VM (indeks poza zakresem,
        `null`, dzielenie przez 0) jako wyjątki do złapania (`IndexOutOfRangeException`, `NullReferenceException`…).
-4. [ ] **Własne generyki**: `class Stos<T>`, metody `T Max<T>(...)` (bez ograniczeń `where` na start).
-5. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
+4. [ ] **Pliki binarne** (przesunięte przed generyki – decyzja 2026-12-07): `byte` i `byte[]` (z dawnego punktu 8),
+       `File.ReadAllBytes/WriteAllBytes/ReadAllText/WriteAllText/Exists`, `FileStream` (`Seek`, `Position`, `Length`),
+       `BinaryReader` (`ReadByte ReadBytes ReadInt16 ReadUInt16 ReadInt32 ReadSingle`, `EndOfStreamException`),
+       `BinaryWriter`, `MemoryStream`, `GZipStream` (natywnie: zlib z `lib/third_party/stb_image.h`). Ścieżki względem
+       folderu programu/projektu. Na koniec przykład-projekt: czytnik sprajtów Fallout Tactics (archiwa `core/*.bos` to
+       ZIP, w środku `.spr` – format w `D:\Programowanie\FreeFT\src\game\sprite_legacy.cpp`, część danych w gzipie),
+       klatki zapisane do `.bmp`. W repo i CI tylko sztuczny plik w tym formacie (pliki gry są chronione), prawdziwe
+       pliki – test ręczny u użytkownika (`C:\Program Files (x86)\Steam\steamapps\common\Fallout Tactics`).
+5. [ ] **Własne generyki**: `class Stos<T>`, metody `T Max<T>(...)` (bez ograniczeń `where` na start).
+6. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
        Sum Min Max ToList ToArray` (zachłannie, bez leniwego `IEnumerable`).
-6. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
-7. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long`; `byte` (pliki binarne).
-       **Do decyzji**: wariant „łagodny” opisany w „Do decyzji użytkownika” niżej.
-8. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
-       `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku.
-9. [ ] Biblioteka: `File`/`Directory`/`Path` (z `stdio`), potem `Audio` (logika w `lib/`, backend platformy).
+7. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
+8. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long` (`byte` – punkt 4).
+       Wariant „łagodny” zatwierdzony (niżej, „Decyzje użytkownika”).
+9. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
+       `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku,
+       indeksery `this[int i]`, `object`/`Equals`, operatory konwersji `implicit`/`explicit`.
+10. [ ] Biblioteka: `Directory`/`Path`, potem `Audio` (logika w `lib/`, backend platformy).
 
 ### N2 – platforma Switch (ekran, wejście, dźwięk)
+- [x] Menu hosta (konsola tekstowa): lista programów `.cs` i projektów (folderów) z `sdmc:/minisharpnx`
+      (`app/files.c`), góra/dół/L/R, A = uruchom, Y = odśwież; `lib/<Nazwa>` = wspólne biblioteki (`using Nazwa;`),
+      przy pierwszym starcie przykład `example/` + `lib/Score` – zrobione 2026-12-07.
 - [ ] Backend `GfxBackend` na Switchu i PC: **SDL2 + `SDL_Renderer`** (decyzja 2026-12-07) –
       `Gfx.Layout(Layout.Fill)` = 1280×720, dwa ekrany 3DS jako widoki logiczne; czcionka TTF (polskie litery).
 - [ ] `Input`: Joy-Cony / Pro Controller (mapowanie `Btn.*`, `ZL`/`ZR`, gałki), dotyk w trybie przenośnym.
@@ -93,10 +105,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - [ ] Edytor grafu Bolt (`imgui-node-editor`), model i generator w C (`graph/`).
 
 ## Decyzje użytkownika
-- 2026-12-07: **baza minisharp2 potwierdzona**; **kolejność N1 potwierdzona** (operatory → Vector → wyjątki → generyki → LINQ → wzorce).
+- 2026-12-07: **baza minisharp2 potwierdzona**; **kolejność N1 potwierdzona** (operatory → Vector → wyjątki → pliki binarne → generyki → LINQ → wzorce).
 - 2026-12-07: repo na GitHubie https://github.com/MariuszOnik/minisharpNX – każdy commit od razu `git push`;
   Actions (`.github/workflows/build.yml`): testy PC, `.nro`, przy pushu na `main` wydanie `build-<nr>` jako najnowsze
   (`/releases/latest`). Po pushu sprawdź, czy build przeszedł (API: `/repos/MariuszOnik/minisharpNX/actions/runs`).
+
+- 2026-12-07: **pliki binarne przed generykami** (nowy punkt N1.4: `byte`, `File`, `FileStream`, `BinaryReader`,
+  `MemoryStream`, `GZipStream`, przykład czytnika sprajtów Fallout Tactics); **wybór projektu w menu Switcha** od razu.
+  Układ karty: `sdmc:/minisharpnx/<Projekt>/`, pojedyncze programy `*.cs` obok, wspólne biblioteki `lib/<Nazwa>/`.
 
 - 2026-12-07: **`double` – wariant „łagodny” zatwierdzony** (N1.7, realizacja po LINQ): prawdziwy 64-bitowy `double`, `Math.*` zwraca `double` jak w C#, `Mathf`
   zostaje `float`; literał bez `f` przypisany do `float` dalej działa (`float x = 0.5;` – ułatwienie MiniSharpa),
@@ -131,6 +147,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - Poprawiony błąd REPL: `replVars` widoczne tylko w klasie `Repl` (`c->replCls`), wcześniej zasłaniały pola innych klas.
 - Braki języka zauważone przy wektorach (kandydaci do N1.8): indeksery `this[int i]`, typ `object` i `Equals(object)`,
   operatory konwersji `implicit`/`explicit`.
+- Menu hosta Switcha: lista programów i projektów z `app/files.c` (pomija `tests docs themes logs lib`); A = uruchom.
+  Sprawdzone w yuzu tylko tworzenie przykładu (przyciski menu – do sprawdzenia na konsoli).
 - Host Switcha to na razie tylko konsola tekstowa libnx (`platform/switch/main_switch.c`): bez grafiki i wejścia
   dla gier – to etap N2.
 - Środowisko: gcc w `C:\msys64\mingw64` (pacman); `gh` nie jest zainstalowany – stan CI przez `curl` do API.
@@ -144,4 +162,4 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    zobacz, jak VM zgłasza błędy (`ms_vm_fail` w `lang/vm.c`) i jak działa zagnieżdżone wywołanie (ToString, lambdy
    w Sort, korutyny) – wyjątek musi przejść przez te granice albo dać czytelny błąd. `Exception` jako klasa ze źródła
    (`ms_register_source`). Testy `tests/exceptions.cs`, `tests/errors/`, rozdział w `sdk/docs/`.
-2. N1.4 własne generyki (`class Stos<T>`).
+2. N1.4 pliki binarne (opis w N1 wyżej), potem N1.5 generyki.

@@ -258,3 +258,7 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   Podpowiedzi edytora widzą teraz klasy ze źródeł biblioteki (własna klasa projektu o tej samej nazwie je zasłania).
   Poprawka starego błędu: zmienne terminala (`var x`) zasłaniały pola `x` we wszystkich klasach, nie tylko w `Repl`.
   Testy PC 469 ok, yuzu 264 ok; rozdział 20 „Wektory”.
+- 2026-12-07: Decyzja: pliki binarne (`byte`, `File`, `BinaryReader`, `GZipStream`) przesunięte przed generyki (N1.4),
+  z przykładem czytnika sprajtów Fallout Tactics. Menu hosta Switcha: lista programów i projektów z `sdmc:/minisharpnx`
+  (`app/files.c`, który teraz pomija też `lib/`), A uruchamia, Y odświeża; przy pierwszym starcie przykład `example/`
+  i biblioteka `lib/Score` (`using Score;`). Testy PC 469 ok; w yuzu sprawdzone tworzenie przykładu.
