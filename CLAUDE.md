@@ -27,6 +27,9 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
 - **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
 - **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
   `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.
+- **Prawdziwa konsola – FTP:** ftpd na Switchu pod `192.168.1.22:5000` (listing podaje pełne ścieżki).
+  `sh tools/nx_ftp.sh push` = `.nro` do `/switch/` + testy z plikiem `auto`; użytkownik zamyka ftpd i uruchamia
+  MiniSharpNX (albo Homebrew Menu → Y i `tools\nx_link.ps1`); potem ftpd i `sh tools/nx_ftp.sh pull` = wyniki + log + porównanie.
 - **Konsola przez Wi-Fi:** `tools\nx_link.ps1 [adres]` (nxlink -s; na Switchu Homebrew Menu → Y) – wyjście na żywo na PC.
   Log hosta zawsze też w `sdmc:/minisharpnx/log.txt` (w yuzu: `%APPDATA%\yuzu\sdmc\minisharpnx\log.txt`).
   Bash: `C:\msys64\usr\bin\bash.exe -lc "cd /d/Programowanie/minisharpNx && ..."`.
