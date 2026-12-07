@@ -71,7 +71,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 3. [x] **Wyjątki** – zrobione 2026-12-07: `throw`, `throw;`, `try`/`catch (T e) when (...)`/`finally`, `throw` jako
        wyrażenie (`??`, `?:`, `=>`), klasy w `lib/exception.c` (Exception, ArgumentException, …); błędy VM i funkcji
        wbudowanych to wyjątki do złapania (bez `yield` w try/catch/finally i bez `StackTrace`).
-4. [ ] **Pliki binarne** (przesunięte przed generyki – decyzja 2026-12-07): `byte` i `byte[]` (z dawnego punktu 8),
+4. [x] **Pliki binarne** – zrobione 2026-12-07 (szczegóły w „Notatki techniczne”) (przesunięte przed generyki – decyzja 2026-12-07): `byte` i `byte[]` (z dawnego punktu 8),
        `File.ReadAllBytes/WriteAllBytes/ReadAllText/WriteAllText/Exists`, `FileStream` (`Seek`, `Position`, `Length`),
        `BinaryReader` (`ReadByte ReadBytes ReadInt16 ReadUInt16 ReadInt32 ReadSingle`, `EndOfStreamException`),
        `BinaryWriter`, `MemoryStream`, `GZipStream` (natywnie: zlib z `lib/third_party/stb_image.h`). Ścieżki względem
@@ -150,7 +150,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 561 ok (`tools\test.ps1`). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 641 ok (`tools\test.ps1`, N1.9 cz.4). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
   dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 293 ok (2026-12-07, N1.4d); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
@@ -182,7 +182,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-0. **N1.4 pliki binarne – zamknięte (2026-12-07).** (a) `byte`, `byte[]`; (b) `File`/`Directory`; (c) strumienie,
+1. **N1.9 – krotki**: `(int, int)`, `(int x, string s)`, `var (a, b) = ...`, `t.Item1`/nazwy pól, zwracanie
+   krotki z metody, zamiana `(a, b) = (b, a)`, porównanie `==`, wypisywanie `(1, 2)`.
+2. **N1.9 – `object`/`Equals`**, potem **`implicit`/`explicit`** → N1.9 zamknięte.
+3. **N1.10** – biblioteka: `Directory`/`Path`, potem `Audio`.
+4. **N2** – grafika i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
+5. **N3** – edytor (Dear ImGui).
+
+## Notatki techniczne z etapów (do zajrzenia przy pracy w danym miejscu)
+- **N1.4 pliki binarne (2026-12-07).** (a) `byte`, `byte[]`; (b) `File`/`Directory`; (c) strumienie,
    `IDisposable`, `using`, `sbyte/short/ushort`; (d) `lib/compress.c`: `GZipStream`/`ZLibStream`/`DeflateStream`
    (rozpakowanie stb_image, pakowanie własnym koderem: LZ77 + stałe kody Huffmana) i `Png.Save/Encode` (RGBA,
    filtr wybierany dla każdego wiersza); (e) przykład `sdk/examples/SprajtyFT` – czytnik sprajtów Fallout Tactics
@@ -193,21 +201,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    Braki zauważone przy N1.4 (kandydaci do N1.8): `using` na klasie bez `IDisposable` kompiluje się;
    `byte/int.ToString("X2")` (formaty liczb); `Directory.GetFiles`; `long`; sumy kontrolne przy rozpakowaniu,
    gzip z kilku członów; czytanie ZIP (`.bos`) wprost – `DeflateStream` już jest, brakuje `ZipArchive`.
-1. **N1.5 własne generyki** – (a) klasy i (b) metody generyczne zrobione 2026-12-07. Teraz **N1.5c ograniczenia**:
-   `where T : class / struct / new() / IFoo / Baza` sprawdzane przy tworzeniu instancji (klasy: `collect`, targs;
-   metody: `gen_instance` w `lang/comp_generic.c` – dziś `skip_where` w parserze tylko je czyta, trzeba je zapisać
-   w AST: `ClassDecl`/`MethodDecl`), `new T()`, `IComparable<T>`/`CompareTo` dla `int`, `float`, `string`
-   (wtedy `Max<T>(T a, T b) where T : IComparable<T> => a.CompareTo(b) > 0 ? a : b` z dokumentacji C# zadziała).
-   Jak działają metody generyczne (N1.5b): szablon = `GTmpl` (`C.gtmpls`, poza `CClass.methods`); `find_call` →
+- **N1.5 własne generyki (2026-12-07).** Jak działają metody generyczne (N1.5b): szablon = `GTmpl` (`C.gtmpls`, poza `CClass.methods`); `find_call` →
    `gen_cands` wnioskuje typy (`unify` po kształcie TypeNode: `T`, `T[]`, `List<T>`, `Dictionary`, `Func/Action`,
    klasy generyczne i ich bazy; potem lambdy: `peek_lambda` z wynikiem `tInfer`), `pick_overload` (nie-generyczna
    wygrywa remis), `gen_instance` robi instancję „Max<int>” z nowym slotem (`new_func`: `P->funcs` rośnie przez
    realloc, stąd indeksy zamiast wskaźników w `peek_type`/`compile_lambda`), kolejka `C.ginst` kompilowana po
    `compile_static_init`; `C.gm` = instancja, której `T` rozwiązuje `type_param` (przed `T` klasy). `peek_type`
    cofa też instancje zrobione w podglądzie. Błąd w instancji ma dopisek `(in 'Dl<int>')`.
-   Znane braki: `where` niesprawdzane; nieużyty szablon nie jest sprawdzany; printer gubi `where`;
+   Znane braki: nieużyty szablon nie jest sprawdzany; printer gubi `where`;
    `IEnumerator.MoveNext/Current` ręcznie nie działa; `new T()` dla `T = int` = błąd; metoda generyczna nie może być
    virtual/abstract ani w interfejsie, ani wartością (`Func<int,int> f = Id<int>;`); `Stos<T>` z `T` metody działa
    tylko, gdy program pisze gdzieś indziej `Stos<int>` (klasy powstają przed kompilacją); edytor nie podstawia `T`
    w typie wyniku (`Narz.Id("a").` nic nie podpowiada).
-2. N1.6 LINQ (`Where`, `Select`, `OrderBy`, `First`, `Sum`, `ToList`...) na `List<T>`, tablicach i `IEnumerable<T>`.
