@@ -64,8 +64,14 @@ enum {
     E_INTERP,                       /* $"...": args = the parts in order; text pieces are E_STRING with prefix = 1 */
     E_SEQ,                          /* a, b: only in the first and the third part of 'for' (each part a statement) */
     E_THROW,                        /* 'throw a' as an expression: after '??', in '?:' and in '=> throw a' */
-    E_DEFAULT                       /* default(T) (tn = T), or 'default' alone (tn NULL: the type comes from where it goes) */
+    E_DEFAULT,                      /* default(T) (tn = T), or 'default' alone (tn NULL: the type comes from where it goes) */
+    E_PAT,                          /* a pattern (op = PK_*), after 'is', 'case' and in a switch expression's arm; c = its 'when' */
+    E_SWITCH                        /* a switch { pattern => value, ... }: args = E_PAIR arms (a = pattern, b = value) */
 };
+/* patterns: PK_CONST a = the value; PK_REL ival = TK_LT / TK_LE / TK_GT / TK_GE, a = the value; PK_TYPE tn [name];
+   PK_NAME tn and a: a name that is a type (Boss) or a constant (Dir.Up), the compiler decides; PK_VAR name;
+   PK_DISCARD _; PK_AND / PK_OR a, b; PK_NOT a; PK_PROPS [tn] { args: E_PAIR name = member, a = its pattern } [name] */
+enum { PK_CONST, PK_REL, PK_TYPE, PK_NAME, PK_VAR, PK_DISCARD, PK_AND, PK_OR, PK_NOT, PK_PROPS };
 
 typedef struct Expr Expr;
 struct Expr {

@@ -1,0 +1,1 @@
+compile error: line 1: '>' in a pattern works with numbers, chars and enums, not string

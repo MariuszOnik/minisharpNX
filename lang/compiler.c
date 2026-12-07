@@ -342,7 +342,7 @@ static int changes(Expr* e, const char* n, int l) {
         case E_ASSIGN: case E_INCDEC: if (root_is(e->a, n, l)) return 1; break;
         case E_CALL: if (e->a->k == E_MEMBER && root_is(e->a->a, n, l)) return 1; break;
         case E_OUT: if ((e->a && root_is(e->a, n, l)) || (e->prefix && nameeq(e->name, e->nlen, n, l))) return 1; break;
-        case E_IS: if (e->name && nameeq(e->name, e->nlen, n, l)) return 1; break;
+        case E_PAT: if (e->name && nameeq(e->name, e->nlen, n, l)) return 1; break;
         case E_LAMBDA: return uses_name(e->a, n, l) || uses_name_s(e->body, n, l);
     }
     if (changes(e->a, n, l) || changes(e->b, n, l) || changes(e->c, n, l)) return 1;

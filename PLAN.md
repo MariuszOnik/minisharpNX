@@ -92,7 +92,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 6. [x] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
        Sum Min Max ToList ToArray` – zrobione 2026-12-07, leniwie jak w .NET (`lib/linq.c`, metody rozszerzające;
        bez składni zapytań, `GroupBy`, `Join`, `ThenBy`).
-7. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
+7. [x] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`)
+       – zrobione 2026-12-07 (też relacyjne, `and/or/not`, wzorce właściwości; bez krotek i list).
 8. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long` (`byte` – punkt 4).
        Wariant „łagodny” zatwierdzony (niżej, „Decyzje użytkownika”).
 9. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,

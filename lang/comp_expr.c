@@ -556,31 +556,18 @@ Type* compile_expr(C* c, Expr* e) {
             emit_op1(c, OP_LOAD, 0);
             return c->classes[b].type;
         }
-        case E_IS: case E_AS: {
+        case E_IS: return compile_is(c, e);
+        case E_SWITCH: return compile_switch_expr(c, e);
+        case E_PAT: cfail(c, e->line, "a pattern can only be used after 'is', 'case' or in a switch expression");
+        case E_AS: {
             Type* t = compile_expr(c, e->a);
             c->line = e->line;
-            if (e->k == E_IS && !e->tn) {        /* is null / is not null */
-                if (!type_isref(t)) cfail(c, e->line, "%s can never be null", type_name(c, t));
-                emit_op(c, OP_NULL);
-                emit_op(c, e->op ? OP_RNE : OP_REQ);
-                return &tBool;
-            }
-            const char* w = e->k == E_IS ? "is" : "as";
+            const char* w = "as";
             Type* to = resolve_typenode(c, e->tn, 0);
             if (to->k != T_CLASS) cfail(c, e->line, "'%s' works with classes and interfaces, not %s", w, type_name(c, to));
             if (t->k != T_CLASS && t->k != T_NULL) cfail(c, e->line, "'%s' works with objects of classes, not %s", w, type_name(c, t));
-            if (e->k == E_AS) { emit_op2(c, OP_ISINST, to->cls, 1); return to; }
-            if (e->name) {                      /* x is Enemy en: en = x as Enemy; en != null */
-                emit_op2(c, OP_ISINST, to->cls, 1);
-                int slot = declare_local(c, e->name, e->nlen, to, e->line);
-                if (c->lastBoxed) { emit_op(c, OP_DUP); init_local(c, slot, 1); }
-                else emit_op1(c, OP_STORE, slot);
-                emit_op(c, OP_NULL); emit_op(c, OP_RNE);
-                return &tBool;
-            }
-            emit_op2(c, OP_ISINST, to->cls, 0);
-            if (e->op) emit_op(c, OP_NOT);
-            return &tBool;
+            emit_op2(c, OP_ISINST, to->cls, 1);
+            return to;
         }
 
         case E_NAME: {

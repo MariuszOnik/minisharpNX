@@ -34,7 +34,7 @@ static void scan_expr(C* c, Expr* e, NameList* uses, NameList* decls) {
         return;
     }
     if (e->k == E_NAME) nl_add(c, uses, e->name, e->nlen);
-    if ((e->k == E_OUT && e->prefix) || (e->k == E_IS && e->name)) nl_add(c, decls, e->name, e->nlen);
+    if ((e->k == E_OUT && e->prefix) || (e->k == E_PAT && e->name)) nl_add(c, decls, e->name, e->nlen);
     if (e->k == E_OUT) {                        /* F(ref x), F(out var y): the method gets the variable's cell */
         if (e->prefix) nl_add(c, &c->caps, e->name, e->nlen);
         else if (e->a && e->a->k == E_NAME) nl_add(c, &c->caps, e->a->name, e->a->nlen);

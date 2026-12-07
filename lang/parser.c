@@ -883,9 +883,137 @@ static int binprec(int k) {
     }
 }
 
+/* ---------- patterns: x is Boss b, case > 5 and < 10:, Kot { Imie: "Tom" } k => ... ---------- */
+static int is_word(Token* t, const char* w) { int l = (int)strlen(w); return t->kind == TK_IDENT && t->len == l && !memcmp(t->start, w, l); }
+static Expr* parse_pattern(P* p, int cprec);
+/* can this token continue an expression after a name? (then 'Dir.Up + 1' is a constant, not a type) */
+static int continues_expr(int k) {
+    return k == TK_PLUS || k == TK_MINUS || k == TK_STAR || k == TK_SLASH || k == TK_PERCENT || k == TK_SHL || k == TK_LPAREN ||
+           k == TK_LBRACK || k == TK_DOT || k == TK_PIPE || k == TK_CARET || k == TK_INC || k == TK_DEC;
+}
+static Expr* parse_props(P* p, Expr* e, int cprec) {     /* { Name: pattern, ... } (at '{'); e->op = PK_PROPS */
+    expect(p, TK_LBRACE);
+    int cap = 0;
+    while (!at(p, TK_RBRACE)) {
+        Token* id = expect(p, TK_IDENT);
+        expect(p, TK_COLON);
+        Expr* pr = mkexpr(p, E_PAIR, id->line);
+        pr->name = id->start; pr->nlen = id->len;
+        pr->a = parse_pattern(p, cprec);
+        e->args = (Expr**)arena_grow(p->c->A, e->args, e->nargs, &cap, sizeof(Expr*));
+        e->args[e->nargs++] = pr;
+        if (!accept(p, TK_COMMA)) break;
+    }
+    expect(p, TK_RBRACE);
+    Token* n = peek(p);
+    if (n->kind == TK_IDENT && !is_word(n, "when") && !is_word(n, "and") && !is_word(n, "or")) { next(p); e->name = n->start; e->nlen = n->len; }
+    return e;
+}
+static Expr* parse_pat_primary(P* p, int cprec) {
+    Token* t = peek(p);
+    Expr* e = mkexpr(p, E_PAT, t->line);
+    if (is_word(t, "not")) { next(p); e->op = PK_NOT; e->a = parse_pat_primary(p, cprec); return e; }
+    if (at(p, TK_LPAREN) && !at_lambda(p)) {
+        int save = p->pos;
+        next(p);
+        Expr* in = parse_pattern(p, cprec);
+        if (accept(p, TK_RPAREN) && !continues_expr(peek(p)->kind)) return in;
+        p->pos = save;                                  /* (1 + 2) * 3: a constant */
+    }
+    if (at(p, TK_LBRACE)) { e->op = PK_PROPS; return parse_props(p, e, cprec); }
+    if (t->kind == TK_LT || t->kind == TK_LE || t->kind == TK_GT || t->kind == TK_GE) {
+        next(p);
+        e->op = PK_REL; e->ival = t->kind;
+        e->a = parse_binary(p, 8);
+        return e;
+    }
+    if (t->kind == TK_VAR && peekn(p, 1)->kind == TK_IDENT) {
+        next(p);
+        Token* id = next(p);
+        if (id->len == 1 && id->start[0] == '_') { e->op = PK_DISCARD; return e; }
+        e->op = PK_VAR; e->name = id->start; e->nlen = id->len;
+        return e;
+    }
+    if (t->kind == TK_IDENT && t->len == 1 && t->start[0] == '_' && !continues_expr(peekn(p, 1)->kind)) { next(p); e->op = PK_DISCARD; return e; }
+    int te = skip_type(p, p->pos);
+    if (te >= 0 && t->kind != TK_NULL) {
+        Token* n = &p->t[te];
+        int plain = te == p->pos + 1 || (t->kind == TK_IDENT && p->t[te - 1].kind == TK_IDENT);   /* a name (Lib.Item), no <> or [] */
+        if (n->kind == TK_IDENT && !is_word(n, "when") && !is_word(n, "and") && !is_word(n, "or")) {     /* Boss b */
+            e->op = PK_TYPE; e->tn = parse_type(p);
+            Token* id = next(p);
+            if (!(id->len == 1 && id->start[0] == '_')) { e->name = id->start; e->nlen = id->len; }
+            return e;
+        }
+        if (n->kind == TK_LBRACE) { e->op = PK_PROPS; e->tn = parse_type(p); return parse_props(p, e, cprec); }   /* Boss { Hp: 0 } */
+        if (!continues_expr(n->kind) && !(t->kind == TK_IDENT && n->kind == TK_LT)) {
+            if (!plain || is_type_kw(t->kind)) { e->op = PK_TYPE; e->tn = parse_type(p); return e; }   /* int, List<int>, T[] */
+            int st = p->pos;                            /* Boss (a type) or Dir.Up (a constant): the compiler knows */
+            e->op = PK_NAME;
+            e->a = parse_binary(p, cprec);
+            int end = p->pos;
+            p->pos = st;
+            e->tn = parse_type(p);
+            if (p->pos != end) { p->pos = end; e->op = PK_CONST; e->tn = NULL; }
+            return e;
+        }
+    }
+    e->op = PK_CONST;
+    e->a = parse_binary(p, cprec);
+    return e;
+}
+static Expr* parse_pat_and(P* p, int cprec) {
+    Expr* l = parse_pat_primary(p, cprec);
+    while (is_word(peek(p), "and")) {
+        Token* t = next(p);
+        Expr* e = mkexpr(p, E_PAT, t->line);
+        e->op = PK_AND; e->a = l; e->b = parse_pat_primary(p, cprec);
+        l = e;
+    }
+    return l;
+}
+/* cprec: how much of an expression a constant takes (after 'is' not '==' and '&&': x is 5 && ok) */
+static Expr* parse_pattern(P* p, int cprec) {
+    Expr* l = parse_pat_and(p, cprec);
+    while (is_word(peek(p), "or")) {
+        Token* t = next(p);
+        Expr* e = mkexpr(p, E_PAT, t->line);
+        e->op = PK_OR; e->a = l; e->b = parse_pat_and(p, cprec);
+        l = e;
+    }
+    return l;
+}
+/* subject switch { pattern [when cond] => value, ... } (at 'switch') */
+static Expr* parse_switch_expr(P* p, Expr* subject) {
+    Token* t = next(p);
+    Expr* e = mkexpr(p, E_SWITCH, t->line);
+    e->a = subject;
+    expect(p, TK_LBRACE);
+    int cap = 0;
+    while (!at(p, TK_RBRACE)) {
+        Expr* arm = mkexpr(p, E_PAIR, peek(p)->line);
+        arm->a = parse_pattern(p, 3);
+        if (is_word(peek(p), "when")) { next(p); arm->a->c = parse_expr(p); }
+        expect(p, TK_ARROW);
+        arm->b = at(p, TK_THROW) ? NULL : parse_expr(p);
+        if (!arm->b) {                                  /* _ => throw new ArgumentException() */
+            Token* th = next(p);
+            arm->b = mkexpr(p, E_THROW, th->line);
+            arm->b->a = parse_expr(p);
+        }
+        e->args = (Expr**)arena_grow(p->c->A, e->args, e->nargs, &cap, sizeof(Expr*));
+        e->args[e->nargs++] = arm;
+        if (!accept(p, TK_COMMA)) break;
+    }
+    expect(p, TK_RBRACE);
+    if (!e->nargs) fail(p->c, t->line, "a switch expression needs at least one arm: pattern => value");
+    return e;
+}
+
 static Expr* parse_binary_(P* p, int minprec) {
     int st = p->pos;
     Expr* left = parse_unary(p);
+    while (at(p, TK_SWITCH)) left = espan(p, parse_switch_expr(p, left), st);     /* x switch { ... } */
     for (;;) {
         Token* t = peek(p);
         int ntok, k = optok(p, &ntok);
@@ -895,10 +1023,8 @@ static Expr* parse_binary_(P* p, int minprec) {
         if (k == TK_IS || k == TK_AS) {          /* the right side is a type: a is Enemy, a is Enemy e, a is null, a is not null */
             Expr* e = mkexpr(p, k == TK_IS ? E_IS : E_AS, t->line);
             e->a = left;
-            if (k == TK_IS && at(p, TK_IDENT) && peek(p)->len == 3 && !memcmp(peek(p)->start, "not", 3)) { next(p); e->op = 1; }
-            if (k == TK_IS && accept(p, TK_NULL)) { left = espan(p, e, st); continue; }
-            e->tn = parse_type(p);
-            if (k == TK_IS && !e->op && at(p, TK_IDENT)) { Token* id = next(p); e->name = id->start; e->nlen = id->len; }
+            if (k == TK_IS) e->b = parse_pattern(p, 8);         /* x is Boss b, x is null, x is > 5 and < 10 */
+            else e->tn = parse_type(p);
             left = espan(p, e, st);
             continue;
         }
@@ -1243,7 +1369,9 @@ static Stmt* parse_stmt_(P* p) {
                     else {
                         next(p);
                         sec->labels = (Expr**)arena_grow(p->c->A, sec->labels, sec->nlabels, &lcap, sizeof(Expr*));
-                        sec->labels[sec->nlabels++] = parse_expr(p);
+                        Expr* lab = parse_pattern(p, 3);        /* case 5:, case Boss b when b.Hp > 0:, case > 10: */
+                        if (is_word(peek(p), "when")) { next(p); lab->c = parse_expr(p); }
+                        sec->labels[sec->nlabels++] = lab;
                     }
                     expect(p, TK_COLON);
                 }

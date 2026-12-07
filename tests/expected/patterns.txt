@@ -1,0 +1,26 @@
+duże koło
+koło 2
+boss Boss
+płaski
+kwadrat 3
+prostokąt 2x7
+nic
+zero;słabo;dobrze;super;inne;
+wyjątek: ujemne
+środek oś Y oś X I ćwiartka gdzieś
+-1 1 0
+R=1
+między
+nie trzy
+null
+tekst kot
+długość 3
+prost 9
+nie koło
+BOSS
+mała
+Non-exhaustive switch expression failed to match its input.
+ala/ela
+def
+1
+ma 2

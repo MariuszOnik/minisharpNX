@@ -91,6 +91,7 @@ static int prec(Expr* e) {
         case E_COALESCE: return P_COALESCE;
         case E_BINARY: case E_LOGIC: return P_BINARY + binprec(e->op);
         case E_IS: case E_AS: return P_BINARY + 7;
+        case E_SWITCH: return P_UNARY;
         case E_UNARY: case E_CAST: return P_UNARY;
         case E_INCDEC: return e->prefix ? P_UNARY : P_POSTFIX;
         case E_INT: case E_FLOAT: return negative_literal(e) ? P_UNARY : P_POSTFIX;   /* -5 is written with a unary minus */
@@ -217,9 +218,59 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
         case E_IS: case E_AS:
             expr(b, e->a, prec(e), level);
             puts_(b, e->k == E_IS ? " is " : " as ");
-            if (e->op) puts_(b, "not ");
-            if (e->tn) ms_print_type(b, e->tn); else puts_(b, "null");
-            if (e->name) { putc_(b, ' '); put(b, e->name, e->nlen); }
+            if (e->k == E_IS) expr(b, e->b, P_ASSIGN, level); else ms_print_type(b, e->tn);
+            break;
+        case E_PAT:
+            switch (e->op) {
+                case PK_CONST: expr(b, e->a, P_BINARY + 8, level); break;
+                case PK_REL: puts_(b, opstr(e->ival)); putc_(b, ' '); expr(b, e->a, P_BINARY + 8, level); break;
+                case PK_TYPE: ms_print_type(b, e->tn); if (e->name) { putc_(b, ' '); put(b, e->name, e->nlen); } break;
+                case PK_NAME: ms_print_type(b, e->tn); break;
+                case PK_VAR: puts_(b, "var "); put(b, e->name, e->nlen); break;
+                case PK_DISCARD: putc_(b, '_'); break;
+                case PK_AND: case PK_OR: {
+                    const char* w = e->op == PK_AND ? " and " : " or ";
+                    for (int side = 0; side < 2; side++) {
+                        Expr* x = side ? e->b : e->a;
+                        int paren = e->op == PK_AND && x->k == E_PAT && x->op == PK_OR;
+                        if (side) puts_(b, w);
+                        if (paren) putc_(b, '(');
+                        expr(b, x, P_ASSIGN, level);
+                        if (paren) putc_(b, ')');
+                    }
+                    break;
+                }
+                case PK_NOT: {
+                    int paren = e->a->k == E_PAT && (e->a->op == PK_AND || e->a->op == PK_OR);
+                    puts_(b, paren ? "not (" : "not "); expr(b, e->a, P_ASSIGN, level); if (paren) putc_(b, ')');
+                    break;
+                }
+                case PK_PROPS:
+                    if (e->tn) { ms_print_type(b, e->tn); putc_(b, ' '); }
+                    puts_(b, e->nargs ? "{ " : "{");
+                    for (int i = 0; i < e->nargs; i++) {
+                        if (i) puts_(b, ", ");
+                        put(b, e->args[i]->name, e->args[i]->nlen); puts_(b, ": ");
+                        expr(b, e->args[i]->a, P_ASSIGN, level);
+                    }
+                    puts_(b, " }");
+                    if (e->name) { putc_(b, ' '); put(b, e->name, e->nlen); }
+                    break;
+            }
+            if (e->c) { puts_(b, " when "); expr(b, e->c, P_ASSIGN, level); }
+            break;
+        case E_SWITCH:
+            expr(b, e->a, P_UNARY, level);
+            puts_(b, " switch { ");
+            for (int i = 0; i < e->nargs; i++) {
+                if (i) puts_(b, ", ");
+                expr(b, e->args[i]->a, P_ASSIGN, level);
+                puts_(b, " => ");
+                Expr* v = e->args[i]->b;
+                if (v->k == E_THROW) { puts_(b, "throw "); expr(b, v->a, P_ASSIGN, level); }
+                else expr(b, v, P_ASSIGN, level);
+            }
+            puts_(b, " }");
             break;
         case E_SEQ:                                 /* for (a = 0, b = 9; ...; a++, b--) */
             expr(b, e->a, P_ASSIGN, level);

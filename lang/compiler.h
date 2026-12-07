@@ -244,6 +244,11 @@ void expr_to(C* c, Expr* e, Type* t, int line, const char* what);
 int small_const(Type* t, Expr* e); /* an int literal in t's range: becomes t without a cast (byte b = 200;), as in C# */
 void expr_or_throw(C* c, Expr* e, Type* t, int line, const char* what);   /* expr_to, or 'throw x' in its place */
 
+/* patterns (comp_pattern.c) */
+void compile_match(C* c, Expr* pat, Type* vt, int slot);   /* bool: does the value in slot match (with its 'when') */
+Type* compile_is(C* c, Expr* e);
+Type* compile_switch_expr(C* c, Expr* e);
+
 /* statements (comp_stmt.c) */
 void expr_stmt(C* c, Expr* e);
 void compile_stmt(C* c, Stmt* s);

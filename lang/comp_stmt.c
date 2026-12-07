@@ -507,45 +507,43 @@ void compile_stmt(C* c, Stmt* s) {
             return;
         }
         case S_SWITCH: {
+            /* Each section in order: its labels (patterns, with 'when') are tested, the first that matches runs the
+               section's statements; 'default' runs when no label anywhere matches (wherever it is written, as in C#).
+               The variables of a section's patterns (case Boss b:) are seen only in that section. */
             int ns = c->nextSlot;
             Type* st = compile_expr(c, s->e);
             c->line = s->line;
-            if (!type_isint(st) && st->k != T_STRING && st->k != T_BOOL && st->k != T_ENUM)
-                cfail(c, s->line, "'switch' works on int, char, string, bool or an enum, not %s", type_name(c, st));
+            if (st->k == T_VOID) cfail(c, s->line, "'switch' needs a value, and this has none (void)");
             int tmp = alloc_temp(c);
             emit_op1(c, OP_STORE, tmp); emit_pop(c);
-            /* tests first: one jump per label to its section */
-            int** jumps = (int**)arena_alloc(&c->A, sizeof(int*) * (s->n ? s->n : 1));
-            int def = -1;
+            int def = -1, jdefBody = -1;
+            for (int i = 0; i < s->n; i++)
+                if (s->list[i]->isDefault) { if (def >= 0) cfail(c, s->list[i]->line, "'switch' has two 'default' labels"); def = i; }
+            Loop l; push_loop(c, &l, -1); l.isSwitch = 1;
+            int* defJumps = NULL; int ndj = 0;
+            int jnext = -1;
             for (int i = 0; i < s->n; i++) {
                 Stmt* sec = s->list[i];
-                if (sec->isDefault) { if (def >= 0) cfail(c, sec->line, "'switch' has two 'default' labels"); def = i; }
-                jumps[i] = (int*)arena_alloc(&c->A, sizeof(int) * (sec->nlabels ? sec->nlabels : 1));
+                if (jnext >= 0) { patch_jump(c, jnext); jnext = -1; }
+                int nl = c->nlocals, ns2 = c->nextSlot;
+                int* hits = (int*)arena_alloc(&c->A, sizeof(int) * (sec->nlabels ? sec->nlabels : 1));
                 for (int j = 0; j < sec->nlabels; j++) {
                     c->line = sec->labels[j]->line;
-                    emit_op1(c, OP_LOAD, tmp);
-                    compare_op(c, TK_EQ, st, compile_expr(c, sec->labels[j]), sec->labels[j]->line);
+                    compile_match(c, sec->labels[j], st, tmp);
                     emit_op(c, OP_NOT);
-                    jumps[i][j] = emit_jump(c, OP_JZ);
+                    hits[j] = emit_jump(c, OP_JZ);          /* matched: into the section */
                 }
-            }
-            int jdef = emit_jump(c, OP_JMP);
-            Loop l; push_loop(c, &l, -1); l.isSwitch = 1;
-            for (int i = 0; i < s->n; i++) {
-                Stmt* sec = s->list[i];
-                for (int j = 0; j < sec->nlabels; j++) patch_jump(c, jumps[i][j]);
-                if (i == def) patch_jump(c, jdef);
-                int nl = c->nlocals, ns2 = c->nextSlot;
+                jnext = emit_jump(c, OP_JMP);               /* none of its labels: the next section */
+                for (int j = 0; j < sec->nlabels; j++) patch_jump(c, hits[j]);
+                if (i == def) { jdefBody = code_label(c); defJumps = &jdefBody; ndj = 1; }
                 for (int k = 0; k < sec->n; k++) compile_stmt(c, sec->list[k]);
                 c->nlocals = nl; c->nextSlot = ns2;
                 /* no fall-through: the end of a section leaves the switch (C# requires 'break' there anyway) */
                 if (l.nb >= 128) cfail(c, sec->line, "too many 'case' sections in one switch");
                 l.breaks[l.nb++] = emit_jump(c, OP_JMP);
             }
-            if (def < 0) {
-                if (l.nb >= 128) cfail(c, s->line, "too many 'case' sections in one switch");
-                l.breaks[l.nb++] = jdef;
-            }
+            if (jnext >= 0) patch_jump(c, jnext);
+            if (ndj) emit_jump_back(c, OP_JMP, *defJumps);  /* nothing matched: default */
             pop_loop(c);
             c->nextSlot = ns;
             return;

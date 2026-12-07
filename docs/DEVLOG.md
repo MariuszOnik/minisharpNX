@@ -314,3 +314,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   `Repeat`, `Empty`). Metody rozszerzające (`this` przy 1. parametrze, klasa `static`; własna metoda typu wygrywa),
   `new[] { ... }`, `string.Join` z `IEnumerable<T>`, grupy metod w wnioskowaniu typów; przeciążenia z lambdą wybierane
   po typie jej wyniku (`try_peek_lambda`: próbna kompilacja z `setjmp` i przywróceniem stanu). Testy PC 595 ok; rozdział 24.
+- 2026-12-07: N1.7 – dopasowanie wzorców (`lang/comp_pattern.c`, węzeł `E_PAT`): typ z nazwą (`case Boss b`),
+  stałe, `null`, relacyjne (`> 5`), `and/or/not`, `var x`, `_`, wzorce właściwości (`{ X: 0, Y: > 0 } p`, zagnieżdżone),
+  `when`; `is` używa tych samych wzorców (`is null` nie woła przeciążonego `==`). Wyrażenie `x switch { ... => ... }`
+  (wspólny typ ramion, `throw` w ramieniu, brak dopasowania = `InvalidOperationException`). `switch` jako instrukcja
+  sprawdza sekcje po kolei, zmienne wzorca widać tylko w swojej sekcji, działa na każdym typie. Testy PC 606; rozdział 25.

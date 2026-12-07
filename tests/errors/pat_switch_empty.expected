@@ -1,0 +1,1 @@
+compile error: line 1: a switch expression needs at least one arm: pattern => value
