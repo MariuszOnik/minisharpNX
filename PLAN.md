@@ -8,7 +8,7 @@ Dev log: [docs/DEVLOG.md](docs/DEVLOG.md) (historia MiniSharp2 + wpisy NX od 202
 
 1. Na start sesji przeczytaj ten plik i weź **jeden** punkt z „Następny krok”.
 2. Po każdym punkcie: `tools\test.ps1` (testy PC) i `tools\nx_build.ps1` (build `.nro`) przechodzą → odhacz,
-   1–3 zdania do DEVLOG, commit (repo lokalne, bez zdalnego – dopóki użytkownik nie założy).
+   1–3 zdania do DEVLOG, commit i `git push` (GitHub Actions buduje `.nro` i wydanie).
 3. Zasada języka bez zmian: **program poprawny w C# działa i u nas** (podzbiór C#, nie dialekt).
 4. Każda zmiana języka idzie z testami (`tests/*.cs` + `expected/`, `tests/errors/`) i – gdy jest co opisać –
    z rozdziałem w `sdk/docs/` (przykłady z ` ```wynik ` sprawdza `make test`).
@@ -24,7 +24,7 @@ Dev log: [docs/DEVLOG.md](docs/DEVLOG.md) (historia MiniSharp2 + wpisy NX od 202
 | Narzędzia | edytor, terminal, graf A i B, web, Help | edytor tekstu + usługa języka, terminal, menu, Help z `sdk/docs` (19 rozdziałów), `app/ui.h` – UI bez libctru („nowa konsola = nowy `platform/<konsola>`”) |
 | Biblioteka | `Audio`, `File`, `Gfx.NewImage`, graf Bolt (`fgraph.c`, `bolt.c`) | brak `Audio` i `File` (zaplanowane), graf jeszcze nieprzeniesiony |
 
-**Decyzja (propozycja, do potwierdzenia przez użytkownika): baza = minisharp2** (commit `50d20ec`) – przeniesiony do
+**Decyzja (potwierdzona 2026-12-07): baza = minisharp2** (commit `50d20ec`) – przeniesiony do
 tego repo w całości oprócz `platform/3ds`, web i Androida. Z minisharp (v1) bierzemy później, z przeglądem:
 `Audio` (wzór `media_3ds.c`), `File.*`, przykłady (`snake`, `particles`, `loch`, `kurs`, `Kosmos`), model grafu Bolt
 (`fgraph.c`, `json.c` – logika bez UI) i treść kursu z `sdk/Help.txt`.
@@ -74,7 +74,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        Sum Min Max ToList ToArray` (zachłannie, bez leniwego `IEnumerable`).
 6. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
 7. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long`; `byte` (pliki binarne).
-       **Do decyzji**: `double` jako osobny typ zmienia wyniki wypisywania i testy – zgoda użytkownika potrzebna.
+       **Do decyzji**: wariant „łagodny” opisany w „Do decyzji użytkownika” niżej.
 8. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
        `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku.
 9. [ ] Biblioteka: `File`/`Directory`/`Path` (z `stdio`), potem `Audio` (logika w `lib/`, backend platformy).
@@ -91,11 +91,18 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - [ ] Klawiatura: USB/BT na Switchu, swkbd, ekranowa (dotyk).
 - [ ] Edytor grafu Bolt (`imgui-node-editor`), model i generator w C (`graph/`).
 
+## Decyzje użytkownika
+- 2026-12-07: **baza minisharp2 potwierdzona**; **kolejność N1 potwierdzona** (operatory → Vector → wyjątki → generyki → LINQ → wzorce).
+- 2026-12-07: repo na GitHubie https://github.com/MariuszOnik/minisharpNX – każdy commit od razu `git push`;
+  Actions (`.github/workflows/build.yml`): testy PC, `.nro`, przy pushu na `main` wydanie `build-<nr>` jako najnowsze
+  (`/releases/latest`). Po pushu sprawdź, czy build przeszedł (API: `/repos/MariuszOnik/minisharpNX/actions/runs`).
+
 ## Do decyzji użytkownika
-- Baza minisharp2 (propozycja wyżej) – potwierdzić.
 - GUI: ImGui (rekomendacja) czy borealis.
-- `double` jako prawdziwy typ 64-bitowy (N1.7).
-- Zdalne repo (GitHub) dla minisharpNx – na razie tylko lokalne.
+- `double` (N1.7) – propozycja „łagodna”: prawdziwy 64-bitowy `double`, `Math.*` zwraca `double` jak w C#, `Mathf`
+  zostaje `float`; literał bez `f` przypisany do `float` dalej działa (`float x = 0.5;` – ułatwienie MiniSharpa),
+  `float y = Math.Sin(a);` = czytelny błąd z podpowiedzią `(float)` / `Mathf.Sin`. Wypisywanie `double` jak w .NET
+  (`0.1 + 0.2` → `0.30000000000000004`) – część testów i przykładów do poprawy. Czeka na odpowiedź użytkownika.
 
 ## Następny krok
-1. N1.1 przeciążanie operatorów → N1.2 `Vector2`/`Vector3` (po potwierdzeniu kolejności N1 przez użytkownika).
+1. N1.1 przeciążanie operatorów → N1.2 `Vector2`/`Vector3`.
