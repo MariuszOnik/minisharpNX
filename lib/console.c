@@ -112,4 +112,5 @@ void lib_register_all(void) {
     lib_register_exception();
     lib_register_file();
     lib_register_stream();
+    lib_register_compress();
 }

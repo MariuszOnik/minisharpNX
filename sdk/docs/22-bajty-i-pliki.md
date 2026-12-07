@@ -238,3 +238,53 @@ zwolniony
 koniec Main
 zwolniony
 ```
+
+## Spakowane dane: GZipStream i ZLibStream
+
+Wiele formatów trzyma dane spakowane (jak w pliku `.zip`). Strumień pakujący owija inny strumień: przy
+`CompressionMode.Decompress` czytasz z niego dane już rozpakowane, a przy `CompressionMode.Compress` to, co zapiszesz,
+zostanie spakowane przy zamknięciu (`using`).
+
+```cs
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+
+class Program
+{
+    static void Main()
+    {
+        string tekst = "";
+        for (int i = 0; i < 100; i++) tekst += "Ala ma kota. ";
+        byte[] dane = Encoding.UTF8.GetBytes(tekst);
+
+        var pamiec = new MemoryStream();
+        using (var gz = new GZipStream(pamiec, CompressionMode.Compress, true))
+            gz.Write(dane, 0, dane.Length);
+        byte[] spakowane = pamiec.ToArray();
+        Console.WriteLine($"{dane.Length} bajtów, spakowane mniejsze: {spakowane.Length < 100}");
+
+        using (var gz = new GZipStream(new MemoryStream(spakowane), CompressionMode.Decompress))
+        using (var r = new StreamReader(gz))
+        {
+            string z = r.ReadToEnd();
+            Console.WriteLine(z == tekst);
+        }
+    }
+}
+```
+
+```wynik
+1300 bajtów, spakowane mniejsze: True
+True
+```
+
+- Trzy odmiany tego samego pakowania (deflate), różnią się nagłówkiem: `GZipStream` (pliki `.gz`, zaczynają się
+  bajtami `1F 8B`), `ZLibStream` (bajty `78 9C`, `78 DA`, `78 01` – tak pakuje np. Fallout Tactics sprajty) i
+  `DeflateStream` (same dane, bez nagłówka).
+- Trzeci argument `true` (`leaveOpen`) zostawia owinięty strumień otwarty – bez niego zamknięcie `GZipStream`
+  zamyka też `MemoryStream`/plik.
+- Zamiast trybu można podać poziom: `CompressionLevel.Optimal`, `Fastest`, `SmallestSize`, `NoCompression`.
+- Strumień pakujący nie ma `Length`, `Position` ani `Seek` (`NotSupportedException`). Zepsute dane dają
+  `InvalidDataException`.
+- `BinaryReader` działa na nim jak na każdym strumieniu: `new BinaryReader(new ZLibStream(plik, CompressionMode.Decompress))`.

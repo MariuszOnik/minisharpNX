@@ -279,3 +279,7 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   instrukcja `using (...)` i `using var` (parser obniża do try/finally). Poprawka: sloty pól statycznych biblioteki idą
   przed polami programu – inaczej nowa zmienna terminala przesuwała je i gubiła wartości. Testy PC 517 ok, yuzu 292 ok;
   rozdział 22 o strumieniach i `using`.
+- 2026-12-07: N1.4d – `GZipStream`, `ZLibStream`, `DeflateStream` (`lib/compress.c`): rozpakowanie przez zlib z stb_image,
+  pakowanie własnym prostym koderem deflate (stałe kody Huffmana); wyjście sprawdzone Pythonem. Sprajty Fallout Tactics
+  to zlib (`78 9C`), nie gzip – prawdziwy blok z gry rozpakowuje się identycznie. `MemoryStream.CanRead` po zamknięciu = false.
+  Testy PC 520 ok, yuzu 293 ok.

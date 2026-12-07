@@ -1,0 +1,20 @@
+130 [Ala ma kota. ]
+Zażółć gęślą jaźń
+0 67305985 55
+round trips 48/48
+12900 -> smaller than 400: True
+gzip header 31 139 8
+zlib header 120 156
+stored 12905
+w pliku
+True False False True
+Length: This operation is not supported.
+Write: Writing to the compression stream is not supported.
+False
+ReadByte: Cannot access a closed Stream.
+leaveOpen 9 True
+closed False
+gzip: The magic number in GZip header is not correct. Make sure you are passing in a GZip stream.
+zlib: The archive entry was compressed using an unsupported compression method.
+True
+Value cannot be null. (Parameter 'stream')
