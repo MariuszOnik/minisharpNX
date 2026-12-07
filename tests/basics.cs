@@ -3,7 +3,7 @@ using System;
 class Vec {
     public float x, y;
     public Vec(float x0, float y0) { x = x0; y = y0; }
-    public float Len() { return Math.Sqrt(x * x + y * y); }
+    public float Len() { return (float)Math.Sqrt(x * x + y * y); }
     public Vec Add(Vec o) { return new Vec(x + o.x, y + o.y); }
 }
 

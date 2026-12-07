@@ -11,10 +11,10 @@ typedef struct VM VM;                   /* a running program (opaque outside lan
 
 /* ---------- runtime values ---------- */
 typedef struct Obj Obj;
-enum { V_NULL, V_INT, V_FLOAT, V_BOOL, V_OBJ, V_CHAR };
+enum { V_NULL, V_INT, V_FLOAT, V_BOOL, V_OBJ, V_CHAR, V_LONG, V_DOUBLE };
 typedef struct {
     uint8_t t;
-    union { int32_t i; float f; Obj* o; } as;
+    union { int32_t i; float f; Obj* o; int64_t l; double d; } as;
 } Value;
 
 enum { O_STRING, O_ARRAY, O_INSTANCE, O_LIST, O_CORO, O_DICT, O_CELL, O_CLOSURE, O_BYTES, O_ITER };
@@ -77,13 +77,15 @@ enum { T_VOID, T_INT, T_FLOAT, T_BOOL, T_STRING, T_NULL, T_CLASS, T_ARRAY, T_ANY
        T_BYTEARR /* byte[], only in native signatures */,
        T_SBYTE, T_SHORT, T_USHORT /* like T_BYTE: an int at run time, kept in range by casts and b += x */,
        T_SEQ /* IEnumerable<T>: a List, an array, a string or an iterator (ObjCoro, run anew by each foreach) */,
-       T_ITER /* IEnumerator<T>: an ObjIter or a running iterator (ObjCoro) */ };
+       T_ITER /* IEnumerator<T>: an ObjIter or a running iterator (ObjCoro) */,
+       T_LONG, T_DOUBLE /* 64-bit: V_LONG, V_DOUBLE */ };
 
 /* ---------- natives ---------- */
 typedef Value (*NativeFn)(VM* vm, Value* args);
 #define MS_MAXNATIVEARGS 10
 typedef struct { const char* cls; const char* name; int np; int params[MS_MAXNATIVEARGS]; int ret; NativeFn fn; } NativeDef;
-typedef struct { const char* cls; const char* name; int isFloat; int ivalue; float fvalue; } ConstDef;
+/* isFloat: 0 int, 1 float, 2 double, 3 long (ivalue) */
+typedef struct { const char* cls; const char* name; int isFloat; int64_t ivalue; double fvalue; } ConstDef;
 
 /* Each layer and module registers its own tables before the first ms_compile (the compiler sees what is
  * registered at that moment). Tables are appended in order: overloads of the same name are tried in

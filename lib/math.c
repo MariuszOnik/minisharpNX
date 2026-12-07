@@ -18,7 +18,6 @@ static Value n_atan(VM* vm, Value* a) { (void)vm; return vfloat(atanf(a[0].as.f)
 static Value n_exp(VM* vm, Value* a) { (void)vm; return vfloat(expf(a[0].as.f)); }
 static Value n_log(VM* vm, Value* a) { (void)vm; return vfloat(logf(a[0].as.f)); }
 static Value n_log10(VM* vm, Value* a) { (void)vm; return vfloat(log10f(a[0].as.f)); }
-static Value n_truncate(VM* vm, Value* a) { (void)vm; return vfloat(truncf(a[0].as.f)); }
 static Value n_signi(VM* vm, Value* a) { (void)vm; return vint(a[0].as.i > 0 ? 1 : a[0].as.i < 0 ? -1 : 0); }
 static Value n_signf(VM* vm, Value* a) { (void)vm; return vint(a[0].as.f > 0 ? 1 : a[0].as.f < 0 ? -1 : 0); }
 static Value n_absf(VM* vm, Value* a) { (void)vm; return vfloat(fabsf(a[0].as.f)); }
@@ -90,33 +89,87 @@ static Value n_deltaangle(VM* vm, Value* a) {
     return vfloat(d > 180.0f ? d - 360.0f : d);
 }
 
+/* ---- Math (.NET): double, plus the int / long / float overloads .NET has for Abs, Min, Max, Clamp, Sign ---- */
+#define D1(name, expr) static Value name(VM* vm, Value* a) { (void)vm; double x = a[0].as.d; return vdouble(expr); }
+D1(d_sin, sin(x)) D1(d_cos, cos(x)) D1(d_tan, tan(x)) D1(d_asin, asin(x)) D1(d_acos, acos(x)) D1(d_atan, atan(x))
+D1(d_sqrt, sqrt(x)) D1(d_floor, floor(x)) D1(d_ceil, ceil(x)) D1(d_round, rint(x)) D1(d_exp, exp(x)) D1(d_log, log(x))
+D1(d_log10, log10(x)) D1(d_log2, log2(x)) D1(d_trunc, trunc(x)) D1(d_abs, fabs(x)) D1(d_cbrt, cbrt(x))
+D1(d_sinh, sinh(x)) D1(d_cosh, cosh(x)) D1(d_tanh, tanh(x))
+#undef D1
+static Value d_atan2(VM* vm, Value* a) { (void)vm; return vdouble(atan2(a[0].as.d, a[1].as.d)); }
+static Value d_pow(VM* vm, Value* a) { (void)vm; return vdouble(pow(a[0].as.d, a[1].as.d)); }
+static Value d_logb(VM* vm, Value* a) { (void)vm; return vdouble(log(a[0].as.d) / log(a[1].as.d)); }
+static Value d_min(VM* vm, Value* a) { (void)vm; double x = a[0].as.d, y = a[1].as.d; return vdouble(x != x ? x : x < y ? x : y); }
+static Value d_max(VM* vm, Value* a) { (void)vm; double x = a[0].as.d, y = a[1].as.d; return vdouble(x != x ? x : x > y ? x : y); }
+static Value d_clamp(VM* vm, Value* a) {
+    (void)vm; double v = a[0].as.d;
+    if (v < a[1].as.d) v = a[1].as.d;
+    if (v > a[2].as.d) v = a[2].as.d;
+    return vdouble(v);
+}
+static Value d_sign(VM* vm, Value* a) { (void)vm; double x = a[0].as.d; return vint(x > 0 ? 1 : x < 0 ? -1 : 0); }
+/* Math.Round(x, digits): to the nearest even at .5 like .NET */
+static Value d_roundn(VM* vm, Value* a) {
+    int n = a[1].as.i;
+    if (n < 0 || n > 15) { ms_vm_fail(vm, "Math.Round: digits must be 0..15"); return vnone(); }
+    double p = pow(10.0, n);
+    return vdouble(rint(a[0].as.d * p) / p);
+}
+static Value l_abs(VM* vm, Value* a) { (void)vm; int64_t v = a[0].as.l; return vlong(v < 0 ? (int64_t)(0ull - (uint64_t)v) : v); }
+static Value l_min(VM* vm, Value* a) { (void)vm; return vlong(a[0].as.l < a[1].as.l ? a[0].as.l : a[1].as.l); }
+static Value l_max(VM* vm, Value* a) { (void)vm; return vlong(a[0].as.l > a[1].as.l ? a[0].as.l : a[1].as.l); }
+static Value l_clamp(VM* vm, Value* a) {
+    (void)vm; int64_t v = a[0].as.l;
+    if (v < a[1].as.l) v = a[1].as.l;
+    if (v > a[2].as.l) v = a[2].as.l;
+    return vlong(v);
+}
+static Value l_sign(VM* vm, Value* a) { (void)vm; int64_t x = a[0].as.l; return vint(x > 0 ? 1 : x < 0 ? -1 : 0); }
+
 static const NativeDef math[] = {
-    {"Math", "Sin", 1, {F}, F, n_sin},
-    {"Math", "Cos", 1, {F}, F, n_cos},
-    {"Math", "Tan", 1, {F}, F, n_tan},
-    {"Math", "Atan2", 2, {F, F}, F, n_atan2},
-    {"Math", "Sqrt", 1, {F}, F, n_sqrt},
-    {"Math", "Pow", 2, {F, F}, F, n_pow},
-    {"Math", "Floor", 1, {F}, F, n_floor},
-    {"Math", "Ceiling", 1, {F}, F, n_ceil},
-    {"Math", "Round", 1, {F}, F, n_round},
+    {"Math", "Sin", 1, {DB}, DB, d_sin},
+    {"Math", "Cos", 1, {DB}, DB, d_cos},
+    {"Math", "Tan", 1, {DB}, DB, d_tan},
+    {"Math", "Asin", 1, {DB}, DB, d_asin},
+    {"Math", "Acos", 1, {DB}, DB, d_acos},
+    {"Math", "Atan", 1, {DB}, DB, d_atan},
+    {"Math", "Atan2", 2, {DB, DB}, DB, d_atan2},
+    {"Math", "Sinh", 1, {DB}, DB, d_sinh},
+    {"Math", "Cosh", 1, {DB}, DB, d_cosh},
+    {"Math", "Tanh", 1, {DB}, DB, d_tanh},
+    {"Math", "Sqrt", 1, {DB}, DB, d_sqrt},
+    {"Math", "Cbrt", 1, {DB}, DB, d_cbrt},
+    {"Math", "Pow", 2, {DB, DB}, DB, d_pow},
+    {"Math", "Exp", 1, {DB}, DB, d_exp},
+    {"Math", "Log", 1, {DB}, DB, d_log},
+    {"Math", "Log", 2, {DB, DB}, DB, d_logb},
+    {"Math", "Log10", 1, {DB}, DB, d_log10},
+    {"Math", "Log2", 1, {DB}, DB, d_log2},
+    {"Math", "Floor", 1, {DB}, DB, d_floor},
+    {"Math", "Ceiling", 1, {DB}, DB, d_ceil},
+    {"Math", "Round", 1, {DB}, DB, d_round},
+    {"Math", "Round", 2, {DB, I}, DB, d_roundn},
+    {"Math", "Truncate", 1, {DB}, DB, d_trunc},
     {"Math", "Abs", 1, {I}, I, n_absi},
+    {"Math", "Abs", 1, {LG}, LG, l_abs},
     {"Math", "Abs", 1, {F}, F, n_absf},
+    {"Math", "Abs", 1, {DB}, DB, d_abs},
     {"Math", "Min", 2, {I, I}, I, n_mini},
+    {"Math", "Min", 2, {LG, LG}, LG, l_min},
     {"Math", "Min", 2, {F, F}, F, n_minf},
+    {"Math", "Min", 2, {DB, DB}, DB, d_min},
     {"Math", "Max", 2, {I, I}, I, n_maxi},
+    {"Math", "Max", 2, {LG, LG}, LG, l_max},
     {"Math", "Max", 2, {F, F}, F, n_maxf},
+    {"Math", "Max", 2, {DB, DB}, DB, d_max},
     {"Math", "Clamp", 3, {I, I, I}, I, n_clampi},
+    {"Math", "Clamp", 3, {LG, LG, LG}, LG, l_clamp},
     {"Math", "Clamp", 3, {F, F, F}, F, n_clampf},
-    {"Math", "Asin", 1, {F}, F, n_asin},
-    {"Math", "Acos", 1, {F}, F, n_acos},
-    {"Math", "Atan", 1, {F}, F, n_atan},
-    {"Math", "Exp", 1, {F}, F, n_exp},
-    {"Math", "Log", 1, {F}, F, n_log},
-    {"Math", "Log10", 1, {F}, F, n_log10},
-    {"Math", "Truncate", 1, {F}, F, n_truncate},
+    {"Math", "Clamp", 3, {DB, DB, DB}, DB, d_clamp},
     {"Math", "Sign", 1, {I}, I, n_signi},
+    {"Math", "Sign", 1, {LG}, I, l_sign},
     {"Math", "Sign", 1, {F}, I, n_signf},
+    {"Math", "Sign", 1, {DB}, I, d_sign},
 };
 static const NativeDef mathf[] = {
     {"Mathf", "Sin", 1, {F}, F, n_sin},
@@ -158,7 +211,8 @@ static const NativeDef mathf[] = {
     {"Mathf", "DeltaAngle", 2, {F, F}, F, n_deltaangle},
 };
 static const ConstDef math_consts[] = {
-    {"Math", "PI", 1, 0, 3.14159265f}, {"Math", "E", 1, 0, 2.71828183f},
+    {"Math", "PI", 2, 0, 3.14159265358979323846}, {"Math", "E", 2, 0, 2.71828182845904523536},
+    {"Math", "Tau", 2, 0, 6.28318530717958647692},
     {"Mathf", "PI", 1, 0, 3.14159265f}, {"Mathf", "Deg2Rad", 1, 0, 3.14159265f / 180.0f},
     {"Mathf", "Rad2Deg", 1, 0, 180.0f / 3.14159265f}, {"Mathf", "Epsilon", 1, 0, 1.401298e-45f},
 };

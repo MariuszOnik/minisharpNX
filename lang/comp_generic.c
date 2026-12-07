@@ -98,6 +98,8 @@ static void canon(G* g, Buf* b, TypeNode* tn) {
     switch (tn->base) {
         case TK_KINT: bputs(g, b, "int", tn->line); break;
         case TK_KFLOAT: bputs(g, b, "float", tn->line); break;
+        case TK_KLONG: bputs(g, b, "long", tn->line); break;
+        case TK_KDOUBLE: bputs(g, b, "double", tn->line); break;
         case TK_KBOOL: bputs(g, b, "bool", tn->line); break;
         case TK_KSTRING: bputs(g, b, "string", tn->line); break;
         case TK_KCHAR: bputs(g, b, "char", tn->line); break;
@@ -262,6 +264,7 @@ static int tp_index(MethodDecl* d, TypeNode* tn) {
 
 /* one more type for T: as in C#, of two candidates the one the other converts to (int and float: float) */
 static int bind_tp(Type** slot, Type* at) {
+    at = plain_type(at);
     if (!*slot || *slot == at) { *slot = at; return 1; }
     if (assignable(*slot, at) && !assignable(at, *slot)) { *slot = at; return 1; }
     return assignable(at, *slot);

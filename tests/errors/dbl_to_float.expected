@@ -1,0 +1,1 @@
+compile error: line 3: variable initializer: cannot convert double to float automatically; use (float)x, or Mathf (Mathf.Sin...) which works on floats

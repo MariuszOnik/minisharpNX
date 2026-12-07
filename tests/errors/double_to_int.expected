@@ -1,0 +1,1 @@
+compile error: line 3: variable initializer: cannot convert double to int automatically, use (int)

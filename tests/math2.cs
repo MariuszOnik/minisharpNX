@@ -1,6 +1,6 @@
 // Math (like System.Math) and Mathf (like Unity). Floats are printed as RoundToInt(x * 1000).
 class P {
-    static int K(float x) { return Mathf.RoundToInt(x * 1000); }
+    static int K(double x) { return Mathf.RoundToInt((float)x * 1000); }
     static void Main() {
         Console.WriteLine("round " + Math.Round(2.5f) + " " + Math.Round(3.5f) + " " + Math.Round(-2.5f) + " " + Mathf.RoundToInt(0.5f) + " " + Mathf.RoundToInt(1.5f));
         Console.WriteLine("trig " + K(Math.Asin(1)) + " " + K(Math.Acos(0)) + " " + K(Math.Atan(1)) + " " + K(Mathf.Atan2(1, 1)));

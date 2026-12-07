@@ -454,7 +454,7 @@ static int element_type(const char* base, char* out, int cap) {
 }
 
 static const char* code_name(int k) {
-    switch (k) { case T_INT: return "int"; case T_FLOAT: return "float"; case T_BOOL: return "bool";
+    switch (k) { case T_INT: return "int"; case T_FLOAT: return "float"; case T_LONG: return "long"; case T_DOUBLE: return "double"; case T_BOOL: return "bool";
                  case T_STRING: return "string"; case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort"; case T_BYTEARR: return "byte[]"; default: return NULL; }
 }
 

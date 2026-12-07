@@ -137,6 +137,52 @@ class Program
 - `int` można włożyć do `float` bez niczego. W drugą stronę trzeba napisać `(int)` – to **rzutowanie**. Ułamek
   przepada (`3.9f` daje `3`), nie ma zaokrąglania.
 
+## double i long – dokładniej i więcej
+
+`float` wystarcza w grach (pozycje, prędkości). Gdy trzeba więcej cyfr, jest `double` (około 16 cyfr),
+a dla bardzo dużych liczb całkowitych – `long` (do ponad 9 trylionów).
+
+```cs
+class Program
+{
+    static void Main()
+    {
+        double d = 1.0 / 3;
+        float f = 1f / 3;
+        Console.WriteLine(d);
+        Console.WriteLine(f);
+        Console.WriteLine(0.1 + 0.2);
+
+        long gwiazdy = 3000000000;          // nie mieści się w int
+        long razy = gwiazdy * 4;
+        Console.WriteLine(razy);
+        Console.WriteLine(long.MaxValue);
+
+        float szybko = 0.5;                 // literał bez f też wejdzie do float
+        Console.WriteLine(szybko);
+    }
+}
+```
+
+```wynik
+0.3333333333333333
+0.3333333
+0.30000000000000004
+12000000000
+9223372036854775807
+0.5
+```
+
+- Liczba z kropką **bez** `f` (`0.5`, `1.0`) to `double`; z `f` (`0.5f`) – `float`; z `L` (`5L`) – `long`.
+- `0.1 + 0.2` daje `0.30000000000000004` – tak samo w C#: ułamki dziesiętne nie zapisują się w pamięci dokładnie.
+- `int` wchodzi do `long`, `float` i `double` bez niczego; `long` do `int` i `double` do `float` – tylko z rzutowaniem:
+  `(int)duza`, `(float)d`.
+- `Math.Sqrt`, `Math.Sin`... dają `double` (jak w C#). Do zmiennej `float` napisz `(float)Math.Sqrt(x)`
+  albo użyj `Mathf.Sqrt(x)`, które od razu daje `float`.
+
+> **Dla zaawansowanych:** w C# `float x = 0.5;` jest błędem; MiniSharp pozwala na to dla samego literału
+> (także `predkosc * 0.5`, gdy `predkosc` jest `float` – wynik zostaje `float`). Program poprawny w C# działa tak samo.
+
 ## Zamiana tekstu na liczbę i z powrotem
 
 ```cs

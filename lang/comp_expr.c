@@ -10,7 +10,10 @@
 void coerce(C* c, Type* from, Type* to, int line, const char* what) {
     if (!assignable(from, to)) {
         if (from->k == T_VOID) cfail(c, line, "%s: this expression has no value (void)", what);
-        if (from->k == T_FLOAT && to->k == T_INT) cfail(c, line, "%s: cannot convert float to int automatically, use (int)", what);
+        if (to->k == T_FLOAT && from->k == T_DOUBLE)
+            cfail(c, line, "%s: cannot convert double to float automatically; use (float)x, or Mathf (Mathf.Sin...) which works on floats", what);
+        if (num_rank(from) > num_rank(to) && num_rank(to) >= 0 && !type_small(to))
+            cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (type_small(to) && type_isnum(from)) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (from->k == T_ENUM && type_isnum(to)) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (type_isint(from) && to->k == T_ENUM) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
@@ -19,8 +22,8 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
                   type_name(c, from), type_name(c, to), type_name(c, to), type_name(c, to), type_name(c, to));
         cfail(c, line, "%s: cannot convert %s to %s", what, type_name(c, from), type_name(c, to));
     }
-    if (type_isint(from) && to->k == T_FLOAT) emit_op1(c, OP_I2F, 0);
-    else if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
+    if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
+    else if (num_rank(from) >= 0 && num_rank(to) >= 0) emit_conv(c, num_rank(from), num_rank(to), 0);
     else if (from->k == T_CLASS && to->k == T_SEQ) emit_get_enumerator(c, from, line);   /* its items: an iterator, run anew by each foreach */
 }
 
@@ -73,6 +76,7 @@ Type* try_peek_lambda(C* c, Expr* lam, Type** ps, int np, int* failed) {
     return r;
 }
 void infer_ret(C* c, Type* t) {
+    t = plain_type(t);
     Type* o = c->inferRet;
     if (!o || o == t || (assignable(o, t) && !assignable(t, o))) c->inferRet = t;
     else if (!assignable(t, o)) c->inferRet = &tVoid;   /* int and string: nothing fits both */
@@ -80,7 +84,7 @@ void infer_ret(C* c, Type* t) {
 
 void emit_tostr(C* c, Type* t, int depth, int line) {
     if (t->k == T_VOID) cfail(c, line, "cannot use a void value in a string");
-    int kind = t->k == T_INT || type_small(t) ? 0 : t->k == T_FLOAT ? 1 : t->k == T_BOOL ? 2 : t->k == T_ENUM ? MS_KIND_ENUM + t->cls : 3;
+    int kind = t->k == T_INT || type_small(t) || t->k == T_LONG ? 0 : t->k == T_FLOAT || t->k == T_DOUBLE ? 1 : t->k == T_BOOL ? 2 : t->k == T_ENUM ? MS_KIND_ENUM + t->cls : 3;
     emit_op2(c, OP_TOSTR, kind, depth);
 }
 
@@ -132,8 +136,8 @@ static Type* user_op(C* c, int tok, Type* lt, Type* rt, int line) {
         Type* p1 = best->params[1];
         coerce(c, rt, p1, line, "right side of an operator");
         if (p1->k == T_STRUCT && !(best->roParams >> 1 & 1)) emit_op(c, OP_COPY);     /* the operator may change its copy */
-        if (type_isint(lt) && p0->k == T_FLOAT) emit_op1(c, OP_I2F, 1);
-        else if (lt->k == T_CHAR && (p0->k == T_INT || p0->k == T_USHORT)) emit_op1(c, OP_C2I, 1);
+        if (lt->k == T_CHAR && (p0->k == T_INT || p0->k == T_USHORT)) emit_op1(c, OP_C2I, 1);
+        else if (num_rank(lt) >= 0 && num_rank(p0) >= 0) emit_conv(c, num_rank(lt), num_rank(p0), 1);
         if (p0->k == T_STRUCT && !(best->roParams & 1)) {   /* copy the left one under the right one */
             int tmp = alloc_temp(c);
             emit_op1(c, OP_STORE, tmp);
@@ -148,6 +152,22 @@ static Type* user_op(C* c, int tok, Type* lt, Type* rt, int line) {
     }
     emit_op2(c, OP_CALL, best->func, np);
     return best->ret;
+}
+
+/* two numbers on the stack: both become the type C# computes them in (int, long, float, double), which is returned.
+   A double literal (0.5) with a float stays a float (MiniSharp: speed * 0.5 is a float); with ints it stays a literal. */
+static Type* promote(C* c, Type* lt, Type* rt) {
+    int rl = num_rank(lt), rr = num_rank(rt);
+    int r = rl > rr ? rl : rr;
+    Type* res = rank_type(r);
+    if (r == NK_DOUBLE) {
+        int ls = lt == &tDoubleLit, rs = rt == &tDoubleLit;
+        if ((ls && rr == NK_FLOAT) || (rs && rl == NK_FLOAT)) { r = NK_FLOAT; res = &tFloat; }
+        else if ((ls || rl < NK_DOUBLE) && (rs || rr < NK_DOUBLE)) res = &tDoubleLit;
+    }
+    if (r == NK_INT) { if (lt->k == T_CHAR) emit_op1(c, OP_C2I, 1); }      /* 'a' + 1 is an int */
+    else { emit_conv(c, rl, r, 1); emit_conv(c, rr, r, 0); }
+    return res;
 }
 
 /* both operands already on the stack */
@@ -172,17 +192,14 @@ static Type* arith(C* c, int tok, Type* lt, Type* rt, int line) {
     }
     if (!type_isnum(lt) || !type_isnum(rt))
         cfail(c, line, "operator '%s' cannot be used with %s and %s", opname(tok), type_name(c, lt), type_name(c, rt));
-    int f = lt->k == T_FLOAT || rt->k == T_FLOAT;
-    if (f) { if (lt->k != T_FLOAT) emit_op1(c, OP_I2F, 1); if (rt->k != T_FLOAT) emit_op1(c, OP_I2F, 0); }
-    else if (lt->k == T_CHAR) emit_op1(c, OP_C2I, 1);       /* 'a' + 1 is an int */
-    switch (tok) {
-        case TK_PLUS: emit_op(c, f ? OP_FADD : OP_IADD); break;
-        case TK_MINUS: emit_op(c, f ? OP_FSUB : OP_ISUB); break;
-        case TK_STAR: emit_op(c, f ? OP_FMUL : OP_IMUL); break;
-        case TK_SLASH: emit_op(c, f ? OP_FDIV : OP_IDIV); break;
-        case TK_PERCENT: emit_op(c, f ? OP_FMOD : OP_IMOD); break;
-    }
-    return f ? &tFloat : &tInt;
+    Type* res = promote(c, lt, rt);
+    int r = num_rank(res);
+    static const int nop[] = { NO_ADD, NO_SUB, NO_MUL, NO_DIV, NO_MOD };
+    int k = tok == TK_PLUS ? 0 : tok == TK_MINUS ? 1 : tok == TK_STAR ? 2 : tok == TK_SLASH ? 3 : 4;
+    if (r == NK_INT) { static const int io[] = { OP_IADD, OP_ISUB, OP_IMUL, OP_IDIV, OP_IMOD }; emit_op(c, io[k]); }
+    else if (r == NK_FLOAT) { static const int fo[] = { OP_FADD, OP_FSUB, OP_FMUL, OP_FDIV, OP_FMOD }; emit_op(c, fo[k]); }
+    else emit_op1(c, r == NK_LONG ? OP_LOP : OP_DOP, nop[k]);
+    return res;
 }
 
 /* & | ^ on ints or bools, << >> on ints; both operands already on the stack */
@@ -197,8 +214,17 @@ static Type* bitwise(C* c, int tok, Type* lt, Type* rt, int line) {
         emit_op(c, tok == TK_AMP ? OP_IAND : tok == TK_PIPE ? OP_IOR : OP_IXOR);
         return lt;
     }
-    if (!type_isint(lt) || !type_isint(rt))
+    int rl = num_rank(lt), rr = num_rank(rt);
+    if (rl < 0 || rr < 0 || rl > NK_LONG || rr > NK_LONG || (lt->k == T_ENUM || rt->k == T_ENUM))
         cfail(c, line, "operator '%s' cannot be used with %s and %s", opname(tok), type_name(c, lt), type_name(c, rt));
+    if (rl == NK_LONG || rr == NK_LONG) {              /* long: a shift count stays an int */
+        if (tok == TK_SHL || tok == TK_SHR) {
+            if (rr == NK_LONG) cfail(c, line, "the shift count of '%s' must be an int, not long", opname(tok));
+            emit_conv(c, rl, NK_LONG, 1);
+        } else { emit_conv(c, rl, NK_LONG, 1); emit_conv(c, rr, NK_LONG, 0); }
+        emit_op1(c, OP_LOP, tok == TK_AMP ? NO_AND : tok == TK_PIPE ? NO_OR : tok == TK_CARET ? NO_XOR : tok == TK_SHL ? NO_SHL : NO_SHR);
+        return &tLong;
+    }
     if (lt->k == T_CHAR) emit_op1(c, OP_C2I, 1);
     switch (tok) {
         case TK_AMP: emit_op(c, OP_IAND); break;
@@ -216,16 +242,13 @@ Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line) {
     Type* u = user_op(c, tok, lt, rt, line);
     if (u) return u;
     if ((type_isnum(lt) && type_isnum(rt)) || (lt->k == T_ENUM && lt == rt)) {
-        int f = lt->k == T_FLOAT || rt->k == T_FLOAT;
-        if (f) { if (lt->k != T_FLOAT) emit_op1(c, OP_I2F, 1); if (rt->k != T_FLOAT) emit_op1(c, OP_I2F, 0); }
-        switch (tok) {
-            case TK_LT: emit_op(c, f ? OP_FLT : OP_ILT); break;
-            case TK_LE: emit_op(c, f ? OP_FLE : OP_ILE); break;
-            case TK_GT: emit_op(c, f ? OP_FGT : OP_IGT); break;
-            case TK_GE: emit_op(c, f ? OP_FGE : OP_IGE); break;
-            case TK_EQ: emit_op(c, f ? OP_FEQ : OP_IEQ); break;
-            case TK_NE: emit_op(c, f ? OP_FNE : OP_INE); break;
-        }
+        int r = lt->k == T_ENUM ? NK_INT : num_rank(promote(c, lt, rt));
+        int k = tok == TK_LT ? 0 : tok == TK_LE ? 1 : tok == TK_GT ? 2 : tok == TK_GE ? 3 : tok == TK_EQ ? 4 : 5;
+        static const int io[] = { OP_ILT, OP_ILE, OP_IGT, OP_IGE, OP_IEQ, OP_INE }, fo[] = { OP_FLT, OP_FLE, OP_FGT, OP_FGE, OP_FEQ, OP_FNE },
+                         no[] = { NO_LT, NO_LE, NO_GT, NO_GE, NO_EQ, NO_NE };
+        if (r == NK_INT) emit_op(c, io[k]);
+        else if (r == NK_FLOAT) emit_op(c, fo[k]);
+        else emit_op1(c, r == NK_LONG ? OP_LOP : OP_DOP, no[k]);
         return &tBool;
     }
     if (tok != TK_EQ && tok != TK_NE)
@@ -249,11 +272,12 @@ void need_bool(C* c, Type* t, int line, const char* what) {
 int is_const_field(CField* f) {
     if (!f || !f->isStatic || !f->decl || !f->decl->readOnly || !f->decl->init) return 0;
     int k = f->decl->init->k;
-    return k == E_INT || k == E_FLOAT || k == E_BOOL || k == E_CHAR || k == E_STRING;
+    return k == E_INT || k == E_FLOAT || k == E_BOOL || k == E_CHAR || k == E_STRING || k == E_LONG;
 }
 static void emit_const_field(C* c, CField* f) {
     Expr* v = f->decl->init;
     if (v->k == E_INT && f->type->k == T_FLOAT) emit_fconst(c, (float)v->ival);
+    else if (v->k == E_INT && f->type->k == T_DOUBLE) emit_dconst(c, (double)v->ival);
     else expr_to(c, v, f->type, v->line, "constant");
 }
 static void no_const_write(C* c, CField* f, int line) {
@@ -477,7 +501,10 @@ Type* compile_expr(C* c, Expr* e) {
     if (e->ntargs) cfail(c, e->line, "'%.*s<...>' can only be called here: a generic method cannot be used as a value yet", e->nlen, e->name);
     switch (e->k) {
         case E_INT: emit_op1(c, OP_ICONST, e->ival); return &tInt;
-        case E_FLOAT: emit_fconst(c, e->fval); return &tFloat;
+        case E_FLOAT:
+            if (e->op == 'f') { emit_fconst(c, (float)e->fval); return &tFloat; }
+            emit_dconst(c, e->fval); return e->op ? &tDouble : &tDoubleLit;
+        case E_LONG: emit_lconst(c, e->lval); return &tLong;
         case E_BOOL: emit_op(c, e->ival ? OP_TRUE : OP_FALSE); return &tBool;
         case E_CHAR: emit_op1(c, OP_ICONST, e->ival); emit_op(c, OP_I2C); return &tChar;
         case E_OUT: cfail(c, e->line, "'%s' can only be used for an argument of a method with a '%s' parameter", e->op ? "ref" : "out", e->op ? "ref" : "out");
@@ -649,8 +676,10 @@ Type* compile_expr(C* c, Expr* e) {
                 if (r.k == R_BUILTIN) {
                     for (int i = 0; i < ms_nconsts; i++)
                         if (ms_const_visible(i) && namecs(e->a->name, e->a->nlen, ms_consts[i].cls) && namecs(e->name, e->nlen, ms_consts[i].name)) {
-                            if (ms_consts[i].isFloat) { emit_fconst(c, ms_consts[i].fvalue); return &tFloat; }
-                            emit_op1(c, OP_ICONST, ms_consts[i].ivalue);
+                            if (ms_consts[i].isFloat == 2) { emit_dconst(c, ms_consts[i].fvalue); return &tDouble; }
+                            if (ms_consts[i].isFloat == 3) { emit_lconst(c, ms_consts[i].ivalue); return &tLong; }
+                            if (ms_consts[i].isFloat) { emit_fconst(c, (float)ms_consts[i].fvalue); return &tFloat; }
+                            emit_op1(c, OP_ICONST, (int32_t)ms_consts[i].ivalue);
                             Type* st = small_type_named(ms_consts[i].cls, (int)strlen(ms_consts[i].cls));
                             return st ? st : &tInt;
                         }
@@ -852,10 +881,12 @@ Type* compile_expr(C* c, Expr* e) {
             if (e->op == TK_MINUS) {
                 if (type_isint(t)) { if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0); emit_op(c, OP_INEG); return &tInt; }
                 if (t->k == T_FLOAT) { emit_op(c, OP_FNEG); return t; }
+                if (t->k == T_LONG || t->k == T_DOUBLE) { emit_op1(c, t->k == T_LONG ? OP_LOP : OP_DOP, NO_NEG); return t; }
                 cfail(c, e->line, "operator '-' cannot be used with %s", type_name(c, t));
             }
             if (e->op == TK_TILDE) {
                 if (t->k == T_ENUM) { emit_op(c, OP_INOT); return t; }
+                if (t->k == T_LONG) { emit_op1(c, OP_LOP, NO_NOT); return t; }
                 if (!type_isint(t)) cfail(c, e->line, "operator '~' cannot be used with %s", type_name(c, t));
                 if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
                 emit_op(c, OP_INOT);
@@ -872,9 +903,9 @@ Type* compile_expr(C* c, Expr* e) {
             if (e->tn) {                        /* (Enemy)x */
                 Type* to = resolve_typenode(c, e->tn, 0);
                 if (to->k == T_ENUM) {          /* (Dir)2 */
-                    if (t->k == T_FLOAT) emit_op(c, OP_F2I);
-                    else if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
-                    else if (t->k != T_INT && t->k != T_ENUM) cfail(c, e->line, "cannot convert %s to %s", type_name(c, t), type_name(c, to));
+                    if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
+                    else if (num_rank(t) > NK_INT) emit_conv(c, num_rank(t), NK_INT, 0);
+                    else if (t->k != T_INT && t->k != T_ENUM && !type_small(t)) cfail(c, e->line, "cannot convert %s to %s", type_name(c, t), type_name(c, to));
                     return to;
                 }
                 if (to->k == T_STRUCT) {
@@ -895,27 +926,30 @@ Type* compile_expr(C* c, Expr* e) {
             }
             if (t->k == T_ENUM) {               /* (int)Dir.Up */
                 if (e->op == TK_KINT) return &tInt;
+                if (e->op == TK_KLONG || e->op == TK_KDOUBLE) { emit_conv(c, NK_INT, e->op == TK_KLONG ? NK_LONG : NK_DOUBLE, 0); return e->op == TK_KLONG ? &tLong : &tDouble; }
                 if (e->op == TK_KCHAR) { emit_op(c, OP_I2C); return &tChar; }
                 Type* st = small_type_named(cast_kw_name(e->op), (int)strlen(cast_kw_name(e->op)));
                 if (st) { emit_narrow(c, st); return st; }
                 emit_op1(c, OP_I2F, 0); return &tFloat;
             }
             if (!type_isnum(t)) cfail(c, e->line, "cannot cast %s to a number", type_name(c, t));
-            if (e->op == TK_KINT) { if (t->k == T_FLOAT) emit_op(c, OP_F2I); else if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0); return &tInt; }
+            int rk = num_rank(t);
+            if (e->op == TK_KINT) { if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0); else emit_conv(c, rk, NK_INT, 0); return &tInt; }
             Type* small = small_type_named(cast_kw_name(e->op), (int)strlen(cast_kw_name(e->op)));
             if (small) {                           /* (byte)300 == 44: the low bits, as in C# (unchecked) */
                 if (t == small) return small;
-                if (t->k == T_FLOAT) emit_op(c, OP_F2I); else if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
+                if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0); else emit_conv(c, rk, NK_INT, 0);
                 if (!assignable(t, small)) emit_narrow(c, small);
                 return small;
             }
             if (e->op == TK_KCHAR) {
-                if (t->k == T_FLOAT) emit_op(c, OP_F2I);
+                emit_conv(c, rk, NK_INT, 0);
                 if (t->k != T_CHAR) emit_op(c, OP_I2C);
                 return &tChar;
             }
-            if (t->k != T_FLOAT) emit_op1(c, OP_I2F, 0);
-            return &tFloat;
+            int to = e->op == TK_KLONG ? NK_LONG : e->op == TK_KDOUBLE ? NK_DOUBLE : NK_FLOAT;
+            emit_conv(c, rk, to, 0);
+            return rank_type(to);
         }
 
         case E_BINARY: {
@@ -955,7 +989,12 @@ Type* compile_expr(C* c, Expr* e) {
             if (!tb) tb = tc;
             Type* t;
             if (tb == tc) t = tb;
-            else if (type_isnum(tb) && type_isnum(tc)) t = (tb->k == T_FLOAT || tc->k == T_FLOAT) ? &tFloat : &tInt;
+            else if (type_isnum(tb) && type_isnum(tc)) {
+                int rb = num_rank(tb), rc = num_rank(tc);
+                t = rank_type(rb > rc ? rb : rc);
+                if (t->k == T_DOUBLE && ((tb == &tDoubleLit && tc->k == T_FLOAT) || (tc == &tDoubleLit && tb->k == T_FLOAT))) t = &tFloat;
+                else if (t->k == T_DOUBLE && (tb == &tDoubleLit || rb < NK_DOUBLE) && (tc == &tDoubleLit || rc < NK_DOUBLE)) t = &tDoubleLit;
+            }
             else if (tb->k == T_NULL && type_isref(tc)) t = tc;
             else if (tc->k == T_NULL && type_isref(tb)) t = tb;
             else if (tb->k == T_CLASS && assignable(tc, tb)) t = tb;
@@ -1015,6 +1054,8 @@ Type* compile_expr(C* c, Expr* e) {
             int tmp = -1;
             if (!e->prefix) { tmp = alloc_temp(c); emit_op1(c, OP_STORE, tmp); }
             if (type_isint(lv.type) || lv.type->k == T_ENUM) { emit_op1(c, OP_ICONST, 1); emit_op(c, e->op == TK_INC ? OP_IADD : OP_ISUB); }   /* a char stays a char */
+            else if (lv.type->k == T_LONG) { emit_lconst(c, 1); emit_op1(c, OP_LOP, e->op == TK_INC ? NO_ADD : NO_SUB); }
+            else if (lv.type->k == T_DOUBLE) { emit_dconst(c, 1.0); emit_op1(c, OP_DOP, e->op == TK_INC ? NO_ADD : NO_SUB); }
             else { emit_fconst(c, 1.0f); emit_op(c, e->op == TK_INC ? OP_FADD : OP_FSUB); }
             if (type_small(lv.type)) emit_narrow(c, lv.type);                    /* a byte's 255 + 1 wraps to 0 */
             lv_store(c, &lv);

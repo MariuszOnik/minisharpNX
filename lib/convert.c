@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include <math.h>
+#include <errno.h>
 
 /* 0 ok, 1 not a number, 2 outside int */
 static int parse_int(const char* s, int32_t* out) {
@@ -23,6 +25,53 @@ static int parse_float(const char* s, float* out) {
     *out = v;
     return 0;
 }
+static int parse_long(const char* s, int64_t* out) {
+    char* end;
+    errno = 0;
+    long long v = strtoll(s, &end, 10);
+    while (isspace((unsigned char)*end)) end++;
+    if (!*s || *end) return 1;
+    if (errno == ERANGE) return 2;
+    *out = (int64_t)v;
+    return 0;
+}
+static int parse_double(const char* s, double* out) {
+    char* end;
+    double v = strtod(s, &end);
+    while (isspace((unsigned char)*end)) end++;
+    if (!*s || *end) return 1;
+    *out = v;
+    return 0;
+}
+static Value n_longparse(VM* vm, Value* a) {
+    const char* s = vstr(a[0]); int64_t v = 0;
+    int r = parse_long(s, &v);
+    if (r == 1) { ms_vm_fail(vm, "long.Parse: '%.40s' is not a whole number", s); return vnone(); }
+    if (r == 2) { ms_vm_fail(vm, "long.Parse: '%.40s' is outside long", s); return vnone(); }
+    return vlong(v);
+}
+static Value n_doubleparse(VM* vm, Value* a) {
+    const char* s = vstr(a[0]); double v = 0;
+    if (parse_double(s, &v)) { ms_vm_fail(vm, "double.Parse: '%.40s' is not a number", s); return vnone(); }
+    return vdouble(v);
+}
+static Value n_longcan(VM* vm, Value* a) { (void)vm; int64_t v; return vbool(a[0].t == V_OBJ && !parse_long(vstr(a[0]), &v)); }
+static Value n_longval(VM* vm, Value* a) { (void)vm; int64_t v = 0; return vlong(a[0].t == V_OBJ && !parse_long(vstr(a[0]), &v) ? v : 0); }
+static Value n_doublecan(VM* vm, Value* a) { (void)vm; double v; return vbool(a[0].t == V_OBJ && !parse_double(vstr(a[0]), &v)); }
+static Value n_doubleval(VM* vm, Value* a) { (void)vm; double v = 0; return vdouble(a[0].t == V_OBJ && !parse_double(vstr(a[0]), &v) ? v : 0); }
+static Value n_lcmpto(VM* vm, Value* a) { (void)vm; return vint(a[0].as.l < a[1].as.l ? -1 : a[0].as.l > a[1].as.l); }
+static Value n_lequals(VM* vm, Value* a) { (void)vm; return vbool(a[0].as.l == a[1].as.l); }
+static Value n_dcmpto(VM* vm, Value* a) {
+    (void)vm; double x = a[0].as.d, y = a[1].as.d;
+    if (x != x) return vint(y != y ? 0 : -1);
+    if (y != y) return vint(1);
+    return vint(x < y ? -1 : x > y);
+}
+static Value n_dequals(VM* vm, Value* a) { (void)vm; double x = a[0].as.d, y = a[1].as.d; return vbool(x == y || (x != x && y != y)); }
+static Value n_disnan(VM* vm, Value* a) { (void)vm; return vbool(isnan(a[0].as.d)); }
+static Value n_disinf(VM* vm, Value* a) { (void)vm; return vbool(isinf(a[0].as.d)); }
+static Value n_fisnan(VM* vm, Value* a) { (void)vm; return vbool(isnan(a[0].as.f)); }
+static Value n_fisinf(VM* vm, Value* a) { (void)vm; return vbool(isinf(a[0].as.f)); }
 static Value n_intparse(VM* vm, Value* a) {
     const char* s = vstr(a[0]); int32_t v = 0;
     int r = parse_int(s, &v);
@@ -106,6 +155,20 @@ static const NativeDef convert[] = {
     {"#int", "TryParse", 1, {S}, I, n_intval},
     {"#float", "CanParse", 1, {S}, B, n_floatcan},
     {"#float", "TryParse", 1, {S}, F, n_floatval},
+    {".long", "CompareTo", 2, {LG, LG}, I, n_lcmpto},
+    {".long", "Equals", 2, {LG, LG}, B, n_lequals},
+    {".double", "CompareTo", 2, {DB, DB}, I, n_dcmpto},
+    {".double", "Equals", 2, {DB, DB}, B, n_dequals},
+    {"long", "Parse", 1, {S}, LG, n_longparse},
+    {"double", "Parse", 1, {S}, DB, n_doubleparse},
+    {"#long", "CanParse", 1, {S}, B, n_longcan},
+    {"#long", "TryParse", 1, {S}, LG, n_longval},
+    {"#double", "CanParse", 1, {S}, B, n_doublecan},
+    {"#double", "TryParse", 1, {S}, DB, n_doubleval},
+    {"double", "IsNaN", 1, {DB}, B, n_disnan},
+    {"double", "IsInfinity", 1, {DB}, B, n_disinf},
+    {"float", "IsNaN", 1, {F}, B, n_fisnan},
+    {"float", "IsInfinity", 1, {F}, B, n_fisinf},
     {"char", "IsDigit", 1, {CH}, B, n_isdigit},
     {"char", "IsLetter", 1, {CH}, B, n_isletter},
     {"char", "IsWhiteSpace", 1, {CH}, B, n_iswhite},
@@ -118,6 +181,13 @@ static const ConstDef convert_consts[] = {
     {"sbyte", "MaxValue", 0, 127, 0}, {"sbyte", "MinValue", 0, -128, 0},
     {"short", "MaxValue", 0, 32767, 0}, {"short", "MinValue", 0, -32768, 0},
     {"ushort", "MaxValue", 0, 65535, 0}, {"ushort", "MinValue", 0, 0, 0},
+    {"long", "MaxValue", 3, INT64_MAX, 0}, {"long", "MinValue", 3, INT64_MIN, 0},
+    {"double", "MaxValue", 2, 0, 1.7976931348623157e308}, {"double", "MinValue", 2, 0, -1.7976931348623157e308},
+    {"double", "Epsilon", 2, 0, 4.9406564584124654e-324}, {"double", "NaN", 2, 0, NAN},
+    {"double", "PositiveInfinity", 2, 0, INFINITY}, {"double", "NegativeInfinity", 2, 0, -INFINITY},
+    {"float", "MaxValue", 1, 0, 3.40282347e38}, {"float", "MinValue", 1, 0, -3.40282347e38},
+    {"float", "Epsilon", 1, 0, 1.401298e-45}, {"float", "NaN", 1, 0, NAN},
+    {"float", "PositiveInfinity", 1, 0, INFINITY}, {"float", "NegativeInfinity", 1, 0, -INFINITY},
 };
 /* the interfaces of System that int, float, string... have built in (x.CompareTo(y) is compiled for them; see
    where T : IComparable<T> in lang/comp_generic.c); a class of the program implements them as any interface */

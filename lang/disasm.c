@@ -37,6 +37,7 @@ static const struct { const char* name; int nargs; } ops[] = {
     [OP_JNLT] = {"JNLT", 1}, [OP_JNLE] = {"JNLE", 1}, [OP_JNGT] = {"JNGT", 1}, [OP_JNGE] = {"JNGE", 1}, [OP_JNEQ] = {"JNEQ", 1}, [OP_JNNE] = {"JNNE", 1},
     [OP_IADDK] = {"IADDK", 1}, [OP_INCL] = {"INCL", 2}, [OP_GETFIELDL] = {"GETFIELDL", 2},
     [OP_JIND] = {"JIND", 1}, [OP_THROW] = {"THROW", 1}, [OP_ITER] = {"ITER", 1},
+    [OP_LCONST] = {"LCONST", 2}, [OP_DCONST] = {"DCONST", 2}, [OP_LOP] = {"LOP", 1}, [OP_DOP] = {"DOP", 1}, [OP_CONV] = {"CONV", 1},
 };
 
 void ms_disassemble(Program* p) {
@@ -54,6 +55,8 @@ void ms_disassemble(Program* p) {
             if (o == OP_ISINST) printf("   %s", p->classes[f->code[ip + 1]].name);
             if (o == OP_SCONST) printf("   \"%s\"", p->strings[f->code[ip + 1]]->chars);
             if (o == OP_FCONST) { float v; memcpy(&v, &f->code[ip + 1], 4); printf("   %g", v); }
+            if (o == OP_DCONST) { double v; memcpy(&v, &f->code[ip + 1], 8); printf("   %.17g", v); }
+            if (o == OP_LCONST) { long long v; memcpy(&v, &f->code[ip + 1], 8); printf("   %lld", v); }
             printf("\n");
             ip += 1 + n;
         }

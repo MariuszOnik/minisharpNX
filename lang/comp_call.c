@@ -72,6 +72,7 @@ void args_for_m(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro) {
         Type* pt = m->params[i];
         if (pt->k == T_ENUM) emit_op1(c, OP_ICONST, d->ival);
         else if (d->k == E_INT && pt->k == T_FLOAT) emit_fconst(c, (float)d->ival);
+        else if (d->k == E_INT && pt->k == T_DOUBLE) emit_dconst(c, (double)d->ival);
         else expr_to(c, d, pt, e->line, "default value");
     }
     c->line = e->line;
@@ -176,7 +177,7 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
                 }
             }
             else if (special[i] == 2) ok = pt->k == T_FUNC;
-            else if (at[i] == pt) score++;
+            else if (plain_type(at[i]) == pt) score++;
             else ok = assignable(at[i], pt) || small_const(pt, e->args[i]);
         }
         /* equal score: a method that is not generic wins over a generic one (as in C#), then fewer default values */
@@ -235,10 +236,12 @@ static int native_index(const char* cls, const char* name) {
     return -1;
 }
 /* int.TryParse(s, out n), float.TryParse(s, out x): bool on the stack, the number (or 0) stored in n */
-static Type* call_tryparse(C* c, Expr* e, int isFloat) {
-    const char* cls = isFloat ? "#float" : "#int";
-    const char* what = isFloat ? "float.TryParse" : "int.TryParse";
-    Type* vt = isFloat ? &tFloat : &tInt;
+static Type* call_tryparse(C* c, Expr* e, int kind) {     /* NK_* */
+    static const char* const clss[] = { "#int", "#long", "#float", "#double" };
+    static const char* const whats[] = { "int.TryParse", "long.TryParse", "float.TryParse", "double.TryParse" };
+    const char* cls = clss[kind];
+    const char* what = whats[kind];
+    Type* vt = rank_type(kind);
     int can = native_index(cls, "CanParse"), val = native_index(cls, "TryParse");
     if (can < 0 || val < 0) cfail(c, e->line, "'%s' is not available here", what);
     if (e->nargs != 2 || e->args[1]->k != E_OUT || e->args[1]->op)
@@ -338,8 +341,10 @@ static Type* call_join(C* c, Expr* e) {
  * the table lists it as the first parameter (class names starting with '.', e.g. ".string"). */
 static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
     Expr* f = e->a;
-    if (!self && namecs(f->name, f->nlen, "TryParse") && (namecs(cls, clen, "int") || namecs(cls, clen, "float")))
-        return call_tryparse(c, e, namecs(cls, clen, "float"));
+    if (!self && namecs(f->name, f->nlen, "TryParse") && (namecs(cls, clen, "int") || namecs(cls, clen, "float") ||
+                                                          namecs(cls, clen, "long") || namecs(cls, clen, "double")))
+        return call_tryparse(c, e, namecs(cls, clen, "int") ? NK_INT : namecs(cls, clen, "long") ? NK_LONG :
+                                   namecs(cls, clen, "float") ? NK_FLOAT : NK_DOUBLE);
     if (!self && namecs(f->name, f->nlen, "Join") && namecs(cls, clen, "string")) return call_join(c, e);
     /* overloads: same name, pick by argument count, then exact types, then convertible types */
     Type* at[MS_MAXNATIVEARGS];
@@ -356,7 +361,7 @@ static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
             int ok = 1;
             for (int q = 0; q < e->nargs && ok; q++) {
                 Type* pt = code_type(c, d->params[q + self]);
-                ok = pass == 0 ? (at[q] == pt || (pt->k == T_ANY && at[q]->k != T_VOID) || (at[q]->k == T_NULL && pt->k == T_STRING) ||
+                ok = pass == 0 ? (plain_type(at[q]) == pt || (pt->k == T_ANY && at[q]->k != T_VOID) || (at[q]->k == T_NULL && pt->k == T_STRING) ||
                                   (pt->k == T_OBJECT && assignable(at[q], pt)))
                                : assignable(at[q], pt);
             }
@@ -479,7 +484,8 @@ void emit_get_enumerator(C* c, Type* cls, int line) {
 
 /* x.CompareTo(y) / x.Equals(y) on a number, char, bool or enum (x is already on the stack): IComparable<T> of C# */
 static Type* call_cmp(C* c, Expr* e, Type* t, int eq) {
-    const char* cls = t->k == T_FLOAT ? ".float" : t->k == T_CHAR ? ".char" : t->k == T_BOOL ? ".bool" : ".int";
+    const char* cls = t->k == T_FLOAT ? ".float" : t->k == T_DOUBLE ? ".double" : t->k == T_LONG ? ".long" :
+                      t->k == T_CHAR ? ".char" : t->k == T_BOOL ? ".bool" : ".int";
     const char* name = eq ? "Equals" : "CompareTo";
     char what[80]; snprintf(what, sizeof what, "'%s.%s'", type_name(c, t), name);
     if (e->nargs != 1) cfail(c, e->line, "%s takes 1 argument", what);

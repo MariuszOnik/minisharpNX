@@ -222,6 +222,74 @@ static int list_reserve(VM* vm, ObjList* l) {
 }
 
 /* ================= helpers ================= */
+/* number conversion between NK_* kinds, as a C# cast: float / double to an integer drops the fraction; out of range
+   gives the smallest / largest value and NaN gives 0 (a plain C cast is undefined there and differs between x86 and ARM) */
+Value ms_num_conv(Value v, int from, int to) {
+    Value r; r.as.l = 0;
+    if (from == to) return v;
+    double d = 0; int64_t l = 0; int isint = from <= NK_LONG;
+    switch (from) {
+        case NK_INT: l = v.as.i; break;
+        case NK_LONG: l = v.as.l; break;
+        case NK_FLOAT: d = v.as.f; break;
+        default: d = v.as.d; break;
+    }
+    switch (to) {
+        case NK_INT:
+            r.t = V_INT;
+            if (isint) r.as.i = (int32_t)(uint32_t)(uint64_t)l;
+            else r.as.i = d != d ? 0 : d >= 2147483647.0 ? 2147483647 : d <= -2147483648.0 ? (-2147483647 - 1) : (int32_t)d;
+            break;
+        case NK_LONG:
+            r.t = V_LONG;
+            if (isint) r.as.l = l;
+            else r.as.l = d != d ? 0 : d >= 9223372036854775807.0 ? INT64_MAX : d <= -9223372036854775808.0 ? INT64_MIN : (int64_t)d;
+            break;
+        case NK_FLOAT: r.t = V_FLOAT; r.as.f = isint ? (float)l : (float)d; break;
+        default: r.t = V_DOUBLE; r.as.d = isint ? (double)l : d; break;
+    }
+    return r;
+}
+
+/* a double as .NET Core writes it: the shortest text that reads back as the same number ("R"), with E+XX
+   from 1E+15 up and below 0.0001 */
+void ms_fmt_double(double d, char* buf, int n) {
+    if (isnan(d)) { snprintf(buf, n, "NaN"); return; }
+    if (isinf(d)) { snprintf(buf, n, d > 0 ? "Infinity" : "-Infinity"); return; }
+    if (d == 0) { snprintf(buf, n, signbit(d) ? "-0" : "0"); return; }
+    char e[40];
+    int prec;
+    for (prec = 1; prec <= 17; prec++) {
+        snprintf(e, sizeof e, "%.*e", prec - 1, d);
+        if (strtod(e, NULL) == d) break;
+    }
+    /* e = [-]D.DDDDe[+-]XX: split into digits and the exponent */
+    char digits[24]; int nd = 0, neg = e[0] == '-';
+    const char* q = e + neg;
+    for (; *q && *q != 'e'; q++) if (*q != '.') digits[nd++] = *q;
+    while (nd > 1 && digits[nd - 1] == '0') nd--;
+    digits[nd] = 0;
+    int ex = atoi(q + 1);
+    int o = 0;
+    #define PUT(ch) do { if (o < n - 1) buf[o++] = (ch); } while (0)
+    if (neg) PUT('-');
+    if (ex >= 15 || ex < -4) {
+        PUT(digits[0]);
+        if (nd > 1) { PUT('.'); for (int i = 1; i < nd; i++) PUT(digits[i]); }
+        char t[24]; snprintf(t, sizeof t, "E%c%02d", ex < 0 ? '-' : '+', ex < 0 ? -ex : ex);
+        for (char* s = t; *s; s++) PUT(*s);
+    } else if (ex < 0) {
+        PUT('0'); PUT('.');
+        for (int i = 0; i < -ex - 1; i++) PUT('0');
+        for (int i = 0; i < nd; i++) PUT(digits[i]);
+    } else {
+        for (int i = 0; i <= ex; i++) PUT(i < nd ? digits[i] : '0');
+        if (nd > ex + 1) { PUT('.'); for (int i = ex + 1; i < nd; i++) PUT(digits[i]); }
+    }
+    #undef PUT
+    buf[o] = 0;
+}
+
 static void fmt_float(float f, char* buf, int n) {
     if (isnan(f)) { snprintf(buf, n, "NaN"); return; }
     if (isinf(f)) { snprintf(buf, n, f > 0 ? "Infinity" : "-Infinity"); return; }
@@ -233,6 +301,8 @@ void ms_value_to_text(VM* vm, Value v, char* buf, int n) {
         case V_NULL: buf[0] = 0; return;
         case V_INT: snprintf(buf, n, "%d", (int)v.as.i); return;
         case V_FLOAT: fmt_float(v.as.f, buf, n); return;
+        case V_DOUBLE: ms_fmt_double(v.as.d, buf, n); return;
+        case V_LONG: snprintf(buf, n, "%lld", (long long)v.as.l); return;
         case V_BOOL: snprintf(buf, n, v.as.i ? "True" : "False"); return;
         case V_CHAR: if (n >= 5) buf[ms_utf8_encode((int)v.as.i, buf)] = 0; else buf[0] = 0; return;
         default: {
@@ -323,6 +393,8 @@ static int value_equal(Value a, Value b) {
         return a.as.o == b.as.o;
     }
     if (a.t == V_FLOAT) return b.t == V_FLOAT && a.as.f == b.as.f;
+    if (a.t == V_DOUBLE) return b.t == V_DOUBLE && (a.as.d == b.as.d || (a.as.d != a.as.d && b.as.d != b.as.d));
+    if (a.t == V_LONG) return b.t == V_LONG && a.as.l == b.as.l;
     return a.as.i == b.as.i;
 }
 
@@ -348,6 +420,13 @@ static uint32_t hash_value(Value v) {
         return (uint32_t)(p >> 3) * 2654435761u;
     }
     if (v.t == V_NULL) return 0;
+    if (v.t == V_LONG || v.t == V_DOUBLE) {
+        uint64_t b;
+        if (v.t == V_DOUBLE && v.as.d == 0) b = 0;  /* 0.0 and -0.0 are equal */
+        else memcpy(&b, &v.as.l, 8);
+        uint32_t x = (uint32_t)b ^ (uint32_t)(b >> 32);
+        return x * 2654435761u ^ (x >> 15);
+    }
     uint32_t bits = (uint32_t)v.as.i;           /* also the float's bits */
     return bits * 2654435761u ^ (bits >> 15);
 }
@@ -491,8 +570,8 @@ static MS_COLD int make_default(VM* vm, int kind, Value* out) {
         out->t = V_OBJ; out->as.o = o;
         return 1;
     }
-    out->t = kind == 1 ? V_INT : kind == 2 ? V_FLOAT : kind == 3 ? V_BOOL : kind == 4 ? V_CHAR : V_NULL;
-    if (kind == 2) out->as.f = 0;
+    out->as.l = 0;
+    out->t = ms_kind_vtype(kind);
     return 1;
 }
 
@@ -542,7 +621,7 @@ static const struct { const char* pre; int k; } EX_MSGS[] = {
     {"null reference", EXK_NULLREF}, {"division by zero", EXK_DIVZERO}, {"key '", EXK_KEY}, {"invalid cast", EXK_CAST},
     {"Add: the key", EXK_ARG}, {"AddRange(null)", EXK_ARGNULL}, {"Insert: index", EXK_ARGRANGE},
     {"RemoveAt: index", EXK_ARGRANGE}, {"Substring(", EXK_ARGRANGE}, {"GetLength(", EXK_INDEX},
-    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT}, {"byte.Parse: ", EXK_FORMAT}, {"sbyte.Parse: ", EXK_FORMAT}, {"short.Parse: ", EXK_FORMAT}, {"ushort.Parse: ", EXK_FORMAT},
+    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT}, {"double.Parse: ", EXK_FORMAT}, {"long.Parse: ", EXK_FORMAT}, {"byte.Parse: ", EXK_FORMAT}, {"sbyte.Parse: ", EXK_FORMAT}, {"short.Parse: ", EXK_FORMAT}, {"ushort.Parse: ", EXK_FORMAT},
     {"the list was changed", EXK_INVOP}, {"a key was added to the dictionary", EXK_INVOP},
     {"Random.", EXK_ARGRANGE}, {"Replace: ", EXK_ARG}, {"IndexOf: startIndex", EXK_ARGRANGE}, {"Array.Copy: ", EXK_ARG}, {"Encoding: ", EXK_ARGRANGE}, {"ForegroundColor: ", EXK_ARG}, {"BackgroundColor: ", EXK_ARG},
     {"SetCursorPosition(", EXK_ARGRANGE}, {"StartCoroutine(null)", EXK_ARGNULL}, {"StopCoroutine(null)", EXK_ARGNULL},
@@ -719,6 +798,7 @@ int vm_new_object(VM* vm, int cls, Value* out) {
 static const char* kind_name(int k) {
     switch (k) {
         case T_INT: return "int"; case T_FLOAT: return "float"; case T_BOOL: return "bool"; case T_STRING: return "string";
+        case T_LONG: return "long"; case T_DOUBLE: return "double";
         case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort"; case T_ENUM: return "an enum"; case T_CLASS: return "an object"; case T_STRUCT: return "a struct";
         case T_ARRAY: return "an array"; case T_LIST: return "a List"; case T_DICT: return "a Dictionary";
         case T_FUNC: return "a delegate"; case T_CORO: return "a coroutine"; default: return "another type";
@@ -727,6 +807,7 @@ static const char* kind_name(int k) {
 static const char* value_kind_name(Value v) {
     switch (v.t) {
         case V_NULL: return "null"; case V_INT: return "an int"; case V_FLOAT: return "a float"; case V_BOOL: return "a bool";
+        case V_LONG: return "a long"; case V_DOUBLE: return "a double";
         case V_CHAR: return "a char";
         default:
             switch (v.as.o->type) {
@@ -753,6 +834,11 @@ int ms_set_field(VM* vm, Value obj, int i, Value v) {
         case T_SHORT: ok = v.t == V_INT && v.as.i >= -32768 && v.as.i <= 32767; break;
         case T_USHORT: ok = v.t == V_INT && v.as.i >= 0 && v.as.i <= 65535; break;
         case T_FLOAT: ok = v.t == V_FLOAT || v.t == V_INT; if (v.t == V_INT) { v.t = V_FLOAT; v.as.f = (float)v.as.i; } break;
+        case T_LONG: ok = v.t == V_LONG || v.t == V_INT; if (v.t == V_INT) v = ms_num_conv(v, NK_INT, NK_LONG); break;
+        case T_DOUBLE:
+            ok = v.t == V_DOUBLE || v.t == V_INT || v.t == V_FLOAT || v.t == V_LONG;
+            if (ok && v.t != V_DOUBLE) v = ms_num_conv(v, v.t == V_INT ? NK_INT : v.t == V_LONG ? NK_LONG : NK_FLOAT, NK_DOUBLE);
+            break;
         case T_BOOL: ok = v.t == V_BOOL; break;
         case T_CHAR: ok = v.t == V_CHAR; break;
         case T_STRING: ok = v.t == V_NULL || obt == O_STRING; break;
@@ -1000,6 +1086,8 @@ static int text_compare(ObjString* a, ObjString* b) {
 }
 static int value_compare(Value a, Value b) {
     if (a.t == V_FLOAT) return a.as.f < b.as.f ? -1 : a.as.f > b.as.f ? 1 : 0;
+    if (a.t == V_DOUBLE) return a.as.d < b.as.d ? -1 : a.as.d > b.as.d ? 1 : 0;
+    if (a.t == V_LONG) return a.as.l < b.as.l ? -1 : a.as.l > b.as.l ? 1 : 0;
     if (a.t == V_INT || a.t == V_CHAR) return a.as.i < b.as.i ? -1 : a.as.i > b.as.i ? 1 : 0;
     if (a.t != V_OBJ) return b.t != V_OBJ ? 0 : -1;         /* null first */
     if (b.t != V_OBJ) return 1;
@@ -1186,7 +1274,8 @@ static int vm_run_loop(VM* vm, int startFp) {
         &&L_OP_NEWARR2, &&L_OP_IDX2, &&L_OP_ARRDIM,
         &&L_OP_JNLT, &&L_OP_JNLE, &&L_OP_JNGT, &&L_OP_JNGE, &&L_OP_JNEQ, &&L_OP_JNNE,
         &&L_OP_IADDK, &&L_OP_INCL, &&L_OP_GETFIELDL,
-        &&L_OP_JIND, &&L_OP_THROW, &&L_OP_ITER
+        &&L_OP_JIND, &&L_OP_THROW, &&L_OP_ITER,
+        &&L_OP_LCONST, &&L_OP_DCONST, &&L_OP_LOP, &&L_OP_DOP, &&L_OP_CONV
     };
 #define CASE(x) case x: L_##x:
 #ifdef MS_PROFILE
@@ -1294,6 +1383,56 @@ static int vm_run_loop(VM* vm, int startFp) {
             CASE(OP_FDIV) sp[-2].as.f /= sp[-1].as.f; sp--; NEXT;
             CASE(OP_FMOD) sp[-2].as.f = fmodf(sp[-2].as.f, sp[-1].as.f); sp--; NEXT;
             CASE(OP_FNEG) sp[-1].as.f = -sp[-1].as.f; NEXT;
+            CASE(OP_LCONST) { sp->t = V_LONG; memcpy(&sp->as.l, &code[ip], 8); ip += 2; sp++; NEXT; }
+            CASE(OP_DCONST) { sp->t = V_DOUBLE; memcpy(&sp->as.d, &code[ip], 8); ip += 2; sp++; NEXT; }
+            CASE(OP_LOP) {
+                int sub = ARG();
+                int64_t a = sp[-2].as.l, b = sp[-1].as.l;
+                switch (sub) {
+                    case NO_NEG: sp[-1].as.l = (int64_t)(0ull - (uint64_t)sp[-1].as.l); NEXT;
+                    case NO_NOT: sp[-1].as.l = ~sp[-1].as.l; NEXT;
+                    case NO_SHL: sp[-2].as.l = (int64_t)((uint64_t)a << (sp[-1].as.i & 63)); sp--; NEXT;
+                    case NO_SHR: sp[-2].as.l = a >> (sp[-1].as.i & 63); sp--; NEXT;
+                    case NO_ADD: sp[-2].as.l = (int64_t)((uint64_t)a + (uint64_t)b); break;
+                    case NO_SUB: sp[-2].as.l = (int64_t)((uint64_t)a - (uint64_t)b); break;
+                    case NO_MUL: sp[-2].as.l = (int64_t)((uint64_t)a * (uint64_t)b); break;
+                    case NO_DIV: if (b == 0) FAIL("division by zero");
+                                 sp[-2].as.l = b == -1 ? (int64_t)(0ull - (uint64_t)a) : a / b; break;
+                    case NO_MOD: if (b == 0) FAIL("division by zero");
+                                 sp[-2].as.l = b == -1 ? 0 : a % b; break;
+                    case NO_AND: sp[-2].as.l = a & b; break;
+                    case NO_OR: sp[-2].as.l = a | b; break;
+                    case NO_XOR: sp[-2].as.l = a ^ b; break;
+                    default: {
+                        int r = sub == NO_LT ? a < b : sub == NO_LE ? a <= b : sub == NO_GT ? a > b : sub == NO_GE ? a >= b : sub == NO_EQ ? a == b : a != b;
+                        sp[-2].t = V_BOOL; sp[-2].as.i = r;
+                    }
+                }
+                sp--; NEXT;
+            }
+            CASE(OP_DOP) {
+                int sub = ARG();
+                double a = sp[-2].as.d, b = sp[-1].as.d;
+                switch (sub) {
+                    case NO_NEG: sp[-1].as.d = -sp[-1].as.d; NEXT;
+                    case NO_ADD: sp[-2].as.d = a + b; break;
+                    case NO_SUB: sp[-2].as.d = a - b; break;
+                    case NO_MUL: sp[-2].as.d = a * b; break;
+                    case NO_DIV: sp[-2].as.d = a / b; break;
+                    case NO_MOD: sp[-2].as.d = fmod(a, b); break;
+                    default: {
+                        int r = sub == NO_LT ? a < b : sub == NO_LE ? a <= b : sub == NO_GT ? a > b : sub == NO_GE ? a >= b : sub == NO_EQ ? a == b : a != b;
+                        sp[-2].t = V_BOOL; sp[-2].as.i = r;
+                    }
+                }
+                sp--; NEXT;
+            }
+            CASE(OP_CONV) {
+                int a = ARG();
+                Value* v = sp - 1 - (a >> 4);
+                *v = ms_num_conv(*v, a & 3, (a >> 2) & 3);
+                NEXT;
+            }
             CASE(OP_I2F) { Value* v = sp - 1 - ARG(); v->t = V_FLOAT; v->as.f = (float)v->as.i; NEXT; }
             CASE(OP_F2I) {
                 float f = sp[-1].as.f; int32_t r;
@@ -1649,9 +1788,8 @@ static int vm_run_loop(VM* vm, int startFp) {
                 ObjArray* a = (ObjArray*)alloc_obj(vm, sizeof(ObjArray) + sizeof(Value) * n, O_ARRAY);
                 if (!a) FAIL("out of memory");
                 a->len = n; a->rows = a->cols = 0;
-                Value d; d.as.i = 0;
-                d.t = kind == 1 ? V_INT : kind == 2 ? V_FLOAT : kind == 3 ? V_BOOL : kind == 4 ? V_CHAR : V_NULL;
-                if (kind == 2) d.as.f = 0.0f;
+                Value d; d.as.l = 0;
+                d.t = ms_kind_vtype(kind);
                 for (int i = 0; i < n; i++) a->items[i] = d;
                 sp[-1].t = V_OBJ; sp[-1].as.o = (Obj*)a;
                 if (kind >= MS_KIND_STRUCT)                     /* new Vector2[n]: n zeroed structs (the array is on the stack) */
@@ -1668,9 +1806,8 @@ static int vm_run_loop(VM* vm, int startFp) {
                 ObjArray* a = (ObjArray*)alloc_obj(vm, sizeof(ObjArray) + sizeof(Value) * n, O_ARRAY);
                 if (!a) FAIL("out of memory");
                 a->len = n; a->rows = rows; a->cols = cols;
-                Value d; d.as.i = 0;
-                d.t = kind == 1 ? V_INT : kind == 2 ? V_FLOAT : kind == 3 ? V_BOOL : kind == 4 ? V_CHAR : V_NULL;
-                if (kind == 2) d.as.f = 0.0f;
+                Value d; d.as.l = 0;
+                d.t = ms_kind_vtype(kind);
                 for (int i = 0; i < n; i++) a->items[i] = d;
                 sp--;
                 sp[-1].t = V_OBJ; sp[-1].as.o = (Obj*)a;

@@ -8,7 +8,9 @@
 Type tInfer = {.k = T_ANY};
 Type tVoid = {.k = T_VOID}, tInt = {.k = T_INT}, tFloat = {.k = T_FLOAT}, tBool = {.k = T_BOOL}, tString = {.k = T_STRING},
      tNull = {.k = T_NULL}, tAny = {.k = T_ANY}, tChar = {.k = T_CHAR}, tCoro = {.k = T_CORO},
-     tObject = {.k = T_OBJECT}, tByte = {.k = T_BYTE}, tSByte = {.k = T_SBYTE}, tShort = {.k = T_SHORT}, tUShort = {.k = T_USHORT};
+     tObject = {.k = T_OBJECT}, tByte = {.k = T_BYTE}, tSByte = {.k = T_SBYTE}, tShort = {.k = T_SHORT}, tUShort = {.k = T_USHORT},
+     tLong = {.k = T_LONG}, tDouble = {.k = T_DOUBLE},
+     tDoubleLit = {.k = T_DOUBLE};     /* a literal like 0.5 (and arithmetic of such literals): a double that may also go into a float */
 
 void cfail(C* c, int line, const char* fmt, ...) {
     char msg[220];
@@ -23,6 +25,7 @@ int nameeq(const char* a, int al, const char* b, int bl) { return al == bl && !m
 int namecs(const char* a, int al, const char* s) { return nameeq(a, al, s, (int)strlen(s)); }
 
 Type* array_of(C* c, Type* t) {
+    t = plain_type(t);
     if (!t->arr) {
         Type* a = (Type*)arena_alloc(&c->A, sizeof(Type));
         a->k = T_ARRAY; a->elem = t;
@@ -31,6 +34,7 @@ Type* array_of(C* c, Type* t) {
     return t->arr;
 }
 Type* array2_of(C* c, Type* t) {                   /* T[,] */
+    t = plain_type(t);
     if (!t->arr2) {
         Type* a = (Type*)arena_alloc(&c->A, sizeof(Type));
         a->k = T_ARRAY; a->elem = t; a->rank = 2;
@@ -58,6 +62,7 @@ Type* func_of(C* c, Type** ps, int np, Type* ret) {
     return f;
 }
 Type* list_of(C* c, Type* t) {
+    t = plain_type(t);
     if (!t->list) {
         Type* l = (Type*)arena_alloc(&c->A, sizeof(Type));
         l->k = T_LIST; l->elem = t;
@@ -67,6 +72,7 @@ Type* list_of(C* c, Type* t) {
 }
 
 Type* seq_of(C* c, Type* t) {
+    t = plain_type(t);
     if (!t->seq) {
         Type* l = (Type*)arena_alloc(&c->A, sizeof(Type));
         l->k = T_SEQ; l->elem = t;
@@ -75,6 +81,7 @@ Type* seq_of(C* c, Type* t) {
     return t->seq;
 }
 Type* iter_of(C* c, Type* t) {
+    t = plain_type(t);
     if (!t->iter) {
         Type* l = (Type*)arena_alloc(&c->A, sizeof(Type));
         l->k = T_ITER; l->elem = t;
@@ -97,7 +104,7 @@ const char* type_name(C* c, Type* t) {
     static char bufs[6][96]; static int bi = 0;
     char* b = bufs[bi = (bi + 1) % 6];
     switch (t->k) {
-        case T_VOID: return "void"; case T_INT: return "int"; case T_FLOAT: return "float";
+        case T_VOID: return "void"; case T_INT: return "int"; case T_FLOAT: return "float"; case T_LONG: return "long"; case T_DOUBLE: return "double";
         case T_BOOL: return "bool"; case T_STRING: return "string"; case T_NULL: return "null";
         case T_ANY: return "any"; case T_CHAR: return "char"; case T_CORO: return "IEnumerator"; case T_OBJECT: return "object";
         case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort";
@@ -133,7 +140,21 @@ void emit_narrow(C* c, Type* t) {
     emit_op1(c, OP_ICONST, sh); emit_op(c, OP_ISHL);
     emit_op1(c, OP_ICONST, sh); emit_op(c, OP_ISHR);
 }
-int type_isnum(Type* t) { return type_isint(t) || t->k == T_FLOAT; }
+int type_isnum(Type* t) { return num_rank(t) >= 0; }
+/* NK_INT (int, char, byte, short...), NK_LONG, NK_FLOAT, NK_DOUBLE; -1 not a number */
+int num_rank(Type* t) {
+    if (type_isint(t)) return NK_INT;
+    return t->k == T_LONG ? NK_LONG : t->k == T_FLOAT ? NK_FLOAT : t->k == T_DOUBLE ? NK_DOUBLE : -1;
+}
+Type* rank_type(int r) { return r == NK_INT ? &tInt : r == NK_LONG ? &tLong : r == NK_FLOAT ? &tFloat : &tDouble; }
+Type* plain_type(Type* t) { return t == &tDoubleLit ? &tDouble : t; }
+/* the value depth below the top, of number kind 'from', becomes 'to' */
+void emit_conv(C* c, int from, int to, int depth) {
+    if (from == to) return;
+    if (from == NK_INT && to == NK_FLOAT) { emit_op1(c, OP_I2F, depth); return; }
+    if (from == NK_FLOAT && to == NK_INT && depth == 0) { emit_op(c, OP_F2I); return; }
+    emit_op1(c, OP_CONV, from | to << 2 | depth << 4);
+}
 int type_isobj(Type* t) { return t->k == T_CLASS || t->k == T_STRUCT; }     /* has fields, methods and properties */
 int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_CORO || t->k == T_NULL || t->k == T_FUNC ||
                                   t->k == T_SEQ || t->k == T_ITER; }
@@ -142,9 +163,12 @@ int assignable(Type* from, Type* to) {
     if (from == to) return 1;
     if (to->k == T_ANY) return from->k != T_VOID;
     if (to->k == T_OBJECT) return type_isref(from) || from->k == T_STRUCT;   /* a native's 'object': the reference itself */
-    if (from->k == T_INT && to->k == T_FLOAT) return 1;
-    if (from->k == T_CHAR && (to->k == T_INT || to->k == T_FLOAT)) return 1;
-    if (type_small(from) && (to->k == T_INT || to->k == T_FLOAT)) return 1;     /* the widenings C# makes on its own */
+    if (from->k == T_DOUBLE && to->k == T_DOUBLE) return 1;                     /* tDoubleLit */
+    if (from == &tDoubleLit && to->k == T_FLOAT) return 1;                      /* float x = 0.5; (MiniSharp allows it) */
+    if (from->k == T_INT && (to->k == T_FLOAT || to->k == T_LONG || to->k == T_DOUBLE)) return 1;
+    if ((from->k == T_CHAR || type_small(from)) && (to->k == T_INT || to->k == T_FLOAT || to->k == T_LONG || to->k == T_DOUBLE)) return 1;
+    if (from->k == T_LONG && (to->k == T_FLOAT || to->k == T_DOUBLE)) return 1;
+    if (from->k == T_FLOAT && to->k == T_DOUBLE) return 1;                      /* the widenings C# makes on its own */
     if (from->k == T_BYTE && (to->k == T_SHORT || to->k == T_USHORT)) return 1;
     if ((from->k == T_SBYTE && to->k == T_SHORT) || (from->k == T_CHAR && to->k == T_USHORT)) return 1;
     if (from->k == T_NULL && (to->k == T_STRING || to->k == T_CLASS || to->k == T_ARRAY || to->k == T_LIST || to->k == T_DICT || to->k == T_CORO || to->k == T_FUNC)) return 1;
@@ -162,6 +186,7 @@ int assignable(Type* from, Type* to) {
 Type* code_type(C* c, int k) {
     switch (k) {
         case T_INT: return &tInt; case T_FLOAT: return &tFloat; case T_BOOL: return &tBool;
+        case T_LONG: return &tLong; case T_DOUBLE: return &tDouble;
         case T_STRING: return &tString; case T_ANY: return &tAny; case T_CHAR: return &tChar; case T_OBJECT: return &tObject; case T_BYTE: return &tByte;
         case T_SBYTE: return &tSByte; case T_SHORT: return &tShort; case T_USHORT: return &tUShort;
         case T_STRARR: return array_of(c, &tString);
@@ -172,16 +197,19 @@ Type* code_type(C* c, int k) {
 
 /* a struct's default (a zeroed object) cannot be a constant: fields get it from OP_NEW (structf), statics from the static init */
 Value default_value(Type* t) {
-    Value v; v.t = V_NULL; v.as.i = 0;
+    Value v; v.t = V_NULL; v.as.l = 0;
     if (t->k == T_INT || t->k == T_ENUM || type_small(t)) v.t = V_INT;
     else if (t->k == T_FLOAT) { v.t = V_FLOAT; v.as.f = 0; }
+    else if (t->k == T_LONG) { v.t = V_LONG; v.as.l = 0; }
+    else if (t->k == T_DOUBLE) { v.t = V_DOUBLE; v.as.l = 0; }
     else if (t->k == T_BOOL) v.t = V_BOOL;
     else if (t->k == T_CHAR) v.t = V_CHAR;
     return v;
 }
 int default_kind(Type* t) {
     if (t->k == T_STRUCT) return MS_KIND_STRUCT + t->cls;
-    return t->k == T_INT || t->k == T_ENUM || type_small(t) ? 1 : t->k == T_FLOAT ? 2 : t->k == T_BOOL ? 3 : t->k == T_CHAR ? 4 : 0;
+    return t->k == T_INT || t->k == T_ENUM || type_small(t) ? 1 : t->k == T_FLOAT ? 2 : t->k == T_BOOL ? 3 : t->k == T_CHAR ? 4 :
+           t->k == T_LONG ? 6 : t->k == T_DOUBLE ? 7 : 0;
 }
 
 /* ================= emission ================= */
@@ -251,6 +279,8 @@ void emit_pop(C* c) {
 }
 
 void emit_fconst(C* c, float v) { int32_t bits; memcpy(&bits, &v, 4); emit_op1(c, OP_FCONST, bits); }
+void emit_dconst(C* c, double v) { int32_t w[2]; memcpy(w, &v, 8); emit_op2(c, OP_DCONST, w[0], w[1]); }
+void emit_lconst(C* c, int64_t v) { int32_t w[2]; memcpy(w, &v, 8); emit_op2(c, OP_LCONST, w[0], w[1]); }
 
 int add_string(C* c, const char* s, int len) {
     Program* P = c->P;
@@ -272,6 +302,8 @@ void push_default(C* c, Type* t) {
         case T_INT: case T_ENUM: case T_BYTE: case T_SBYTE: case T_SHORT: case T_USHORT: emit_op1(c, OP_ICONST, 0); break;
         case T_STRUCT: emit_op1(c, OP_NEW, t->cls); break;
         case T_FLOAT: emit_fconst(c, 0.0f); break;
+        case T_LONG: emit_lconst(c, 0); break;
+        case T_DOUBLE: emit_dconst(c, 0.0); break;
         case T_BOOL: emit_op(c, OP_FALSE); break;
         case T_CHAR: emit_op1(c, OP_ICONST, 0); emit_op(c, OP_I2C); break;
         default: emit_op(c, OP_NULL); break;
@@ -641,6 +673,8 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
     switch (tn->base) {
         case TK_KINT: t = &tInt; break;
         case TK_KFLOAT: t = &tFloat; break;
+        case TK_KLONG: t = &tLong; break;
+        case TK_KDOUBLE: t = &tDouble; break;
         case TK_KBOOL: t = &tBool; break;
         case TK_KSTRING: t = &tString; break;
         case TK_KCHAR: t = &tChar; break;

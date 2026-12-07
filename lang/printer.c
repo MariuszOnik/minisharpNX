@@ -75,13 +75,13 @@ static const char* opstr(int op) {
         case TK_ASSIGN: return "="; case TK_PLUSEQ: return "+="; case TK_MINUSEQ: return "-="; case TK_STAREQ: return "*="; case TK_SLASHEQ: return "/=";
         case TK_PERCENTEQ: return "%="; case TK_AMPEQ: return "&="; case TK_PIPEEQ: return "|="; case TK_CARETEQ: return "^=";
         case TK_SHLEQ: return "<<="; case TK_SHREQ: return ">>=";
-        case TK_KINT: return "int"; case TK_KFLOAT: return "float"; case TK_KCHAR: return "char"; case TK_KBYTE: return "byte"; case TK_KSBYTE: return "sbyte"; case TK_KSHORT: return "short"; case TK_KUSHORT: return "ushort";
+        case TK_KINT: return "int"; case TK_KFLOAT: return "float"; case TK_KLONG: return "long"; case TK_KDOUBLE: return "double"; case TK_KCHAR: return "char"; case TK_KBYTE: return "byte"; case TK_KSBYTE: return "sbyte"; case TK_KSHORT: return "short"; case TK_KUSHORT: return "ushort";
         default: return "?";
     }
 }
 
 static int negative_literal(Expr* e) {
-    return (e->k == E_INT && e->ival < 0) || (e->k == E_FLOAT && signbit(e->fval));
+    return (e->k == E_INT && e->ival < 0) || (e->k == E_FLOAT && signbit(e->fval)) || (e->k == E_LONG && e->lval < 0);
 }
 
 static int prec(Expr* e) {
@@ -94,7 +94,7 @@ static int prec(Expr* e) {
         case E_SWITCH: return P_UNARY;
         case E_UNARY: case E_CAST: return P_UNARY;
         case E_INCDEC: return e->prefix ? P_UNARY : P_POSTFIX;
-        case E_INT: case E_FLOAT: return negative_literal(e) ? P_UNARY : P_POSTFIX;   /* -5 is written with a unary minus */
+        case E_INT: case E_FLOAT: case E_LONG: return negative_literal(e) ? P_UNARY : P_POSTFIX;   /* -5 is written with a unary minus */
         default: return P_POSTFIX;
     }
 }
@@ -108,15 +108,15 @@ static int starts_with_sign(Expr* e) {
     return negative_literal(e) || (e->k == E_UNARY && e->op == TK_MINUS) || (e->k == E_INCDEC && e->prefix);
 }
 
-static void print_float(MsBuf* b, float f) {
+static void print_float(MsBuf* b, double f, int suffix) {
     char s[48];
-    for (int digits = 1; digits <= 9; digits++) {          /* shortest text that reads back as the same float */
-        snprintf(s, sizeof s, "%.*g", digits, (double)f);
-        if (strtof(s, NULL) == f) break;
+    for (int digits = 1; digits <= 17; digits++) {         /* shortest text that reads back as the same number */
+        snprintf(s, sizeof s, "%.*g", digits, f);
+        if (suffix == 'f' ? strtof(s, NULL) == (float)f : strtod(s, NULL) == f) break;
     }
     puts_(b, s);
-    if (!strpbrk(s, ".e")) puts_(b, ".0");
-    putc_(b, 'f');
+    if (!strpbrk(s, ".e") && suffix != 'f' && suffix != 'd') puts_(b, ".0");
+    if (suffix) putc_(b, (char)suffix);
 }
 
 static void print_char_escaped(MsBuf* b, int ch, char quote) {
@@ -153,7 +153,8 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
     char num[32];
     switch (e->k) {
         case E_INT: snprintf(num, sizeof num, "%ld", (long)e->ival); puts_(b, num); break;
-        case E_FLOAT: print_float(b, e->fval); break;
+        case E_FLOAT: print_float(b, e->fval, e->op); break;
+        case E_LONG: snprintf(num, sizeof num, "%lldL", (long long)e->lval); puts_(b, num); break;
         case E_BOOL: puts_(b, e->ival ? "true" : "false"); break;
         case E_NULL: puts_(b, "null"); break;
         case E_THIS: puts_(b, "this"); break;

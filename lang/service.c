@@ -19,7 +19,7 @@ static int is_id(int c) { return isalnum(c) || c == '_'; }
 /* ---------- words ---------- */
 /* keywords offered as suggestions (the ones a beginner types; colours know more, see COLOR_KEYWORDS) */
 static const char* KEYWORDS[] = {
-    "var", "int", "float", "bool", "char", "byte", "sbyte", "short", "ushort", "string", "new", "null", "true", "false",
+    "var", "int", "long", "float", "double", "bool", "char", "byte", "sbyte", "short", "ushort", "string", "new", "null", "true", "false",
     "if", "else", "for", "foreach", "in", "while", "do", "switch", "break", "continue", "return", "ref", "out",
     "try", "catch", "finally", "throw", "List", "Dictionary",
 };
@@ -32,7 +32,7 @@ static const char* COLOR_KEYWORDS[] = {
 };
 
 static const char* TYPE_WORDS[] = {
-    "bool", "byte", "char", "sbyte", "short", "ushort", "float", "int", "object", "string", "var", "void", "List", "Dictionary", "KeyValuePair",
+    "bool", "byte", "char", "sbyte", "short", "ushort", "float", "double", "int", "long", "object", "string", "var", "void", "List", "Dictionary", "KeyValuePair",
     "Func", "Action", "Predicate", "Comparison", "IEnumerator",
 };
 
@@ -279,7 +279,7 @@ int svc_complete(MsService* svc, int file, int cursor, int* start, char out[][SV
 /* ---------- signature ---------- */
 static const char* type_name(int t) {
     switch (t) {
-    case T_VOID: return "void"; case T_INT: return "int"; case T_FLOAT: return "float"; case T_BOOL: return "bool";
+    case T_VOID: return "void"; case T_INT: return "int"; case T_FLOAT: return "float"; case T_LONG: return "long"; case T_DOUBLE: return "double"; case T_BOOL: return "bool";
     case T_STRING: return "string"; case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort"; case T_BYTEARR: return "byte[]"; case T_LIST: return "List"; case T_STRARR: return "string[]";
     case T_ARRAY: return "array"; case T_DICT: return "Dictionary"; case T_FUNC: return "Func"; case T_CORO: return "IEnumerator";
     default: return "object";

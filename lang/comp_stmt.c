@@ -41,7 +41,7 @@ static void repl_var(C* c, Stmt* s) {
             if (s->e) expr_to(c, s->e, t, s->line, "variable initializer");
             else push_default(c, t);
         } else {
-            t = compile_expr(c, s->e);
+            t = plain_type(compile_expr(c, s->e));
             if (t->k == T_VOID) cfail(c, s->line, "cannot assign a void value to a variable");
             if (t->k == T_NULL) cfail(c, s->line, "cannot use 'var' with null; write the type");
             copy_struct(c, s->e, t);
@@ -242,7 +242,7 @@ void compile_stmt(C* c, Stmt* s) {
                 if (s->e) expr_to(c, s->e, t, s->line, "variable initializer");
                 else push_default(c, t);
             } else {
-                t = compile_expr(c, s->e);
+                t = plain_type(compile_expr(c, s->e));
                 if (t->k == T_VOID) cfail(c, s->line, "cannot assign a void value to a variable");
                 if (t->k == T_NULL) cfail(c, s->line, "cannot use 'var' with null; write the type");
                 copy_struct(c, s->e, t);

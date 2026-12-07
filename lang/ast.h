@@ -36,10 +36,12 @@ enum {
     TK_FILESEP,                         /* byte 0x1C that project.c puts between files: 'using' ends there */
     TK_PROTECTED, TK_INTERNAL, TK_REF,
     TK_TRY, TK_CATCH, TK_FINALLY, TK_THROW,
-    TK_KBYTE, TK_KSBYTE, TK_KSHORT, TK_KUSHORT
+    TK_KBYTE, TK_KSBYTE, TK_KSHORT, TK_KUSHORT,
+    TK_KLONG, TK_KDOUBLE, TK_LONG          /* TK_LONG: a long literal (lval) */
 };
 
-typedef struct { int kind; const char* start; int len; int line; int32_t ival; float fval; } Token;
+/* TK_FLOAT: ival = its suffix (0 none: a double, 'f', 'd') */
+typedef struct { int kind; const char* start; int len; int line; int32_t ival; double fval; int64_t lval; } Token;
 
 /* ---------- AST ---------- */
 typedef struct TypeNode {
@@ -66,8 +68,10 @@ enum {
     E_THROW,                        /* 'throw a' as an expression: after '??', in '?:' and in '=> throw a' */
     E_DEFAULT,                      /* default(T) (tn = T), or 'default' alone (tn NULL: the type comes from where it goes) */
     E_PAT,                          /* a pattern (op = PK_*), after 'is', 'case' and in a switch expression's arm; c = its 'when' */
-    E_SWITCH                        /* a switch { pattern => value, ... }: args = E_PAIR arms (a = pattern, b = value) */
+    E_SWITCH,                       /* a switch { pattern => value, ... }: args = E_PAIR arms (a = pattern, b = value) */
+    E_LONG                          /* a long literal: lval */
 };
+/* E_FLOAT: op = the suffix: 0 none (a double that may also go into a float: float x = 0.5;), 'f' float, 'd' double */
 /* patterns: PK_CONST a = the value; PK_REL ival = TK_LT / TK_LE / TK_GT / TK_GE, a = the value; PK_TYPE tn [name];
    PK_NAME tn and a: a name that is a type (Boss) or a constant (Dir.Up), the compiler decides; PK_VAR name;
    PK_DISCARD _; PK_AND / PK_OR a, b; PK_NOT a; PK_PROPS [tn] { args: E_PAIR name = member, a = its pattern } [name] */
@@ -76,7 +80,7 @@ enum { PK_CONST, PK_REL, PK_TYPE, PK_NAME, PK_VAR, PK_DISCARD, PK_AND, PK_OR, PK
 typedef struct Expr Expr;
 struct Expr {
     int k, line, op;
-    int32_t ival; float fval;
+    int32_t ival; double fval; int64_t lval;
     const char* name; int nlen;     /* identifiers, member names, string literal text */
     Expr *a, *b, *c;
     Expr** args; int nargs;

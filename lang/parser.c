@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <ctype.h>
+#include <errno.h>
 
 /* ================= arena ================= */
 void* arena_alloc(Arena* a, size_t n) {
@@ -49,7 +50,7 @@ static void fail(ParseCtx* c, int line, const char* fmt, ...) {
 /* ================= lexer ================= */
 static const struct { const char* s; int k; } keywords[] = {
     {"class", TK_CLASS}, {"static", TK_STATIC}, {"void", TK_VOID}, {"int", TK_KINT},
-    {"float", TK_KFLOAT}, {"double", TK_KFLOAT}, {"bool", TK_KBOOL}, {"string", TK_KSTRING},
+    {"float", TK_KFLOAT}, {"double", TK_KDOUBLE}, {"long", TK_KLONG}, {"bool", TK_KBOOL}, {"string", TK_KSTRING},
     {"var", TK_VAR}, {"if", TK_IF}, {"else", TK_ELSE}, {"while", TK_WHILE}, {"for", TK_FOR},
     {"do", TK_DO}, {"return", TK_RETURN}, {"new", TK_NEW}, {"true", TK_TRUE}, {"false", TK_FALSE},
     {"null", TK_NULL}, {"break", TK_BREAK}, {"continue", TK_CONTINUE}, {"this", TK_THIS},
@@ -151,12 +152,18 @@ static Token* lex(ParseCtx* c, const char* src, const char* end, int line, int* 
                 }
                 char buf[64]; int L = (int)(p - s); if (L > 63) L = 63;
                 memcpy(buf, s, L); buf[L] = 0;
-                if (*p == 'f' || *p == 'F' || *p == 'd' || *p == 'D') { isf = 1; p++; }
-                if (isf) { t->kind = TK_FLOAT; t->fval = strtof(buf, NULL); }
+                int suf = 0, isl = 0;
+                if (*p == 'f' || *p == 'F') { isf = 1; suf = 'f'; p++; }
+                else if (*p == 'd' || *p == 'D') { isf = 1; suf = 'd'; p++; }
+                else if (*p == 'm' || *p == 'M') fail(c, line, "decimal (the 'm' suffix) is not supported; use double");
+                else if (!isf && (*p == 'L' || *p == 'l')) { isl = 1; p++; }
+                if (isf) { t->kind = TK_FLOAT; t->ival = suf; t->fval = suf == 'f' ? (double)strtof(buf, NULL) : strtod(buf, NULL); }
                 else {
+                    errno = 0;
                     unsigned long long v = strtoull(buf, NULL, 10);
-                    if (v > 2147483648ULL) fail(c, line, "integer literal too big");
-                    t->kind = TK_INT; t->ival = (int32_t)(uint32_t)v;
+                    if (errno || v > 9223372036854775808ULL) fail(c, line, "integer literal too big");
+                    if (isl || v > 2147483648ULL) { t->kind = TK_LONG; t->lval = (int64_t)v; }   /* 9223372036854775808 only after '-' */
+                    else { t->kind = TK_INT; t->ival = (int32_t)(uint32_t)v; }
                 }
             }
             t->len = (int)(p - t->start);
@@ -336,7 +343,7 @@ static Expr* parse_seq(P* p, Expr* first) {
 }
 
 static int is_small_kw(int k) { return k == TK_KBYTE || k == TK_KSBYTE || k == TK_KSHORT || k == TK_KUSHORT; }
-static int is_type_kw(int k) { return k == TK_KINT || k == TK_KFLOAT || k == TK_KBOOL || k == TK_KSTRING || k == TK_KCHAR || is_small_kw(k) || k == TK_VOID; }
+static int is_type_kw(int k) { return k == TK_KINT || k == TK_KFLOAT || k == TK_KLONG || k == TK_KDOUBLE || k == TK_KBOOL || k == TK_KSTRING || k == TK_KCHAR || is_small_kw(k) || k == TK_VOID; }
 
 static TypeNode* parse_type(P* p);
 
@@ -711,7 +718,8 @@ static Expr* parse_primary_(P* p) {
     Expr* e;
     switch (t->kind) {
         case TK_INT: e = mkexpr(p, E_INT, t->line); e->ival = t->ival; return e;
-        case TK_FLOAT: e = mkexpr(p, E_FLOAT, t->line); e->fval = t->fval; return e;
+        case TK_FLOAT: e = mkexpr(p, E_FLOAT, t->line); e->fval = t->fval; e->op = t->ival; return e;
+        case TK_LONG: e = mkexpr(p, E_LONG, t->line); e->lval = t->lval; return e;
         case TK_CHAR: e = mkexpr(p, E_CHAR, t->line); e->ival = t->ival; return e;
         case TK_TRUE: e = mkexpr(p, E_BOOL, t->line); e->ival = 1; return e;
         case TK_FALSE: e = mkexpr(p, E_BOOL, t->line); e->ival = 0; return e;
@@ -749,11 +757,11 @@ static Expr* parse_primary_(P* p) {
             return e;
         case TK_LPAREN: e = parse_expr(p); expect(p, TK_RPAREN); return e;
         case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR: case TK_KBYTE: case TK_KSBYTE: case TK_KSHORT: case TK_KUSHORT:
+        case TK_KLONG: case TK_KDOUBLE:
             /* int.Parse(s), char.IsDigit(c), string.IsNullOrEmpty(s): the type works like a built-in class */
             if (at(p, TK_DOT)) {
                 e = mkexpr(p, E_NAME, t->line);
-                if (t->len == 6 && !memcmp(t->start, "double", 6)) { e->name = "float"; e->nlen = 5; }
-                else { e->name = t->start; e->nlen = t->len; }
+                e->name = t->start; e->nlen = t->len;
                 return e;
             }
             fail(p->c, t->line, "unexpected type name '%.*s' here", t->len, t->start);
@@ -814,6 +822,7 @@ static Expr* parse_unary_(P* p) {
         if (t->kind == TK_PLUS) return operand;
         if (t->kind == TK_MINUS && operand->k == E_INT) { operand->ival = (int32_t)(0u - (uint32_t)operand->ival); return operand; }
         if (t->kind == TK_MINUS && operand->k == E_FLOAT) { operand->fval = -operand->fval; return operand; }
+        if (t->kind == TK_MINUS && operand->k == E_LONG) { operand->lval = (int64_t)(0ull - (uint64_t)operand->lval); return operand; }
         Expr* e = mkexpr(p, E_UNARY, t->line);
         e->op = t->kind; e->a = operand;
         return e;
@@ -827,7 +836,7 @@ static Expr* parse_unary_(P* p) {
     /* cast: (int)x, (float)x */
     if (t->kind == TK_LPAREN) {
         int k = peekn(p, 1)->kind;
-        if ((k == TK_KINT || k == TK_KFLOAT || k == TK_KCHAR || is_small_kw(k)) && peekn(p, 2)->kind == TK_RPAREN) {
+        if ((k == TK_KINT || k == TK_KFLOAT || k == TK_KCHAR || k == TK_KLONG || k == TK_KDOUBLE || is_small_kw(k)) && peekn(p, 2)->kind == TK_RPAREN) {
             p->pos += 3;
             Expr* e = mkexpr(p, E_CAST, t->line);
             e->op = k; e->a = parse_unary(p);
@@ -838,7 +847,7 @@ static Expr* parse_unary_(P* p) {
         if (te > p->pos + 2 && p->t[te].kind == TK_RPAREN && (p->t[te - 1].kind == TK_GT || p->t[te - 1].kind == TK_RBRACK)) {
             int n = p->t[te + 1].kind;
             if (n == TK_IDENT || n == TK_THIS || n == TK_BASE || n == TK_NEW || n == TK_LPAREN || n == TK_STRING || n == TK_INTERP ||
-                n == TK_NULL || n == TK_INT || n == TK_FLOAT || n == TK_CHAR) {
+                n == TK_NULL || n == TK_INT || n == TK_FLOAT || n == TK_LONG || n == TK_CHAR) {
                 p->pos++;
                 Expr* e = mkexpr(p, E_CAST, t->line);
                 e->tn = parse_type(p);
@@ -853,7 +862,7 @@ static Expr* parse_unary_(P* p) {
         if (k == TK_IDENT && peekn(p, j)->kind == TK_RPAREN) {
             int n = peekn(p, j + 1)->kind;
             if (j > 2 && n == TK_LPAREN) n = TK_EOF;    /* (a.f)(x): a call through a field, not a cast */
-            if (n == TK_IDENT || n == TK_THIS || n == TK_BASE || n == TK_NEW || n == TK_LPAREN || n == TK_INT || n == TK_FLOAT ||
+            if (n == TK_IDENT || n == TK_THIS || n == TK_BASE || n == TK_NEW || n == TK_LPAREN || n == TK_INT || n == TK_FLOAT || n == TK_LONG ||
                 n == TK_STRING || n == TK_INTERP || n == TK_CHAR || n == TK_TRUE || n == TK_FALSE || n == TK_NULL || n == TK_BANG || n == TK_TILDE) {
                 p->pos++;
                 Expr* e = mkexpr(p, E_CAST, t->line);

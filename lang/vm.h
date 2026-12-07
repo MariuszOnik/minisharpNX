@@ -47,16 +47,29 @@ enum {
     OP_GETFIELDL,                       /* slot, field: LOAD slot + GETFIELD field (this.x, obj.x) */
     OP_JIND,                            /* slot: jump to the code position in that local (end of a finally block) */
     OP_THROW,                           /* rethrow (0 throw, 1 'throw;' keeps where it was first thrown): exception -> */
-    OP_ITER                             /* IT_* sub-op: IEnumerable<T> / IEnumerator<T> */
+    OP_ITER,                            /* IT_* sub-op: IEnumerable<T> / IEnumerator<T> */
+    OP_LCONST, OP_DCONST,               /* lo, hi: a 64-bit constant (long, double) */
+    OP_LOP, OP_DOP,                     /* NO_* sub-op on longs / doubles (a long's << and >> take an int count) */
+    OP_CONV                             /* from | to << 2 | depth << 4 (NK_*): number conversion of the value depth below the top */
 };
+enum { NO_ADD, NO_SUB, NO_MUL, NO_DIV, NO_MOD, NO_NEG, NO_LT, NO_LE, NO_GT, NO_GE, NO_EQ, NO_NE,
+       NO_AND, NO_OR, NO_XOR, NO_SHL, NO_SHR, NO_NOT };
+enum { NK_INT, NK_LONG, NK_FLOAT, NK_DOUBLE };      /* number kinds, in the order C# widens them */
 /* IT_BEGIN: sequence -> enumerator (GetEnumerator: a fresh copy of an iterator, an ObjIter over a list...);
    IT_NEXT: enumerator -> bool (MoveNext); IT_CUR: enumerator -> its Current */
 enum { IT_BEGIN, IT_NEXT, IT_CUR };
-/* Default-value kinds (OP_NEWARR, default(T) in OP_DICT / OP_LISTF): 0 null, 1 int, 2 float, 3 bool, 4 char,
+/* Default-value kinds (OP_NEWARR, default(T) in OP_DICT / OP_LISTF): 0 null, 1 int, 2 float, 3 bool, 4 char, 6 long, 7 double,
    MS_KIND_BYTES (byte[]), MS_KIND_STRUCT + class: a new zeroed struct. OP_TOSTR kind MS_KIND_ENUM + class: the name of an enum value. */
 #define MS_KIND_STRUCT 16
 #define MS_KIND_BYTES 5           /* OP_NEWARR only: a compact byte[] (O_BYTES) */
 #define MS_KIND_ENUM 16
+/* the run-time type (V_*) of a default-value kind's value (0 for a struct: it is made by new_instance) */
+static inline int ms_kind_vtype(int kind) {
+    static const unsigned char vt[8] = { V_NULL, V_INT, V_FLOAT, V_BOOL, V_CHAR, V_NULL, V_LONG, V_DOUBLE };
+    return kind >= 0 && kind < 8 ? vt[kind] : V_NULL;
+}
+Value ms_num_conv(Value v, int from, int to);            /* NK_* kinds */
+void ms_fmt_double(double d, char* buf, int n);           /* like .NET's double.ToString() */
 enum { LF_FIND, LF_FINDLAST, LF_FINDALL, LF_FINDINDEX, LF_FINDLASTINDEX, LF_EXISTS, LF_TRUEFORALL, LF_REMOVEALL, LF_FOREACH, LF_SORT };
 enum { D_NEW, D_ADD, D_REMOVE, D_CONTAINS, D_CONTAINSVAL, D_CLEAR, D_TRYGET, D_KEYS, D_VALUES, D_NEXT, D_KEYAT, D_VALAT,
        D_VERSION /* dict -> its version (0 for null) */, D_CHECKVER /* dict, version -> (error if a key was added) */ };

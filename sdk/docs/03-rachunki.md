@@ -177,6 +177,8 @@ class Program
 - `Mathf` to wersje dla `float` znane z Unity: `RoundToInt` zaokrągla, `FloorToInt` obcina w dół,
   `Lerp(a, b, t)` daje punkt między `a` i `b` (`t = 0` to `a`, `t = 1` to `b`) – przydatne do płynnego ruchu.
 - Są też `Math.PI`, `Sin`, `Cos`, `Atan` i inne – pełna lista w ściądze API.
+- `Math.Sqrt`, `Math.Pow`, `Math.Sin` i podobne dają `double` (rozdział 2). Do `float` zamień je przez
+  `(float)Math.Sqrt(x)` albo bierz `Mathf.Sqrt(x)`.
 
 ## Losowanie
 

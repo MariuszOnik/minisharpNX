@@ -23,7 +23,7 @@ struct Type {
 
 extern Type tInfer;        /* the result type of a lambda whose result type is being inferred (peek_lambda) */
 extern Type tVoid, tInt, tFloat, tBool, tString,
-            tNull, tAny, tChar, tCoro, tObject, tByte, tSByte, tShort, tUShort;
+            tNull, tAny, tChar, tCoro, tObject, tByte, tSByte, tShort, tUShort, tLong, tDouble, tDoubleLit;
 
 /* enum member: isStatic, slot unused, value = its number */
 typedef struct { const char* name; int nlen; Type* type; int isStatic; int slot; FieldDecl* decl; int32_t value; int owner; } CField;
@@ -167,6 +167,12 @@ void emit_jump_back(C* c, int o, int target);
 int code_label(C* c);
 void emit_pop(C* c);
 void emit_fconst(C* c, float v);
+void emit_dconst(C* c, double v);
+void emit_lconst(C* c, int64_t v);
+int num_rank(Type* t);
+Type* rank_type(int r);
+Type* plain_type(Type* t);
+void emit_conv(C* c, int from, int to, int depth);
 int add_string(C* c, const char* s, int len);
 void push_default(C* c, Type* t);
 CField* find_field(C* c, int cls, const char* n, int l);

@@ -772,7 +772,8 @@ static Expr* default_literal(C* c, CMethod* m, int q) {
     Expr* lit = e;
     switch (e->k) {
         case E_INT: t = &tInt; break;
-        case E_FLOAT: t = &tFloat; break;
+        case E_FLOAT: t = e->op == 'f' ? &tFloat : e->op ? &tDouble : &tDoubleLit; break;
+        case E_LONG: t = &tLong; break;
         case E_BOOL: t = &tBool; break;
         case E_CHAR: t = &tChar; break;
         case E_STRING: t = &tString; break;
@@ -960,7 +961,7 @@ static void add_sources(C* c, ProgramAST* ast) {
 static Program* compile(const char* src, char* err, int errlen, char* replDecls, int replDeclsCap) {
     C* c = (C*)calloc(1, sizeof(C));
     if (!c) { snprintf(err, errlen, "out of memory"); return NULL; }
-    Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte, &tSByte, &tShort, &tUShort };
+    Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte, &tSByte, &tShort, &tUShort, &tLong, &tDouble, &tDoubleLit };
     for (size_t i = 0; i < sizeof prims / sizeof prims[0]; i++) { prims[i]->arr = NULL; prims[i]->list = NULL; prims[i]->arr2 = NULL; prims[i]->seq = NULL; prims[i]->iter = NULL; }
     c->toStringSel = -1;
     c->scope = -1;

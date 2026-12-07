@@ -1,0 +1,1 @@
+compile error: line 3: the shift count of '<<' must be an int, not long

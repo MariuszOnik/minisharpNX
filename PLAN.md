@@ -94,8 +94,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        bez składni zapytań, `GroupBy`, `Join`, `ThenBy`).
 7. [x] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`)
        – zrobione 2026-12-07 (też relacyjne, `and/or/not`, wzorce właściwości; bez krotek i list).
-8. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long` (`byte` – punkt 4).
-       Wariant „łagodny” zatwierdzony (niżej, „Decyzje użytkownika”).
+8. [x] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double`, `long` – zrobione 2026-12-07 (wariant „łagodny”:
+       `Math.*` daje `double`, `Mathf` `float`, literał `0.5` wchodzi do `float`; `V_LONG`/`V_DOUBLE`, `OP_LOP`/`OP_DOP`/`OP_CONV`).
 9. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
        `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku,
        indeksery `this[int i]`, `object`/`Equals`, operatory konwersji `implicit`/`explicit`.

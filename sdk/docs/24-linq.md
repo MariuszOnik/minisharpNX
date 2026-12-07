@@ -116,4 +116,4 @@ class Program
 
 > **Dla zaawansowanych:** metoda, którą typ ma sam (np. `List.Reverse()` albo `List.Contains`), wygrywa
 > z rozszerzeniem o tej samej nazwie – jak w C#. Na razie nie ma zapytań w stylu `from x in lista where ... select ...`,
-> `GroupBy`, `Join` ani `ThenBy`. `Average` daje `float` (w C# `double`; zmieni się, gdy dojdzie prawdziwy `double`).
+> `GroupBy`, `Join` ani `ThenBy`. `Average` z liczb `int` daje `double`, jak w C#.

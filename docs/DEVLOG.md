@@ -319,3 +319,5 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   `when`; `is` używa tych samych wzorców (`is null` nie woła przeciążonego `==`). Wyrażenie `x switch { ... => ... }`
   (wspólny typ ramion, `throw` w ramieniu, brak dopasowania = `InvalidOperationException`). `switch` jako instrukcja
   sprawdza sekcje po kolei, zmienne wzorca widać tylko w swojej sekcji, działa na każdym typie. Testy PC 606; rozdział 25.
+
+- 2026-12-07 N1.8: prawdziwe 64-bitowe `double` i `long` (wartości `V_DOUBLE`/`V_LONG` w tej samej 16-bajtowej `Value`, opkody `OP_LOP`/`OP_DOP` z podoperacją i `OP_CONV`). Literał `0.5` to `double`, który może wejść do `float` (ukryty typ `tDoubleLit`); `Math.*` daje `double`, `double` wypisywany jak w .NET (`0.30000000000000004`, `1E+15`), LINQ `Average` z intów daje `double`.
