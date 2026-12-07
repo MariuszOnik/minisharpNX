@@ -204,5 +204,10 @@ Token* ms_lex(ParseCtx* ctx, const char* src, int* ntok);
 ProgramAST* ms_parse(ParseCtx* ctx, Token* toks, int ntok);
 /* name of the static method that 'operator <tok>' becomes ("operator +"; code cannot call it by name), or NULL */
 const char* operator_method_name(int tok);
+/* 'implicit operator T(S x)' / 'explicit operator T(S x)': MethodDecl.opTok and the method's name */
+#define OPTOK_IMPLICIT (-1)
+#define OPTOK_EXPLICIT (-2)
+#define OP_IMPLICIT_NAME "operator implicit"
+#define OP_EXPLICIT_NAME "operator explicit"
 
 #endif

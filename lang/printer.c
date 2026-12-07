@@ -580,8 +580,13 @@ static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
     int ml = ci + 1;
     indent(b, ml);
     modifiers(b, cd, m->access, m->isStatic, m->kind);
-    if (!m->isCtor) { ms_print_type(b, m->ret); putc_(b, ' '); }
-    put(b, m->name, m->nlen);
+    if (m->opTok == OPTOK_IMPLICIT || m->opTok == OPTOK_EXPLICIT) {     /* implicit operator float */
+        puts_(b, m->opTok == OPTOK_IMPLICIT ? "implicit operator " : "explicit operator ");
+        ms_print_type(b, m->ret);
+    } else {
+        if (!m->isCtor) { ms_print_type(b, m->ret); putc_(b, ' '); }
+        put(b, m->name, m->nlen);
+    }
     for (int i = 0; i < m->ntp; i++) { puts_(b, i ? ", " : "<"); put(b, m->tps[i], m->tpl[i]); }
     if (m->ntp) putc_(b, '>');
     params(b, m->params, m->nparams, m->isExt);

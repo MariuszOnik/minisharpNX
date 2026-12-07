@@ -211,7 +211,7 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
             }
             else if (special[i] == 2) ok = pt->k == T_FUNC;
             else if (plain_type(at[i]) == pt) score++;
-            else ok = assignable(at[i], pt) || small_const(pt, e->args[i]);
+            else ok = assignable(at[i], pt) || small_const(pt, e->args[i]) || conv_op(c, at[i], pt, 0, e->line);
         }
         /* equal score: a method that is not generic wins over a generic one (as in C#), then fewer default values */
         score = score * 2 - (ex ? 1 : 0);   /* f(int a, int b) wins over f(params int[] xs) for f(1, 2), as in C# */

@@ -1,0 +1,1 @@
+compile error: line 2: variable initializer: the conversion from V to int is 'explicit'; write a cast (int)x

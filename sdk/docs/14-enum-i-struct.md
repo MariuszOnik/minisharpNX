@@ -288,6 +288,50 @@ Co warto wiedzieć:
 - `+=`, `-=`, `*=`… działają same, gdy jest odpowiedni operator: `poz += ruch` to `poz = poz + ruch`.
 - Operator dostaje kopie struktur jak każda metoda – zmiana parametru w środku nie zmienia wartości u wywołującego.
 
+## Operatory konwersji: implicit i explicit
+
+Struktura może też mówić, jak zamienić ją na inny typ (albo inny typ na nią). `implicit` = zamiana sama,
+bez rzutowania; `explicit` = tylko po napisaniu rzutowania `(typ)x` – dla zamian, które coś gubią:
+
+```cs
+struct Metry
+{
+    public float Ile;
+    public Metry(float ile) { Ile = ile; }
+
+    public static implicit operator Metry(float ile) => new Metry(ile);
+    public static explicit operator float(Metry m) => m.Ile;
+    public static Metry operator +(Metry a, Metry b) => new Metry(a.Ile + b.Ile);
+
+    public override string ToString() => Ile + " m";
+}
+
+class Program
+{
+    static void Pokaz(Metry m) { Console.WriteLine("Droga: " + m); }
+
+    static void Main()
+    {
+        Metry d = 2.5f;          // implicit: float -> Metry
+        d += 4;                  // 4 -> 4f -> Metry, potem operator +
+        Pokaz(1.5f);             // także w argumencie
+        float f = (float)d;      // explicit: tylko z rzutowaniem
+        int n = (int)d;          // Metry -> float -> int
+        Console.WriteLine(d + " " + f + " " + n);
+    }
+}
+```
+
+```wynik
+Droga: 1.5 m
+6.5 m 6.5 6
+```
+
+- Zapis: `public static implicit operator Cel(Źródło x)` – jeden parametr; typ, w którym operator stoi, musi być
+  źródłem albo celem. Nie wolno zamieniać na interfejs, `object` ani na klasę bazową lub pochodną.
+- Konwersja działa w przypisaniu, argumencie, `return`, tablicy `{ ... }` i z operatorami (`d += 4`).
+- Bez `implicit` przypisanie `float f = d;` jest błędem z podpowiedzią, żeby napisać `(float)d`.
+
 > **Dla zaawansowanych:** enum to w VM zwykły `int`, więc jest tak samo szybki jak liczba; nazwy wartości są
 > w programie tylko do wypisywania. Enum może mieć jawne wartości z wyrażeń (`Duzy = Maly * 10`) i atrybut `[Flags]`
 > do łączenia wartości przez `|`. Struktura w VM to obiekt kopiowany przy zapisie do zmiennej, pola, elementu tablicy

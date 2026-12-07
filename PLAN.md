@@ -96,12 +96,12 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        – zrobione 2026-12-07 (też relacyjne, `and/or/not`, wzorce właściwości; bez krotek i list).
 8. [x] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double`, `long` – zrobione 2026-12-07 (wariant „łagodny”:
        `Math.*` daje `double`, `Mathf` `float`, literał `0.5` wchodzi do `float`; `V_LONG`/`V_DOUBLE`, `OP_LOP`/`OP_DOP`/`OP_CONV`).
-9. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
+9. [x] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
        `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku,
        indeksery `this[int i]`, `object`/`Equals`, operatory konwersji `implicit`/`explicit`.
        Zrobione 2026-12-07: inicjalizatory, `params`, `nameof`, formaty liczb + `string.Format` + `StringBuilder`
        (`lib/format.c`), indeksery, sortowanie po polsku, `ReadKey`/`CursorVisible`, krotki (`lang/comp_tuple.c`),
-       `object`/`Equals`/`GetHashCode` (szczegóły w „Notatki techniczne”). **Zostało: `implicit`/`explicit`.**
+       `object`/`Equals`/`GetHashCode` (szczegóły w „Notatki techniczne”), operatory konwersji `implicit`/`explicit`.
 10. [ ] Biblioteka: `Directory`/`Path` (`Audio` przeniesione do N2 – decyzja 2026-12-07: potrzebuje backendu SDL2).
 
 ### N2 – platforma Switch (ekran, wejście, dźwięk)
@@ -151,10 +151,10 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 669 ok (`tools\test.ps1`, N1.9 object/Equals). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 678 ok (`tools\test.ps1`, N1.9 implicit/explicit). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
   dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
-- **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 293 ok (2026-12-07, N1.4d); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
+- **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 386 ok, 0 błędów (2026-12-07, po N1.9 object/Equals); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
   tylko zmienione pliki), start przez nxlink (`tools\nx_link.ps1` albo `nxlink -s -a 192.168.1.22`) z logiem na żywo – działa.
 - N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie
   `"operator +"`, `operator_method_name` w `ast.h`), walidacja w `compiler.c` (pary, parametr własnego typu),
@@ -183,12 +183,19 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **N1.9 – operatory konwersji `implicit`/`explicit`** → N1.9 zamknięte (`object`/`Equals` zrobione 2026-12-07).
-2. **N1.10** – biblioteka: `Directory`/`Path`.
-3. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
-4. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
+1. **N1.10** – biblioteka: `Directory`/`Path`.
+2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
+3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 
 ## Notatki techniczne z etapów (do zajrzenia przy pracy w danym miejscu)
+- **N1.9 implicit/explicit (2026-12-07).** Parser: metoda statyczna o nazwie `"operator implicit"`/`"operator explicit"`
+   (`OP_IMPLICIT_NAME`, `opTok` = `OPTOK_IMPLICIT`/`OPTOK_EXPLICIT` w `ast.h`); sprawdzanie w `compiler.c` (własny typ,
+   bez interfejsu/`object`/bazy, para S→T tylko raz). `conv_op` (`comp_expr.c`) szuka w obu typach i ich bazach
+   (parametr przyjmuje źródło, wynik pasuje do celu przez `assignable`; dokładne typy wygrywają); używają go `coerce`
+   (przypisania, argumenty, `return`), `E_CAST` (też `(int)x` przez `operator float` + rzutowanie liczby),
+   `pick_overload` (`comp_call.c`) i `user_op` (operand przez konwersję; lewy – prawy odkładany do slotu tymczasowego).
+   Braki: konwersja przed wbudowanymi operatorami (`metry * 2` bez `operator *`, gdy jest `implicit operator float`),
+   do parametrów funkcji natywnych, w `==` i we wnioskowaniu typów generyków.
 - **N1.9 object/Equals (2026-12-07).** `object` to nazwa typu w `resolve_typenode` (nie słowo kluczowe; też `Object`
    bez własnej klasy i `System.Object`) → `tObject` (`T_OBJECT`, w `type_isref`). Wartości są tagowane, więc „boxing”
    to zwykle nic; `coerce(→object)`: enum → `OP_OBJ OB_BOXENUM` (instancja klasy enuma, pole 0 = wartość, `ToString`

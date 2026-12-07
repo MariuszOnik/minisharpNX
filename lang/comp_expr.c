@@ -7,8 +7,58 @@
 
 /* ================= expressions ================= */
 
+/* A user-defined conversion (public static implicit/explicit operator T(S x)) from 'from' to 'to': the operators of
+   both types (and their base classes) whose parameter takes 'from' and whose result goes into 'to' (with the
+   conversions C# makes on its own); the most specific one (exact types) wins. expl: explicit ones count too (a cast).
+   NULL: none. Ambiguous: an error. */
+CMethod* conv_op(C* c, Type* from, Type* to, int expl, int line) {
+    if (from == to || from->k == T_NULL || from->k == T_VOID) return NULL;
+    int isu = from->k == T_CLASS || from->k == T_STRUCT, tsu = to->k == T_CLASS || to->k == T_STRUCT;
+    if (!isu && !tsu) return NULL;
+    CMethod* best = NULL; int bestScore = -1, ties = 0;
+    for (int side = 0; side < 2; side++) {
+        Type* t = side ? to : from;
+        if (!(t->k == T_CLASS || t->k == T_STRUCT) || (side && isu && to->cls == from->cls)) continue;
+        for (int ci = t->cls; ci >= 0; ci = c->classes[ci].base) {
+            CClass* k = &c->classes[ci];
+            for (int i = 0; i < k->nm; i++) {
+                CMethod* m = &k->methods[i];
+                if (!m->decl || (m->decl->opTok != OPTOK_IMPLICIT && !(expl && m->decl->opTok == OPTOK_EXPLICIT))) continue;
+                if (!assignable(from, m->params[0]) || !assignable(m->ret, to)) continue;
+                int score = (from == m->params[0]) * 2 + (m->ret == to) * 2 + (m->decl->opTok == OPTOK_IMPLICIT);
+                if (score > bestScore) { best = m; bestScore = score; ties = 0; }
+                else if (score == bestScore && m != best) ties++;
+            }
+        }
+    }
+    if (best && ties) cfail(c, line, "more than one conversion operator turns %s into %s; cast in steps", type_name(c, from), type_name(c, to));
+    return best;
+}
+
+/* an int, long, float or double on the stack becomes number type 'to', as a cast does ((byte)300 == 44) */
+static void emit_cast_num(C* c, Type* t, Type* to) {
+    int rk = num_rank(t);
+    if (to->k == T_INT) emit_conv(c, rk, NK_INT, 0);
+    else if (type_small(to)) { emit_conv(c, rk, NK_INT, 0); emit_narrow(c, to); }
+    else if (to->k == T_CHAR) { emit_conv(c, rk, NK_INT, 0); emit_op(c, OP_I2C); }
+    else emit_conv(c, rk, num_rank(to), 0);
+}
+
+/* the value of type 'from' on the stack goes through conversion operator m and becomes 'to' */
+void emit_conv_op(C* c, CMethod* m, Type* from, Type* to, int line) {
+    Type* p = m->params[0];
+    coerce(c, from, p, line, "conversion operator");
+    if (p->k == T_STRUCT && !(m->roParams & 1)) emit_op(c, OP_COPY);
+    emit_op2(c, OP_CALL, m->func, 1);
+    coerce(c, m->ret, to, line, "conversion operator");
+}
+
 void coerce(C* c, Type* from, Type* to, int line, const char* what) {
     if (!assignable(from, to)) {
+        CMethod* cv = conv_op(c, from, to, 0, line);
+        if (cv) { emit_conv_op(c, cv, from, to, line); return; }
+        if (conv_op(c, from, to, 1, line))
+            cfail(c, line, "%s: the conversion from %s to %s is 'explicit'; write a cast (%s)x", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (from->k == T_VOID) cfail(c, line, "%s: this expression has no value (void)", what);
         if (to->k == T_FLOAT && from->k == T_DOUBLE)
             cfail(c, line, "%s: cannot convert double to float automatically; use (float)x, or Mathf (Mathf.Sin...) which works on floats", what);
@@ -150,8 +200,9 @@ static Type* user_op(C* c, int tok, Type* lt, Type* rt, int line) {
     for (int i = 0; i < k; i++) {
         CMethod* m = cand[i];
         if (m->np != np || !m->decl || !m->decl->opTok) continue;
-        if (!assignable(lt, m->params[0]) || (rt && !assignable(rt, m->params[1]))) continue;
-        int score = (lt == m->params[0]) + (rt && rt == m->params[1]);
+        int a0 = assignable(lt, m->params[0]), a1 = !rt || assignable(rt, m->params[1]);
+        if ((!a0 && !conv_op(c, lt, m->params[0], 0, line)) || (!a1 && !conv_op(c, rt, m->params[1], 0, line))) continue;
+        int score = (lt == m->params[0]) * 2 + (rt && rt == m->params[1]) * 2 + a0 + a1;     /* user conversions last */
         if (score > bestScore) { best = m; bestScore = score; ties = 0; }
         else if (score == bestScore) ties++;
     }
@@ -165,9 +216,17 @@ static Type* user_op(C* c, int tok, Type* lt, Type* rt, int line) {
         Type* p1 = best->params[1];
         coerce(c, rt, p1, line, "right side of an operator");
         if (p1->k == T_STRUCT && !(best->roParams >> 1 & 1)) emit_op(c, OP_COPY);     /* the operator may change its copy */
-        if (lt->k == T_CHAR && (p0->k == T_INT || p0->k == T_USHORT)) emit_op1(c, OP_C2I, 1);
+        if (!assignable(lt, p0)) {             /* the left one through a conversion operator: the right one goes aside */
+            int tmp = alloc_temp(c);
+            emit_op1(c, OP_STORE, tmp);
+            emit_pop(c);
+            coerce(c, lt, p0, line, "left side of an operator");
+            emit_op1(c, OP_LOAD, tmp);
+            c->nextSlot--;
+        }
+        else if (lt->k == T_CHAR && (p0->k == T_INT || p0->k == T_USHORT)) emit_op1(c, OP_C2I, 1);
         else if (num_rank(lt) >= 0 && num_rank(p0) >= 0) emit_conv(c, num_rank(lt), num_rank(p0), 1);
-        if (p0->k == T_STRUCT && !(best->roParams & 1)) {   /* copy the left one under the right one */
+        if (p0->k == T_STRUCT && !(best->roParams & 1) && assignable(lt, p0)) {   /* copy the left one under the right one */
             int tmp = alloc_temp(c);
             emit_op1(c, OP_STORE, tmp);
             emit_pop(c);
@@ -1086,6 +1145,20 @@ Type* compile_expr(C* c, Expr* e) {
                 if (!to) cfail(c, e->line, "internal error: cast");
                 if (to->k != T_OBJECT) emit_obj_test(c, to, 2, e->line);
                 return to;
+            }
+            if (is_user_type(t) || (e->tn && t->k != T_NULL)) {     /* (float)meter, (Meter)5.0f: a conversion operator */
+                Type* to = e->tn ? resolve_typenode(c, e->tn, 0) : cast_kw_type(e->op);
+                if (to && !assignable(t, to)) {
+                    CMethod* cv = conv_op(c, t, to, 1, e->line);
+                    if (!cv && type_isnum(to) && is_user_type(t)) {  /* (int)meter with only 'operator float': then float -> int */
+                        for (int r = NK_INT; r <= NK_DOUBLE; r++) {
+                            Type* via = rank_type(r);
+                            CMethod* m = conv_op(c, t, via, 1, e->line);
+                            if (m && m->ret == via) { emit_conv_op(c, m, t, via, e->line); emit_cast_num(c, via, to); return to; }
+                        }
+                    }
+                    if (cv) { emit_conv_op(c, cv, t, to, e->line); return to; }
+                }
             }
             if (e->tn) {                        /* (Enemy)x */
                 Type* to = resolve_typenode(c, e->tn, 0);

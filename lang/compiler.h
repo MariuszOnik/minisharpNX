@@ -261,6 +261,8 @@ void args_for_ro(C* c, Expr* e, Type** params, int np, const char* what, uint32_
 int same_params(CMethod* a, CMethod* b);
 int is_method_group(C* c, Expr* e);             /* e names a method used as a value (a delegate) */
 int method_cands(C* c, int cls, const char* n, int l, CMethod** out, int k, int max);
+CMethod* conv_op(C* c, Type* from, Type* to, int expl, int line);      /* implicit/explicit operator from -> to, or NULL */
+void emit_conv_op(C* c, CMethod* m, Type* from, Type* to, int line);
 int accessible_cands(C* c, CMethod** cand, int k, int line);
 CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what);
 Type* compile_call(C* c, Expr* e);

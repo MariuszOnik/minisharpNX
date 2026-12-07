@@ -2024,8 +2024,28 @@ static void parse_class(P* p, ClassDecl* cd) {
         }
         if (t->kind == TK_CLASS || t->kind == TK_INTERFACE || t->kind == TK_STRUCT) fail(p->c, t->line, "nested classes are not supported (only enums can be declared inside a class)");
         if (t->kind == TK_IDENT && peekn(p, 1)->kind == TK_IDENT && peekn(p, 1)->len == 8 && !memcmp(peekn(p, 1)->start, "operator", 8) &&
-            ((t->len == 8 && !memcmp(t->start, "implicit", 8)) || (t->len == 8 && !memcmp(t->start, "explicit", 8))))
-            fail(p->c, t->line, "conversion operators ('%.*s operator') are not supported; write a method or a constructor instead", t->len, t->start);
+            ((t->len == 8 && !memcmp(t->start, "implicit", 8)) || (t->len == 8 && !memcmp(t->start, "explicit", 8)))) {
+            int impl = t->start[0] == 'i';              /* public static implicit operator float(Meter m) => m.v; */
+            next(p); Token* opw = next(p);
+            if (cd->isInterface) fail(p->c, opw->line, "an interface cannot declare operators");
+            if (!isStatic || access != AC_PUBLIC) fail(p->c, opw->line, "an operator must be declared 'public static'");
+            if (kind != MK_NONE) fail(p->c, opw->line, "an operator cannot be virtual, override or abstract");
+            if (mattrs) fail(p->c, opw->line, "[In] and [Out] go before a field (a port of a node), not before an operator");
+            TypeNode* tn = parse_type(p);
+            if (tn->base == TK_VOID && tn->dims == 0) fail(p->c, opw->line, "a conversion operator cannot convert to void");
+            const char* mname = impl ? OP_IMPLICIT_NAME : OP_EXPLICIT_NAME;
+            cd->methods = (MethodDecl*)arena_grow(p->c->A, cd->methods, cd->nmethods, &mcap, sizeof(MethodDecl));
+            MethodDecl* m = &cd->methods[cd->nmethods++];
+            memset(m, 0, sizeof *m);
+            m->line = opw->line; m->isStatic = 1; m->ret = tn; m->name = mname; m->nlen = (int)strlen(mname); m->access = access;
+            m->opTok = impl ? OPTOK_IMPLICIT : OPTOK_EXPLICIT;
+            parse_method_rest(p, m);
+            if (m->nparams != 1) fail(p->c, m->line, "a conversion operator takes one parameter (the value to convert)");
+            if (m->params[0].mode || m->params[0].def) fail(p->c, m->line, "parameters of an operator cannot be 'ref', 'out' or have a default value");
+            if (m->isIter) fail(p->c, m->line, "an operator cannot use 'yield'");
+            m->s0 = p->t[mst].start; m->s1 = prev_end(p);
+            continue;
+        }
         TypeNode* tn = parse_type(p);
         Token* opw = peek(p);
         if (opw->kind == TK_IDENT && opw->len == 8 && !memcmp(opw->start, "operator", 8)) {     /* public static V2 operator +(V2 a, V2 b) */

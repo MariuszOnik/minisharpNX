@@ -1,0 +1,1 @@
+compile error: line 1: 'implicit operator' must convert from or to V (an operator works on its own type)

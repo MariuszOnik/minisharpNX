@@ -607,12 +607,32 @@ static void collect(C* c, ProgramAST* ast) {
             memset(m, 0, sizeof *m);
             m->name = md->name; m->nlen = md->nlen; m->isStatic = md->isStatic; m->decl = md;
             m->params = params; m->np = md->nparams; m->refs = refs; m->outs = outs;
-            for (int q = 0; q < k->nm; q++)
-                if (nameeq(k->methods[q].name, k->methods[q].nlen, md->name, md->nlen) && same_params(&k->methods[q], m))
-                    cfail(c, md->line, "method '%.*s' is defined twice with the same parameters", md->nlen, md->name);
-            k->nm++;
             m->ret = resolve_typenode(c, md->ret, 0);
-            if (md->opTok) {                    /* C# rules: one parameter is the type itself; == != < > <= >= come in pairs */
+            int conv = md->opTok == OPTOK_IMPLICIT || md->opTok == OPTOK_EXPLICIT;
+            for (int q = 0; q < k->nm; q++) {
+                CMethod* o = &k->methods[q];
+                if (conv && o->decl && (o->decl->opTok == OPTOK_IMPLICIT || o->decl->opTok == OPTOK_EXPLICIT)) {
+                    if (o->params[0] == params[0] && o->ret == m->ret)     /* implicit and explicit of the same pair: one of them */
+                        cfail(c, md->line, "a conversion from %s to %s is already declared in %.*s", type_name(c, params[0]),
+                              type_name(c, m->ret), k->nlen, k->name);
+                }
+                else if (nameeq(o->name, o->nlen, md->name, md->nlen) && same_params(o, m))
+                    cfail(c, md->line, "method '%.*s' is defined twice with the same parameters", md->nlen, md->name);
+            }
+            k->nm++;
+            if (conv) {                         /* C# rules: from or to its own type, not to/from a base, an interface or object */
+                Type *s = params[0], *t = m->ret;
+                const char* kw = md->opTok == OPTOK_IMPLICIT ? "implicit" : "explicit";
+                if (s != k->type && t != k->type)
+                    cfail(c, md->line, "'%s operator' must convert from or to %.*s (an operator works on its own type)", kw, k->nlen, k->name);
+                if (s == t) cfail(c, md->line, "'%s operator' cannot convert %s to itself", kw, type_name(c, s));
+                Type* other = s == k->type ? t : s;
+                if (other->k == T_OBJECT || (other->k == T_CLASS && c->classes[other->cls].isInterface))
+                    cfail(c, md->line, "'%s operator' cannot convert to or from %s (an interface or object)", kw, type_name(c, other));
+                if (other->k == T_CLASS && k->type->k == T_CLASS && (other->isa[k->type->cls] || k->type->isa[other->cls]))
+                    cfail(c, md->line, "'%s operator' cannot convert between a class and its base or derived class", kw);
+            }
+            else if (md->opTok) {                 /* C# rules: one parameter is the type itself; == != < > <= >= come in pairs */
                 int own = 0;
                 for (int q = 0; q < m->np; q++) own |= params[q] == k->type;
                 if (!own) cfail(c, md->line, "'%.*s' must have a parameter of type %.*s (an operator works on its own type)",

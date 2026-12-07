@@ -1,0 +1,1 @@
+compile error: line 2: 'implicit operator' cannot convert between a class and its base or derived class
