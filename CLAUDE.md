@@ -24,6 +24,9 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
 
 ## Budowanie (Windows)
 - **PC (testy):** `powershell -ExecutionPolicy Bypass -File tools\test.ps1` (gcc z `C:\msys64\mingw64\bin`, log `build\test.log`).
+  Uruchamiaj z narzędzia PowerShell, nie z Git Bash (mieszanie msys z Git i z MSYS2 raz zawiesiło testy).
+  Każdy program ma limit 30 s; `build\test_progress.txt` = co uruchamiano (ostatnia linia = gdzie utknęło);
+  rzeczywisty wynik nieudanego testu w `build\fail\<nazwa>.txt`.
 - **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
 - **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
   `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.
