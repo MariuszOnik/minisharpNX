@@ -692,6 +692,17 @@ Type* compile_expr(C* c, Expr* e) {
             if (namecs(e->tn->name, e->tn->nlen, "WaitForSeconds") || namecs(e->tn->name, e->tn->nlen, "WaitForSecondsRealtime") ||
                 namecs(e->tn->name, e->tn->nlen, "WaitForEndOfFrame"))
                 cfail(c, e->line, "'new %.*s(...)' can only be used in 'yield return'", e->tn->nlen, e->tn->name);
+            if (is_tparam(c, e->tn)) {                         /* new T(): needs 'where T : new()' (or struct), as in C# */
+                TpCons* tk = tp_cons(c, e->tn);
+                if (!tk || !(tk->flags & (TC_NEW | TC_STRUCT | TC_UNMANAGED)))
+                    cfail(c, e->line, "cannot create a '%.*s' with 'new %.*s()': add the constraint 'where %.*s : new()'",
+                          e->tn->nlen, e->tn->name, e->tn->nlen, e->tn->name, e->tn->nlen, e->tn->name);
+                if (e->nargs) cfail(c, e->line, "'new %.*s(...)' cannot take arguments; only new %.*s()", e->tn->nlen, e->tn->name, e->tn->nlen, e->tn->name);
+                Type* tt = type_param(c, e->tn);
+                if (tt->k == T_LIST) { emit_op1(c, OP_LIST, L_NEW); return tt; }
+                if (tt->k == T_DICT) { emit_op1(c, OP_DICT, D_NEW); return tt; }
+                if (tt->k != T_CLASS && tt->k != T_STRUCT) { push_default(c, tt); return tt; }   /* T = int: new T() is 0 */
+            }
             int ci = generic_class(c, e->tn);                 /* new Stack<int>(), new T() */
             if (ci < 0) ci = find_class(c, e->tn->name, e->tn->nlen);
             if (ci < 0) {

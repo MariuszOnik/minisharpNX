@@ -146,7 +146,7 @@ static void need_instance(G* g, ClassDecl* t, TypeNode* tn, int site) {
     char* name = (char*)arena_alloc(&g->c->A, (size_t)b.n + 1);
     memcpy(name, b.s, (size_t)b.n + 1);
     d->name = name; d->nlen = b.n;
-    d->tmpl = t; d->site = site;
+    d->tmpl = t; d->site = site; d->useLine = tn->line;
     d->targs = (TypeNode**)arena_alloc(&g->c->A, sizeof(TypeNode*) * tn->nargs);
     for (int i = 0; i < tn->nargs; i++) d->targs[i] = tn->args[i];
     g->keys[g->n] = name;
@@ -374,6 +374,7 @@ static CMethod* make_cand(C* c, int ti, Type** b) {
 }
 
 static char gen_why[240];
+static const char* cons_fail(C* c, Type* at, TpCons* k, char* buf, int cap);
 
 int gen_cands(C* c, int cls, const char* n, int l, Expr* e, CMethod** out, int k, int max, int* why) {
     *why = 0;
@@ -422,6 +423,22 @@ int gen_cands(C* c, int cls, const char* n, int l, Expr* e, CMethod** out, int k
                     for (int q = 0; q < d->ntp && len < 220; q++)
                         len += snprintf(gen_why + len, sizeof gen_why - len, "%s%s", q ? ", " : "", b[q] ? type_name(c, b[q]) : "int");
                     snprintf(gen_why + len, sizeof gen_why - len, ">(...)");
+                    continue;
+                }
+            }
+            if (d->tpc) {                                   /* where T : ...: a candidate only if they fit */
+                CMethod tmp; memset(&tmp, 0, sizeof tmp);
+                tmp.decl = d; tmp.targs = b;
+                CMethod* sgm = c->gm; int sscope = c->scope;
+                c->gm = &tmp; c->scope = c->gtmpls[ti].owner;
+                const char* bad = NULL; int q = 0; char why2[200];
+                for (; q < d->ntp && !bad; q++) bad = cons_fail(c, b[q], &d->tpc[q], why2, sizeof why2);
+                c->gm = sgm; c->scope = sscope;
+                if (bad) {
+                    q--;
+                    snprintf(gen_why, sizeof gen_why, "'%s' cannot be used as '%.*s' in '%.*s<...>': %s", type_name(c, b[q]),
+                             d->tpl[q], d->tps[q], d->nlen, d->name, bad);
+                    if (*why < 4) *why = 4;
                     continue;
                 }
             }
@@ -478,4 +495,128 @@ void compile_generic_methods(C* c) {
         compile_method(c, c->gm->owner, c->gm);
         c->gm = NULL;
     }
+}
+
+/* ================= constraints: where T : class, struct, new(), IFoo, Base, U =================
+ * Checked for each set of type arguments: a class instance once its classes are collected (check_class_constraints),
+ * a generic method when a call picks it (gen_cands). The constraint types are resolved where T means its argument
+ * (the caller sets c->gm / c->scope). */
+
+/* the instance of generic class template 'name<args>' with these resolved arguments, or -1 (not made: not used) */
+static int find_inst(C* c, TypeNode* tn, Type** a) {
+    int bl; const char* bn = last_part(tn->name, tn->nlen, &bl);
+    for (int i = 0; i < c->nclasses; i++) {
+        CClass* k = &c->classes[i];
+        ClassDecl* t = k->decl->tmpl;
+        if (!t || !k->targs || t->ntp != tn->nargs || !nameeq(t->name, t->nlen, bn, bl)) continue;
+        int same = 1;
+        for (int q = 0; q < tn->nargs && same; q++) same = k->targs[q] == a[q];
+        if (same) return i;
+    }
+    return -1;
+}
+
+static int is_value_type(Type* t) {
+    return type_isnum(t) || t->k == T_BOOL || t->k == T_CHAR || t->k == T_ENUM || t->k == T_STRUCT || t->k == T_KVP;
+}
+
+/* a built-in type that compares and equals itself: int, float, string, char, bool, enums, byte... */
+static int builtin_comparable(Type* t) {
+    return type_isnum(t) || t->k == T_STRING || t->k == T_CHAR || t->k == T_BOOL || t->k == T_ENUM;
+}
+
+/* does type argument at satisfy constraint tn? */
+static int cons_type_ok(C* c, Type* at, TypeNode* tn) {
+    if (!tn->nargs) {
+        Type* ct = resolve_typenode(c, tn, 0);          /* a class, an interface or another type parameter (U) */
+        if (ct == at) return 1;
+        if (ct->k == T_CLASS && at->isa && (at->k == T_CLASS || at->k == T_STRUCT)) return at->isa[ct->cls];
+        return assignable(at, ct);
+    }
+    Type* a[16];
+    if (tn->nargs > 16) cfail(c, tn->line, "too many type arguments");
+    for (int i = 0; i < tn->nargs; i++) a[i] = resolve_typenode(c, tn->args[i], 0);
+    int bl; const char* bn = last_part(tn->name, tn->nlen, &bl);
+    if (tn->nargs == 1 && a[0] == at && builtin_comparable(at) &&
+        ((bl == 11 && !memcmp(bn, "IComparable", 11)) || (bl == 10 && !memcmp(bn, "IEquatable", 10)))) return 1;
+    int ci = find_inst(c, tn, a);
+    if (ci < 0 || !at->isa || (at->k != T_CLASS && at->k != T_STRUCT)) return 0;
+    return at->isa[ci];
+}
+
+/* a parameterless constructor anyone may call (or none written: the default one) */
+static int has_new(C* c, Type* at) {
+    if (is_value_type(at) || at->k == T_LIST || at->k == T_DICT) return 1;
+    if (at->k != T_CLASS) return 0;
+    CClass* k = &c->classes[at->cls];
+    if (k->isAbstract || k->isInterface || k->decl->isStatic) return 0;
+    for (int i = 0; i < k->nctors; i++)
+        if (k->ctors[i].np == 0) return k->ctors[i].decl ? (k->ctors[i].decl->access == AC_PUBLIC || k->ctors[i].decl->access == AC_INTERNAL) : 1;
+    return k->nctors == 0;
+}
+
+/* NULL: at satisfies k, else what it misses (in buf) */
+static const char* cons_fail(C* c, Type* at, TpCons* k, char* buf, int cap) {
+    if (!k || !k->line) return NULL;
+    const char* tn = type_name(c, at);
+    if ((k->flags & TC_CLASS) && !(type_isref(at) && at->k != T_NULL)) { snprintf(buf, cap, "%s is not a reference type (where ...: class)", tn); return buf; }
+    if ((k->flags & (TC_STRUCT | TC_UNMANAGED)) && !is_value_type(at)) { snprintf(buf, cap, "%s is not a value type (where ...: struct)", tn); return buf; }
+    if ((k->flags & TC_NEW) && at->k == T_CLASS && (c->classes[at->cls].isAbstract || c->classes[at->cls].isInterface)) {
+        snprintf(buf, cap, "%s is %s, so 'new' cannot make it (where ...: new())", tn, c->classes[at->cls].isInterface ? "an interface" : "abstract");
+        return buf;
+    }
+    if ((k->flags & TC_NEW) && !has_new(c, at)) {
+        snprintf(buf, cap, "%s has no public constructor without parameters (where ...: new())", tn); return buf;
+    }
+    for (int i = 0; i < k->ntypes; i++)
+        if (!cons_type_ok(c, at, k->types[i])) {
+            TypeNode* ct = k->types[i];
+            int bl; const char* bn = last_part(ct->name, ct->nlen, &bl);
+            int len = snprintf(buf, cap, "%s is not %.*s", tn, bl, bn);
+            for (int q = 0; q < ct->nargs && len < cap - 40; q++)
+                len += snprintf(buf + len, cap - len, "%s%s", q ? ", " : "<", type_name(c, resolve_typenode(c, ct->args[q], 0)));
+            if (ct->nargs && len < cap - 2) snprintf(buf + len, cap - len, ">");
+            return buf;
+        }
+    return NULL;
+}
+
+void check_class_constraints(C* c) {
+    for (int i = 0; i < c->nclasses; i++) {
+        CClass* k = &c->classes[i];
+        ClassDecl* d = k->decl;
+        if (!d->tmpl || !d->tpc || !k->targs) continue;
+        int scope = c->scope; c->scope = i;
+        for (int q = 0; q < d->ntp; q++) {
+            char why[200];
+            if (cons_fail(c, k->targs[q], &d->tpc[q], why, sizeof why)) {
+                int bl; const char* bn = last_part(d->tmpl->name, d->tmpl->nlen, &bl);
+                cfail(c, d->useLine, "'%s' cannot be used as '%.*s' in '%.*s<...>': %s", type_name(c, k->targs[q]),
+                      d->tpl[q], d->tps[q], bl, bn, why);
+            }
+        }
+        c->scope = scope;
+    }
+}
+
+/* the constraint of type parameter tn where the code is (a generic method's first, then its class's), or NULL */
+TpCons* tp_cons(C* c, TypeNode* tn) {
+    if (tn->base != TK_IDENT || tn->nargs) return NULL;
+    if (c->gm)
+        for (int i = 0; i < c->gm->decl->ntp; i++)
+            if (nameeq(c->gm->decl->tps[i], c->gm->decl->tpl[i], tn->name, tn->nlen)) return c->gm->decl->tpc ? &c->gm->decl->tpc[i] : NULL;
+    if (c->scope < 0 || c->scope >= c->nclasses || !c->classes[c->scope].targs) return NULL;
+    ClassDecl* d = c->classes[c->scope].decl;
+    for (int i = 0; i < d->ntp; i++)
+        if (nameeq(d->tps[i], d->tpl[i], tn->name, tn->nlen)) return d->tpc ? &d->tpc[i] : NULL;
+    return NULL;
+}
+
+/* is tn a type parameter where the code is? */
+int is_tparam(C* c, TypeNode* tn) {
+    if (tn->base != TK_IDENT || tn->nargs) return 0;
+    if (c->gm)
+        for (int i = 0; i < c->gm->decl->ntp; i++)
+            if (nameeq(c->gm->decl->tps[i], c->gm->decl->tpl[i], tn->name, tn->nlen)) return 1;
+    return type_param(c, tn) != NULL;
 }

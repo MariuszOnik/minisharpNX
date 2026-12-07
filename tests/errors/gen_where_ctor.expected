@@ -1,0 +1,1 @@
+compile error: line 1: 'B' cannot be used as 'T' in 'Nowy<...>': B has no public constructor without parameters (where ...: new())

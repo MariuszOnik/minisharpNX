@@ -1,0 +1,15 @@
+7 2.5 ola z
+Ola:30
+B:9
+11
+True False True
+tekst Kot null
+0 0 False 0
+Kot 0 0 0 0
+miau ...
+Kot
+2 0 0
+Kot mówi miau; Kot mówi miau; 
+1 -1 0 1 -1
+True False True True 1
+1 250

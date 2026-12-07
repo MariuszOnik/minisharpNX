@@ -1,0 +1,1 @@
+compile error: line 1: 'T' already has a 'where'; write all its constraints in one: where T : A, B

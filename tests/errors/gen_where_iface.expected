@@ -1,0 +1,1 @@
+compile error: line 1: 'K' cannot be used as 'T' in 'Max<...>': K is not IComparable<K>

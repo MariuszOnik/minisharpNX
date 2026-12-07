@@ -996,6 +996,7 @@ static int value_compare(Value a, Value b) {
     if (b.t != V_OBJ) return 1;
     return text_compare((ObjString*)a.as.o, (ObjString*)b.as.o);
 }
+int ms_value_compare(Value a, Value b) { return value_compare(a, b); }
 /* stable merge sort of a[0..n) using tmp[0..n); cmp NULL = the natural order. 0 = error in cmp */
 static MS_COLD int merge_sort(VM* vm, Value* a, Value* tmp, int n, ObjClosure* cmp) {
     Value* src = a; Value* dst = tmp;

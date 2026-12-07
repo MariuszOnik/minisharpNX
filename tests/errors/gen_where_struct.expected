@@ -1,0 +1,1 @@
+compile error: line 1: 'string' cannot be used as 'T' in 'Zero<...>': string is not a value type (where ...: struct)

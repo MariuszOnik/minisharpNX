@@ -298,3 +298,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   do którego da się zamienić drugi) i z wyniku lambdy (`Mapuj(x => "#" + x)`), jawnie `Max<int>(...)`. Instancje
   odkrywane przy kompilacji wywołań, w kolejce po zwykłych metodach; `P->funcs` rośnie dynamicznie. Testy PC 561 ok,
   yuzu 317 ok; rozdział 23 „Metody generyczne”.
+- 2026-12-07: N1.5c – ograniczenia `where T : class / struct / new() / unmanaged / notnull / Baza / IFoo / U`
+  zapisane w AST (`TpCons`), sprawdzane dla każdej instancji klasy (po `collect`) i metody (kandydat w `gen_cands`
+  odpada z komunikatem); `new T()` wymaga `new()` (dla `int` = 0, `List`/`Dictionary` = nowa kolekcja);
+  `IComparable<T>`/`IEquatable<T>` w bibliotece, `CompareTo`/`Equals` dla `int`, `float`, `char`, `bool`, `string`,
+  `string.Compare`. Printer wypisuje `where`. Testy PC 572 ok.

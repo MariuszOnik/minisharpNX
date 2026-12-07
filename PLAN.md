@@ -84,8 +84,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
           `default`) – zrobione 2026-12-07 (monomorfizacja: `lang/comp_generic.c`; `where` czytane, niesprawdzane);
        b. [x] metody generyczne `T Max<T>(T a, T b)` z wnioskowaniem typów z argumentów (`Max(3, 5)`) i jawnie `Max<int>(...)`
           – zrobione 2026-12-07 (też typ wyniku lambdy: `Mapuj(x => "#" + x)` → `U = string`; bez virtual/interfejsów);
-       c. [ ] ograniczenia `where T : class / struct / new() / IFoo / Baza` – sprawdzane przy użyciu, `new T()`;
-          `IComparable<T>`/`CompareTo` dla `int`, `float`, `string`;
+       c. [x] ograniczenia `where T : class / struct / new() / IFoo / Baza` – sprawdzane przy użyciu, `new T()`;
+          `IComparable<T>`/`CompareTo` dla `int`, `float`, `string` – zrobione 2026-12-07;
        d. [ ] `IEnumerable<T>` (List, tablice, własne klasy z `yield return`) i `Func<T, R>` jako zwykłe typy
           w parametrach metod generycznych – wtedy LINQ to biblioteka w MiniSharpie (`lib/`), jak strumienie.
 6. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count

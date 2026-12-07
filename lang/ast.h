@@ -106,6 +106,9 @@ struct Stmt {
 enum { PM_NONE, PM_REF, PM_OUT };
 typedef struct Param { TypeNode* tn; const char* name; int nlen; struct Expr* def; int mode; } Param;
 enum { MK_NONE, MK_VIRTUAL, MK_OVERRIDE, MK_ABSTRACT };
+/* 'where T : class, IFoo, new()': the constraints of one type parameter (checked for each set of type arguments) */
+enum { TC_CLASS = 1, TC_STRUCT = 2, TC_NEW = 4, TC_UNMANAGED = 8, TC_NOTNULL = 16 };
+typedef struct TpCons { int flags, line; TypeNode** types; int ntypes; } TpCons;
 /* access modifier of a member. AC_NONE (nothing written), AC_PUBLIC and AC_INTERNAL: every class may use it;
    AC_PRIVATE: only its own class; AC_PROTECTED: its class and the classes derived from it. */
 enum { AC_NONE, AC_PUBLIC, AC_PRIVATE, AC_PROTECTED, AC_INTERNAL };
@@ -122,6 +125,7 @@ typedef struct {
     int opTok;                              /* 'operator +': its token (TK_PLUS...); name is then "operator +" */
     const char *s0, *s1;                    /* source text from the first modifier to the closing '}' or ';' */
     const char** tps; int* tpl; int ntp;    /* a generic method 'T Max<T>(...)': its type parameters */
+    TpCons* tpc;                            /* NULL (no 'where'), or ntp constraints */
 } MethodDecl;
 enum { FA_IN = 1, FA_OUT = 2, FA_ORDER = 4, FA_FLAGS = 8 };   /* attributes: [In] / [Out] on a field, [Order(n)] on a class, [Flags] on an enum */
 /* readOnly: 1 readonly, 2 const (both: cannot be assigned after the initializer). An enum member is a FieldDecl with tn = NULL (init = its value or NULL). */
@@ -160,6 +164,8 @@ typedef struct ClassDecl {
        shares the template's members, and T in them means targs[i]. */
     const char** tps; int* tpl; int ntp;
     struct ClassDecl* tmpl; TypeNode** targs; int site;
+    TpCons* tpc;                            /* NULL (no 'where'), or ntp constraints of the type parameters */
+    int useLine;                            /* an instance: the line of the first Name<args> that made it */
 } ClassDecl;
 typedef struct { ClassDecl* classes; int nclasses; int nlambdas; } ProgramAST;
 

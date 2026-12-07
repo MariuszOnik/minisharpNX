@@ -258,8 +258,51 @@ class Program
 #1, #2, #3 | 0.5, 1, 1.5
 ```
 
-> **Dla zaawansowanych:** `where T : class`, `where T : new()` i podobne ograniczenia można już pisać, ale na razie
-> nie są sprawdzane. Kompilator tworzy osobną klasę dla każdego zestawu typów (`Stos<int>`, `Stos<string>`) i sprawdza
+## Ograniczenia: where
+
+Czasem metoda generyczna potrzebuje czegoś od `T`, np. żeby dało się porównać dwie wartości. Mówi o tym
+`where` po nawiasach z parametrami:
+
+```cs
+class Wynik : IComparable<Wynik>
+{
+    public string Gracz; public int Punkty;
+    public Wynik(string g, int p) { Gracz = g; Punkty = p; }
+    public int CompareTo(Wynik inny) => Punkty.CompareTo(inny.Punkty);
+    public override string ToString() => Gracz + " " + Punkty;
+}
+
+class Program
+{
+    static T Max<T>(T a, T b) where T : IComparable<T> => a.CompareTo(b) > 0 ? a : b;
+
+    static T Nowy<T>() where T : new() => new T();
+
+    static void Main()
+    {
+        Console.WriteLine(Max(3, 7) + " " + Max("ala", "ola"));
+        Console.WriteLine(Max(new Wynik("Ala", 10), new Wynik("Ola", 30)));
+        Console.WriteLine(Nowy<int>() + " " + Nowy<List<string>>().Count);
+    }
+}
+```
+
+```wynik
+7 ola
+Ola 30
+0 0
+```
+
+- `a.CompareTo(b)` daje liczbę ujemną, gdy `a` jest mniejsze, 0, gdy równe, i dodatnią, gdy większe. Mają je `int`,
+  `float`, `char`, `string` i `bool`; własna klasa dostaje je przez `IComparable<T>`.
+- Możliwe ograniczenia: `class` (typ referencyjny: klasa, `string`, tablica), `struct` (typ wartościowy: liczba,
+  `bool`, `char`, enum, struktura), `new()` (da się zrobić `new T()`), klasa bazowa (`where T : Zwierze`),
+  interfejs (`where T : IComparable<T>`) albo inny parametr typu (`where T : U`). Kilka piszesz po przecinku,
+  `class`/`struct` na początku, `new()` na końcu.
+- Gdy typ nie spełnia ograniczenia, kompilator mówi to od razu: `Max(new Kot(), new Kot())` bez `IComparable<Kot>`
+  w klasie `Kot` to błąd.
+
+> **Dla zaawansowanych:** kompilator tworzy osobną klasę dla każdego zestawu typów (`Stos<int>`, `Stos<string>`) i sprawdza
 > jej kod z tymi typami. Dlatego błąd w klasie generycznej pokaże się dopiero wtedy, gdy jej użyjesz. Tak samo
 > z metodami: `Max<int>` i `Max<string>` to dwie osobne metody, a błąd pokazuje, w której był (`(in 'Max<int>')`).
 > Na razie metoda generyczna nie może być `virtual`, `abstract` ani stać w interfejsie, a klasa generyczna z `T`

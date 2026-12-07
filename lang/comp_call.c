@@ -339,6 +339,22 @@ static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
     return code_type(c, nd->ret);
 }
 
+/* x.CompareTo(y) / x.Equals(y) on a number, char, bool or enum (x is already on the stack): IComparable<T> of C# */
+static Type* call_cmp(C* c, Expr* e, Type* t, int eq) {
+    const char* cls = t->k == T_FLOAT ? ".float" : t->k == T_CHAR ? ".char" : t->k == T_BOOL ? ".bool" : ".int";
+    const char* name = eq ? "Equals" : "CompareTo";
+    char what[80]; snprintf(what, sizeof what, "'%s.%s'", type_name(c, t), name);
+    if (e->nargs != 1) cfail(c, e->line, "%s takes 1 argument", what);
+    expr_to(c, e->args[0], t, e->args[0]->line, what);
+    int ni = -1;
+    for (int i = 0; i < ms_nnatives && ni < 0; i++)
+        if (!strcmp(ms_natives[i].cls, cls) && !strcmp(ms_natives[i].name, name)) ni = i;
+    if (ni < 0) cfail(c, e->line, "internal error: %s", what);
+    c->line = e->line;
+    emit_op2(c, OP_CALLN, ni, 2);
+    return eq ? &tBool : &tInt;
+}
+
 /* list.Add(x) etc.; the list is already on the stack (the VM checks it for null) */
 static Type* call_list(C* c, Expr* e, Type* lt) {
     Expr* f = e->a;
@@ -549,6 +565,9 @@ Type* compile_call(C* c, Expr* e) {
         }
         if (t->k == T_LIST) return call_list(c, e, t);
         if (t->k == T_DICT) return call_dict(c, e, t);
+        if ((type_isnum(t) || t->k == T_CHAR || t->k == T_BOOL || t->k == T_ENUM) &&
+            (namecs(f->name, f->nlen, "CompareTo") || namecs(f->name, f->nlen, "Equals")))
+            return call_cmp(c, e, t, namecs(f->name, f->nlen, "Equals"));
         if (t->k == T_ARRAY && namecs(f->name, f->nlen, "GetLength")) {      /* t.GetLength(0): rows, (1): columns of a T[,] */
             if (e->nargs != 1) cfail(c, e->line, "GetLength takes 1 argument (the dimension: 0 or 1)");
             Type* dt = compile_expr(c, e->args[0]);

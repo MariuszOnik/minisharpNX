@@ -471,6 +471,22 @@ static void params(MsBuf* b, Param* p, int n) {
     putc_(b, ')');
 }
 
+/* ' where T : class, IFoo, new()' for each type parameter that has constraints */
+static void where_(MsBuf* b, const char** tps, const int* tpl, int ntp, TpCons* tc) {
+    for (int i = 0; tc && i < ntp; i++) {
+        TpCons* k = &tc[i];
+        if (!k->line) continue;
+        puts_(b, " where "); put(b, tps[i], tpl[i]); puts_(b, " : ");
+        int n = 0;
+        if (k->flags & TC_CLASS) { puts_(b, "class"); n++; }
+        if (k->flags & TC_STRUCT) { puts_(b, "struct"); n++; }
+        if (k->flags & TC_UNMANAGED) { puts_(b, "unmanaged"); n++; }
+        if (k->flags & TC_NOTNULL) { puts_(b, "notnull"); n++; }
+        for (int q = 0; q < k->ntypes; q++) { if (n++) puts_(b, ", "); ms_print_type(b, k->types[q]); }
+        if (k->flags & TC_NEW) { if (n++) puts_(b, ", "); puts_(b, "new()"); }
+    }
+}
+
 static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
     int ml = ci + 1;
     indent(b, ml);
@@ -480,6 +496,7 @@ static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
     for (int i = 0; i < m->ntp; i++) { puts_(b, i ? ", " : "<"); put(b, m->tps[i], m->tpl[i]); }
     if (m->ntp) putc_(b, '>');
     params(b, m->params, m->nparams);
+    where_(b, m->tps, m->tpl, m->ntp, m->tpc);
     if (m->baseCall) { puts_(b, m->thisCall ? " : this(" : " : base("); args(b, m->baseCall->args, m->baseCall->nargs, ml); putc_(b, ')'); }
     if (!m->body) puts_(b, ";");
     else if (m->exprBody) { puts_(b, " => "); arrow_expr(b, m->body->list[0], ml); putc_(b, ';'); }
@@ -544,6 +561,7 @@ static void class_decl(MsBuf* b, ClassDecl* cd, int ci) {
     for (int i = 0; i < cd->ntp; i++) { puts_(b, i ? ", " : "<"); put(b, cd->tps[i], cd->tpl[i]); }
     if (cd->ntp) putc_(b, '>');
     for (int i = 0; i < cd->nbases; i++) { puts_(b, i ? ", " : " : "); ms_print_type(b, cd->bases[i]); }
+    where_(b, cd->tps, cd->tpl, cd->ntp, cd->tpc);
     puts_(b, " {\n");
     for (int i = 0; i < cd->nfields; i++) field(b, &cd->fields[i], ci);
     if (cd->nfields && cd->nprops) putc_(b, '\n');

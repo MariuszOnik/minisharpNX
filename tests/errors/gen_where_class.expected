@@ -1,0 +1,1 @@
+compile error: line 1: 'int' cannot be used as 'T' in 'F<...>': int is not a reference type (where ...: class)

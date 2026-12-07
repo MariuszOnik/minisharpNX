@@ -200,6 +200,9 @@ int gen_cands(C* c, int cls, const char* n, int l, Expr* e, CMethod** out, int k
 void gen_fail(C* c, Expr* e, const char* cname, int clen, const char* n, int l, int why) __attribute__((noreturn));
 CMethod* gen_instance(C* c, CMethod* cand);         /* the instance for a picked candidate (made and queued if new) */
 void compile_generic_methods(C* c);                 /* compiles the queued instances (and the ones they need) */
+void check_class_constraints(C* c);                 /* 'where' of every generic class instance (after collect) */
+TpCons* tp_cons(C* c, TypeNode* tn);                /* the constraints of type parameter tn here, or NULL */
+int is_tparam(C* c, TypeNode* tn);                  /* tn is a type parameter here */
 /* compiler.c */
 int new_func(C* c, int line);                       /* a new function slot in P->funcs (grows it) */
 uint32_t ro_params(C* c, MethodDecl* md);

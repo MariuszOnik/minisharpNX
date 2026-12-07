@@ -1,0 +1,1 @@
+compile error: line 4: 'A' cannot be used as 'T' in 'F<...>': A is abstract, so 'new' cannot make it (where ...: new())

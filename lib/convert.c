@@ -3,6 +3,7 @@
 #include "lib.h"
 #include <stdlib.h>
 #include <ctype.h>
+#include <string.h>
 
 /* 0 ok, 1 not a number, 2 outside int */
 static int parse_int(const char* s, int32_t* out) {
@@ -58,7 +59,43 @@ static Value n_iswhite(VM* vm, Value* a) { (void)vm; return vbool(ms_char_is_spa
 static Value n_ctoupper(VM* vm, Value* a) { (void)vm; return vchar(ms_char_upper(a[0].as.i)); }
 static Value n_ctolower(VM* vm, Value* a) { (void)vm; return vchar(ms_char_lower(a[0].as.i)); }
 
+/* x.CompareTo(y) and x.Equals(y) on int, float, char, bool (".int"...: a[0] is x) and string.Compare / CompareTo */
+static Value n_cmpto(VM* vm, Value* a) { (void)vm; return vint(ms_value_compare(a[0], a[1])); }
+static Value n_icmpto(VM* vm, Value* a) { (void)vm; return vint(a[0].as.i < a[1].as.i ? -1 : a[0].as.i > a[1].as.i); }
+static Value n_fcmpto(VM* vm, Value* a) {      /* as in .NET: NaN is less than every number and equal to itself */
+    (void)vm; float x = a[0].as.f, y = a[1].as.f;
+    if (x != x) return vint(y != y ? 0 : -1);
+    if (y != y) return vint(1);
+    return vint(x < y ? -1 : x > y);
+}
+static Value n_iequals(VM* vm, Value* a) { (void)vm; return vbool(a[0].as.i == a[1].as.i); }
+static Value n_fequals(VM* vm, Value* a) { (void)vm; float x = a[0].as.f, y = a[1].as.f; return vbool(x == y || (x != x && y != y)); }
+static Value n_sequals(VM* vm, Value* a) {
+    (void)vm;
+    if (a[1].t != V_OBJ) return vbool(0);
+    ObjString* x = (ObjString*)a[0].as.o; ObjString* y = (ObjString*)a[1].as.o;
+    return vbool(x->len == y->len && !memcmp(x->chars, y->chars, (size_t)x->len));
+}
+static Value n_scompare(VM* vm, Value* a) { (void)vm; return vint(ms_value_compare(a[0], a[1])); }
+static Value n_sequals2(VM* vm, Value* a) {
+    (void)vm;
+    if (a[0].t != V_OBJ || a[1].t != V_OBJ) return vbool(a[0].t != V_OBJ && a[1].t != V_OBJ);
+    return n_sequals(vm, a);
+}
+
 static const NativeDef convert[] = {
+    {".int", "CompareTo", 2, {I, I}, I, n_icmpto},
+    {".int", "Equals", 2, {I, I}, B, n_iequals},
+    {".float", "CompareTo", 2, {F, F}, I, n_fcmpto},
+    {".float", "Equals", 2, {F, F}, B, n_fequals},
+    {".char", "CompareTo", 2, {CH, CH}, I, n_icmpto},
+    {".char", "Equals", 2, {CH, CH}, B, n_iequals},
+    {".bool", "CompareTo", 2, {B, B}, I, n_icmpto},
+    {".bool", "Equals", 2, {B, B}, B, n_iequals},
+    {".string", "CompareTo", 2, {S, S}, I, n_cmpto},
+    {".string", "Equals", 2, {S, S}, B, n_sequals},
+    {"string", "Compare", 2, {S, S}, I, n_scompare},
+    {"string", "Equals", 2, {S, S}, B, n_sequals2},
     {"int", "Parse", 1, {S}, I, n_intparse},
     {"float", "Parse", 1, {S}, F, n_floatparse},
     {"byte", "Parse", 1, {S}, BY, n_byteparse},
@@ -82,4 +119,10 @@ static const ConstDef convert_consts[] = {
     {"short", "MaxValue", 0, 32767, 0}, {"short", "MinValue", 0, -32768, 0},
     {"ushort", "MaxValue", 0, 65535, 0}, {"ushort", "MinValue", 0, 0, 0},
 };
-void lib_register_convert(void) { MS_REGISTER(convert); MS_REGISTER_CONSTS(convert_consts); }
+/* the interfaces of System that int, float, string... have built in (x.CompareTo(y) is compiled for them; see
+   where T : IComparable<T> in lang/comp_generic.c); a class of the program implements them as any interface */
+static const char CMP_SRC[] =
+    "interface IComparable<T> { int CompareTo(T other); }\n"
+    "interface IEquatable<T> { bool Equals(T other); }\n";
+
+void lib_register_convert(void) { MS_REGISTER(convert); MS_REGISTER_CONSTS(convert_consts); ms_register_source(CMP_SRC); }

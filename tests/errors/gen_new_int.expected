@@ -1,1 +1,1 @@
-compile error: line 1: 'T' is int here, not a class
+compile error: line 1: cannot create a 'T' with 'new T()': add the constraint 'where T : new()'

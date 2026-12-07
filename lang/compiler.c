@@ -968,6 +968,7 @@ static Program* compile(const char* src, char* err, int errlen, char* replDecls,
     lower_props(c, ast);
     make_generics(c, ast);
     collect(c, ast);
+    check_class_constraints(c);
     c->scope = -1;
     if (replDecls) {
         int ci = find_class(c, "Repl", 4);

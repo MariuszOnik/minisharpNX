@@ -144,6 +144,7 @@ int ms_utf8_decode(const char* s, int len, int* adv);  /* code point at s; a bad
 int ms_utf8_encode(int cp, char* out);                 /* 1..4 bytes into out (no NUL) */
 int ms_utf8_count(const char* s, int len);             /* characters in len bytes */
 int ms_str_length(ObjString* s);                       /* characters */
+int ms_value_compare(Value a, Value b);                 /* -1, 0, 1: numbers, chars, strings (the order of List.Sort), null first */
 int ms_str_offset(ObjString* s, int i);                /* byte offset of character i (0..length) */
 int ms_str_char_at(ObjString* s, int i);               /* code point of character i (0 <= i < length) */
 int ms_char_upper(int cp);                             /* Latin (with Polish letters), Greek, Cyrillic */

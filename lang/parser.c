@@ -1341,22 +1341,50 @@ static void type_params(P* p, const char*** tps, int** tpl, int* ntp, const char
     expect(p, TK_GT);
 }
 
-/* 'where T : class, new()' after the type parameters (one 'where' for each parameter). Read and checked for
-   its form only: a class (or method) gets made for each set of type arguments, so the code is checked with them. */
-static void skip_where(P* p, const char** tps, const int* tpl, int ntp, const char* owner, int olen) {
+/* 'where T : class, IFoo, new()' after the type parameters (one 'where' for each parameter). The result: NULL when
+   there is no 'where', else ntp constraints. The compiler checks them for each set of type arguments (a class or
+   method is made for each set, so its code is checked with them too). */
+static TpCons* parse_where(P* p, const char** tps, const int* tpl, int ntp, const char* owner, int olen) {
+    TpCons* tc = NULL;
     for (;;) {
         Token* w = peek(p);
-        if (!(w->kind == TK_IDENT && w->len == 5 && !memcmp(w->start, "where", 5) && peekn(p, 1)->kind == TK_IDENT)) return;
+        if (!(w->kind == TK_IDENT && w->len == 5 && !memcmp(w->start, "where", 5) && peekn(p, 1)->kind == TK_IDENT)) return tc;
         next(p);
         Token* tp = expect(p, TK_IDENT);
-        int found = 0;
-        for (int i = 0; i < ntp; i++) found |= tpl[i] == tp->len && !memcmp(tps[i], tp->start, tp->len);
-        if (!found) fail(p->c, tp->line, "'%.*s' is not a type parameter of '%.*s'", tp->len, tp->start, olen, owner);
+        int found = -1;
+        for (int i = 0; i < ntp; i++) if (tpl[i] == tp->len && !memcmp(tps[i], tp->start, tp->len)) found = i;
+        if (found < 0) fail(p->c, tp->line, "'%.*s' is not a type parameter of '%.*s'", tp->len, tp->start, olen, owner);
+        if (!tc) {
+            tc = (TpCons*)arena_alloc(p->c->A, sizeof(TpCons) * (size_t)ntp);
+            memset(tc, 0, sizeof(TpCons) * (size_t)ntp);
+        }
+        TpCons* k = &tc[found];
+        if (k->line) fail(p->c, tp->line, "'%.*s' already has a 'where'; write all its constraints in one: where %.*s : A, B",
+                          tp->len, tp->start, tp->len, tp->start);
+        k->line = tp->line;
         expect(p, TK_COLON);
+        int cap = 0, n = 0;
         do {
-            if (accept(p, TK_CLASS) || accept(p, TK_STRUCT)) continue;
-            if (accept(p, TK_NEW)) { expect(p, TK_LPAREN); expect(p, TK_RPAREN); continue; }
-            parse_type(p);
+            Token* t = peek(p);
+            int kw = t->kind == TK_IDENT && ((t->len == 9 && !memcmp(t->start, "unmanaged", 9)) || (t->len == 7 && !memcmp(t->start, "notnull", 7)))
+                     && (peekn(p, 1)->kind == TK_COMMA || peekn(p, 1)->kind == TK_LBRACE || peekn(p, 1)->kind == TK_SEMI ||
+                         peekn(p, 1)->kind == TK_ARROW || (peekn(p, 1)->kind == TK_IDENT && peekn(p, 1)->len == 5 && !memcmp(peekn(p, 1)->start, "where", 5)));
+            if (at(p, TK_CLASS) || at(p, TK_STRUCT) || kw) {
+                if (n) fail(p->c, t->line, "'%.*s' must be the first constraint of '%.*s'", t->len, t->start, tp->len, tp->start);
+                next(p);
+                k->flags |= t->kind == TK_CLASS ? TC_CLASS : t->kind == TK_STRUCT ? TC_STRUCT : t->start[0] == 'u' ? TC_UNMANAGED : TC_NOTNULL;
+            } else if (accept(p, TK_NEW)) {
+                expect(p, TK_LPAREN); expect(p, TK_RPAREN);
+                if (k->flags & (TC_STRUCT | TC_UNMANAGED)) fail(p->c, t->line, "'new()' cannot be used with 'struct' (a struct always has it)");
+                k->flags |= TC_NEW;
+                if (at(p, TK_COMMA)) fail(p->c, t->line, "'new()' must be the last constraint of '%.*s'", tp->len, tp->start);
+            } else {
+                TypeNode* ty = parse_type(p);
+                if (ty->base != TK_IDENT || ty->dims) fail(p->c, ty->line, "a constraint must be a class, an interface or a type parameter");
+                k->types = (TypeNode**)arena_grow(p->c->A, k->types, k->ntypes, &cap, sizeof(TypeNode*));
+                k->types[k->ntypes++] = ty;
+            }
+            n++;
         } while (accept(p, TK_COMMA));
     }
 }
@@ -1391,7 +1419,7 @@ static void parse_method_rest(P* p, MethodDecl* m) {
         call->args = parse_args(p, &call->nargs);
         m->baseCall = call;
     }
-    if (m->ntp) skip_where(p, m->tps, m->tpl, m->ntp, m->name, m->nlen);
+    if (m->ntp) m->tpc = parse_where(p, m->tps, m->tpl, m->ntp, m->name, m->nlen);
     if (accept(p, TK_SEMI)) {
         if (m->kind != MK_ABSTRACT) fail(p->c, m->line, "method '%.*s' needs a body { ... } (only abstract and interface methods end with ';')", m->nlen, m->name);
         return;
@@ -1536,7 +1564,7 @@ static void parse_class(P* p, ClassDecl* cd) {
             cd->bases[cd->nbases++] = b;
         } while (accept(p, TK_COMMA));
     }
-    skip_where(p, cd->tps, cd->tpl, cd->ntp, cd->name, cd->nlen);
+    cd->tpc = parse_where(p, cd->tps, cd->tpl, cd->ntp, cd->name, cd->nlen);
     const char* what = cd->isInterface ? "interface" : cd->isStruct ? "struct" : "class";
     p->inInterface = cd->isInterface;
     expect(p, TK_LBRACE);
