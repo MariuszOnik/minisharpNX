@@ -23,9 +23,12 @@ fi
 [ "$cmd" = compare ] || { echo "unknown command $cmd"; exit 2; }
 
 O="$T/out"
-pass=0; fail=0; wait=0; miss=0
+pass=0; fail=0; wait=0; miss=0; skip=0
 waiting() { grep -q "^$1[[:space:]]" tests/czeka.txt; }
+# testy hosta PC: potrzebują opcji, których host Switcha (jeszcze) nie ma – siatka konsoli, zrzut ekranu, wejście z linii poleceń
+host_only() { grep -qE "^$1 .*--(grid|hash|press|touch|ppm)" tests/opcje.txt; }
 check() { # nazwa, plik wyniku, plik oczekiwany, filtr (all|err)
+    if host_only "$1"; then skip=$((skip+1)); return; fi
     if [ ! -f "$2" ]; then miss=$((miss+1)); echo "BRAK: $1"; return; fi
     if [ "$4" = err ]; then got=$(grep -E '^(compile|runtime) error:|^cannot read' "$2" | tr -d '\r' | sed 's|sdmc:/minisharpnx/||g')
     else got=$(tr -d '\r' < "$2" | sed 's|sdmc:/minisharpnx/||g'); fi    # ścieżki na karcie jak na PC
@@ -46,5 +49,5 @@ for f in tests/errors/*.cs; do
     n=$(basename "$f" .cs)
     check "error/$n" "$O/error_$n.txt" "tests/errors/$n.expected" err
 done
-echo "Switch: passed: $pass, failed: $fail, waiting: $wait, missing: $miss"
+echo "Switch: passed: $pass, failed: $fail, waiting: $wait, missing: $miss, host-only skipped: $skip"
 [ $fail -eq 0 ] && [ $miss -eq 0 ]

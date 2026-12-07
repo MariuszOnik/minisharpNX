@@ -1,0 +1,34 @@
+# MiniSharpNX – instrukcja dla Claude
+
+Użytkownik pisze po polsku; odpowiadaj po polsku.
+
+## Na start każdej sesji
+1. Przeczytaj [PLAN.md](PLAN.md) – jedyne źródło prawdy o stanie prac. Weź **jeden** punkt z „Następny krok”.
+2. Na koniec: testy PC (`tools\test.ps1`) i build Switcha (`tools\nx_build.ps1`) przechodzą → odhacz punkt w PLAN.md,
+   1–3 zdania do [docs/DEVLOG.md](docs/DEVLOG.md), commit kluczowych zmian (repo lokalne; zdalnego jeszcze nie ma).
+
+## Czym jest ten projekt
+MiniSharp (język podobny do C#: kompilator + VM w C) przeniesiony na Nintendo Switch (devkitPro, libnx).
+Baza: MiniSharp2 (`D:\Programowanie\minisharp2`, commit `50d20ec`) – rdzeń warstwowy (`lang/ lib/ app/ modules/`).
+Kolejność: najpierw język, potem edytor; GUI edytora – rekomendacja Dear ImGui (PLAN.md).
+
+## Gdzie co leży
+| Co | Gdzie |
+|---|---|
+| MiniSharp2 (baza, tylko do odczytu) | `D:\Programowanie\minisharp2` |
+| MiniSharp v1 (źródło Audio, File, grafu Bolt, przykładów) | `D:\Programowanie\minisharp` |
+| Emulator | `D:\Programowanie\Yuzu Early\Windows-Yuzu-EA-4176\yuzu-windows-msvc-early-access\yuzu-cmd.exe`; karta SD: `%APPDATA%\yuzu\sdmc` |
+| devkitPro | `C:\devkitPro` (devkitA64, libnx; portlibs Switcha jeszcze puste – SDL2/mesa przez dkp-pacman w etapie N2) |
+
+## Budowanie (Windows)
+- **PC (testy):** `powershell -ExecutionPolicy Bypass -File tools\test.ps1` (gcc z `C:\msys64\mingw64\bin`, log `build\test.log`).
+- **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
+- **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
+  `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.
+  Bash: `C:\msys64\usr\bin\bash.exe -lc "cd /d/Programowanie/minisharpNx && ..."`.
+
+## Pułapki (z MiniSharp2)
+- Pliki `.cs` **bez BOM** (PowerShell `Set-Content -Encoding utf8` dodaje BOM).
+- Zmiany w C z `\n`, `\\` rób narzędziem Edit, nie Pythonem z heredoku w Bash (heredoc zjada `\\n`).
+- `tests/run_tests.sh` ma w awk dosłowny znak CR – edytuj narzędziem Edit.
+- Wyniki testów zapisuj do plików, w czacie tylko podsumowanie.

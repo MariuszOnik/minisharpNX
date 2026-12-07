@@ -14,6 +14,7 @@
 #include "lib.h"
 #include "modules.h"
 #include "project.h"
+#include "gfx.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>

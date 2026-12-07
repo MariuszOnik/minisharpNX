@@ -55,10 +55,12 @@ ale niezależnie od niego. Istniejące `app/` (edytor rysowany przez `ui.h`) zos
 - [x] Przegląd minisharp i minisharp2, porównanie i rekomendacja GUI (wyżej).
 - [x] Repo `D:\Programowanie\minisharpNx` (lokalne git), import minisharp2 `50d20ec` bez 3DS/web/Android.
 - [x] gcc z MSYS2 (`mingw-w64-x86_64-gcc`) – `tools\test.ps1`: 449 ok.
-- [ ] Minimalny host Switcha `platform/switch/main_switch.c` (konsola libnx: A = `main.cs`, X = testy z karty,
+- [x] Minimalny host Switcha `platform/switch/main_switch.c` (konsola libnx: A = `main.cs`, X = testy z karty,
       `tests/auto` = testy przy starcie i wyjście, Stop = + i − razem, `Console.ReadLine` przez swkbd), `make switch`
       / `tools\nx_build.ps1` → `build/MiniSharpNX.nro`; `tools/nx_tests.sh prepare|compare <sd>`.
-- [ ] Testy języka w emulatorze (yuzu EA 4176: `yuzu-cmd.exe build\MiniSharpNX.nro`) – wynik zgodny z PC.
+- [x] Testy języka w emulatorze (2026-12-07, yuzu EA 4176: `yuzu-cmd.exe build\MiniSharpNX.nro`, karta
+      `%APPDATA%\yuzu\sdmc`): **253 ok, 0 błędów**; 6 testów hosta (`--grid/--hash/--press/--touch`) pominiętych –
+      wrócą z ekranem i wejściem (N2). Do sprawdzenia na konsoli: menu, A = `main.cs`, `ReadLine` przez swkbd, Stop.
 
 ### N1 – język (najpierw; zasada: poprawny C# działa i u nas)
 Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
@@ -96,5 +98,4 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - Zdalne repo (GitHub) dla minisharpNx – na razie tylko lokalne.
 
 ## Następny krok
-1. Zbudować `.nro`, uruchomić w yuzu, testy przez `tools/nx_tests.sh` (dokończenie N0).
-2. N1.1 przeciążanie operatorów → N1.2 `Vector2`/`Vector3`.
+1. N1.1 przeciążanie operatorów → N1.2 `Vector2`/`Vector3` (po potwierdzeniu kolejności N1 przez użytkownika).

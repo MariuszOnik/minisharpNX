@@ -235,3 +235,9 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-11-17: Rozdział 19 Help „Ściąga: grafika i przyciski” – wszystkie funkcje `Gfx`/`Input`/`Time`/`App` z `lib/gfx.c`
   w jednym miejscu (m.in. dotąd nieopisane `TextWidth`, `Lerp`, `TouchScreen`). Testy na konsoli: 253 ok, 6 różnic tylko
   w testach zależnych od ekranów i nagranych klawiszy PC.
+
+## MiniSharpNX (Nintendo Switch)
+
+- 2026-12-07: nowe repo `minisharpNx` z MiniSharp2 `50d20ec` (bez 3DS/web/Android); gcc z MSYS2, testy PC 449 ok.
+  Host Switcha na konsoli libnx (`platform/switch`), `.nro` w yuzu EA: 253 testy języka zgodne z PC, 6 testów hosta
+  pominiętych. Rekomendacja GUI: Dear ImGui (edytor kodu i węzłów gotowe), borealis odrzucony do edytora.
