@@ -81,13 +81,13 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 9. [ ] Biblioteka: `File`/`Directory`/`Path` (z `stdio`), potem `Audio` (logika w `lib/`, backend platformy).
 
 ### N2 – platforma Switch (ekran, wejście, dźwięk)
-- [ ] Backend `GfxBackend` na Switchu (SDL2 + OpenGL ES przez `switch-sdl2`/`switch-mesa`, albo deko3d) –
+- [ ] Backend `GfxBackend` na Switchu i PC: **SDL2 + `SDL_Renderer`** (decyzja 2026-12-07) –
       `Gfx.Layout(Layout.Fill)` = 1280×720, dwa ekrany 3DS jako widoki logiczne; czcionka TTF (polskie litery).
 - [ ] `Input`: Joy-Cony / Pro Controller (mapowanie `Btn.*`, `ZL`/`ZR`, gałki), dotyk w trybie przenośnym.
 - [ ] Testy na PC dalej przez `swgfx` (hash obrazu).
 
 ### N3 – edytor (po decyzji GUI)
-- [ ] Warstwa GUI (ImGui: SDL2 + GL na PC i Switchu), okno kodu z `ImGuiColorTextEdit` + usługa języka
+- [ ] Warstwa GUI (ImGui: `imgui_impl_sdl2` + `imgui_impl_sdlrenderer2` na PC i Switchu), okno kodu z `ImGuiColorTextEdit` + usługa języka
       (`lang/service.h`: kolory, podpowiedzi, sygnatury, błędy z linią), pliki/projekty, Run, terminal, Help z `sdk/docs`.
 - [ ] Klawiatura: USB/BT na Switchu, swkbd, ekranowa (dotyk).
 - [ ] Edytor grafu Bolt (`imgui-node-editor`), model i generator w C (`graph/`).
@@ -106,6 +106,12 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - 2026-12-07: **GUI = Dear ImGui** (borealis odrzucony): edytor kodu `ImGuiColorTextEdit` + nasza usługa języka,
   graf Bolt na `imgui-node-editor`, backend SDL2 + OpenGL ES (`switch-sdl2`, `switch-mesa` z dkp-pacman) – ten sam
   edytor na PC (Windows) i na Switchu. Gry dalej rysują przez `GfxBackend` (lib/gfx.h), niezależnie od ImGui.
+
+- 2026-12-07: **backend grafiki = SDL2** (`switch-sdl2` z dkp-pacman; raylib-nx i gołe OpenGL odrzucone): okno, pad,
+  dotyk, dźwięk i rysowanie 2D przez `SDL_Renderer` za naszym `GfxBackend`; ImGui przez `imgui_impl_sdl2` +
+  `imgui_impl_sdlrenderer2` w tym samym oknie (PC i Switch). Shadery/3D kiedyś = drugi backend na OpenGL, bez zmian w `Gfx`.
+- 2026-12-07: **logi**: na konsoli `nxlink -s` (`tools\nx_link.ps1`, wyjście na żywo na PC), awaryjnie zawsze plik
+  `sdmc:/minisharpnx/log.txt` (dopisywany, `fflush` po każdym wpisie, `log.old.txt` powyżej 512 KB) – zrobione.
 
 ## Do decyzji użytkownika
 - (nic otwartego)
