@@ -244,3 +244,6 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   << >>`, jednoargumentowe `- ! ~`) jako statyczna metoda `"operator +"`; kandydaci z obu typów operandów, działa też
   `+=`, struktury kopiowane jak w zwykłym wywołaniu (bez kopii, gdy operator nie zmienia parametru). Reguły C#: pary
   `==`/`!=`, parametr własnego typu, `public static`. Testy PC 460 ok, yuzu 262 ok; rozdział 14 „Własne operatory”.
+- 2026-12-07: Decyzja: backend grafiki SDL2 (`SDL_Renderer` + ImGui `sdlrenderer2`). Host Switcha: log sesji
+  `sdmc:/minisharpnx/log.txt` dopisywany i od razu zapisywany (awaryjnie po crashu), przy starcie przez `nxlink -s`
+  to samo idzie na żywo na PC (stderr; ekran zostaje) – `tools\nx_link.ps1`. Yuzu 262 ok.

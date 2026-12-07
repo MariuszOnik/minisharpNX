@@ -5,6 +5,8 @@
  *            each result to tests/out/<name>.txt (stdout and errors together, like 2>&1 on the PC);
  *            tools/nx_tests.sh compares them with tests/expected/ on the PC
  *   +        quit
+ * Log: sdmc:/minisharpnx/log.txt gets the Console output and errors of every run (appended, flushed at once, moved to
+ * log.old.txt past 512 KB). Started with 'nxlink -s MiniSharpNX.nro' the same text also goes live to the PC (stderr).
  * + and - held together = the Stop button: a running loop stops with "stopped by the user".
  * If sdmc:/minisharpnx/tests/auto exists, the tests run at start, the file is removed and the app quits (emulator runs).
  * Graphics (Gfx) are not drawn yet: a game's Update/Draw run without a screen until + is pressed. The screen layer comes
@@ -20,6 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <arpa/inet.h>     /* struct in_addr of __nxlink_host */
 
 #define APP_DIR   "sdmc:/minisharpnx"
 #define MAIN_CS   APP_DIR "/main.cs"
@@ -49,9 +53,37 @@ static int stop_pressed(void) {
     return (h & HidNpadButton_Plus) && (h & HidNpadButton_Minus);
 }
 
+static FILE* g_log;            /* sdmc:/minisharpnx/log.txt, appended for the whole session, flushed after each write */
+static int g_nxlink;           /* started by 'nxlink -s': a copy of everything goes to the PC through stderr */
+
+static void log_write(const char* s) {
+    if (g_log) { fputs(s, g_log); fflush(g_log); }      /* flushed: a crash loses nothing */
+    if (g_nxlink) fputs(s, stderr);
+}
+
 static void out_write(const char* s) {
-    if (g_screen) { fputs(s, stdout); consoleUpdate(NULL); }
+    if (g_screen) { fputs(s, stdout); consoleUpdate(NULL); log_write(s); }
     if (g_out) fputs(s, g_out);
+}
+
+/* the log of the previous sessions is kept until it is bigger than LOG_MAX, then moved to log.old.txt */
+#define LOG_MAX (512 * 1024)
+static void log_open(void) {
+    struct stat st;
+    if (!stat(LOG_FILE, &st) && st.st_size > LOG_MAX) { remove(APP_DIR "/log.old.txt"); rename(LOG_FILE, APP_DIR "/log.old.txt"); }
+    g_log = fopen(LOG_FILE, "a");
+    if (__nxlink_host.s_addr && R_SUCCEEDED(socketInitializeDefault())) g_nxlink = nxlinkConnectToHost(false, true) >= 0;
+    char head[160];
+    time_t now = time(NULL);
+    struct tm* t = localtime(&now);
+    snprintf(head, sizeof head, "\n===== MiniSharpNX %s, start %04d-%02d-%02d %02d:%02d:%02d%s =====\n", BUILD_ID,
+             t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, g_nxlink ? " (nxlink)" : "");
+    log_write(head);
+}
+static void log_close(void) {
+    log_write("===== exit =====\n");
+    if (g_log) { fclose(g_log); g_log = NULL; }
+    if (g_nxlink) socketExit();
 }
 
 static char* read_file(const char* path) {
@@ -208,6 +240,9 @@ static int run_dir(const char* dir, const char* prefix, int projects) {
         n++;
     }
     closedir(d);
+    char msg[200];
+    snprintf(msg, sizeof msg, "tests in %s: %d run\n", dir, n);
+    log_write(msg);
     return n;
 }
 
@@ -253,6 +288,7 @@ int main(int argc, char** argv) {
     padInitializeDefault(&g_pad);
     g_boot = armGetSystemTick();
     mkdir(APP_DIR, 0777);
+    log_open();
     ensure_main();
 
     ms_set_clock(frame_millis);
@@ -269,6 +305,7 @@ int main(int argc, char** argv) {
         fclose(autof);
         remove(TESTS_DIR "/auto");
         run_tests();
+        log_close();
         consoleExit(NULL);
         return 0;
     }
@@ -281,9 +318,9 @@ int main(int argc, char** argv) {
         if (down & HidNpadButton_Plus) break;
         if (down & HidNpadButton_A) {
             consoleClear();
-            g_out = fopen(LOG_FILE, "w");
+            log_write("--- run " MAIN_CS " ---\n");
             run(MAIN_CS, 0, -1);
-            if (g_out) { fclose(g_out); g_out = NULL; }
+            log_write("--- end ---\n");
             printf("\n(A = back to the menu)\n");
             consoleUpdate(NULL);
             while (appletMainLoop()) {
@@ -301,6 +338,7 @@ int main(int argc, char** argv) {
         }
         consoleUpdate(NULL);
     }
+    log_close();
     consoleExit(NULL);
     return 0;
 }
