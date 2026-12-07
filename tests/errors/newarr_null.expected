@@ -1,0 +1,1 @@
+compile error: line 1: no type for 'new[] { ... }': write it, e.g. new string[] { null }

@@ -572,6 +572,9 @@ static void collect(C* c, ProgramAST* ast) {
         k->ctors = (CMethod*)arena_alloc(&c->A, sizeof(CMethod) * (nctor ? nctor : 1));
         for (int j = 0; j < d->nmethods; j++) {
             MethodDecl* md = &d->methods[j];
+            if (md->isExt && (!md->isStatic || !d->isStatic || d->ntp || d->tmpl))
+                cfail(c, md->line, "extension method '%.*s' ('this' before its first parameter) must be static, in a static class that is not generic", md->nlen, md->name);
+            if (md->isExt && md->params[0].mode) cfail(c, md->line, "the 'this' parameter of '%.*s' cannot be 'ref' or 'out' here", md->nlen, md->name);
             if (md->ntp) { add_gmethod(c, i, md); continue; }       /* T Max<T>(...): made for each set of type arguments */
             Type** params = (Type**)arena_alloc(&c->A, sizeof(Type*) * (md->nparams ? md->nparams : 1));
             uint32_t refs = 0, outs = 0;

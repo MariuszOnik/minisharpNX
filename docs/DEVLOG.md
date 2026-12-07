@@ -309,3 +309,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   i tablice przez nowy obiekt `ObjIter`. Własne kolekcje `: IEnumerable<T>` z `GetEnumerator()`, jawna implementacja
   `IEnumerable.GetEnumerator` pomijana, kowariancja `IEnumerable<Kot>` → `IEnumerable<Zwierze>`, `MoveNext/Current`,
   wnioskowanie `T` z `IEnumerable<T>`, rzutowanie `(List<int>)x`. Testy PC 582 ok.
+- 2026-12-07: N1.6 – LINQ (`lib/linq.c`: klasa `Enumerable` w MiniSharpie, leniwe `Where/Select/OrderBy/Take/Skip/...`
+  na iteratorach, `First/Any/Count/Sum/Min/Max/Average/Aggregate/ToList/ToArray/ToDictionary/MinBy/MaxBy`, `Range`,
+  `Repeat`, `Empty`). Metody rozszerzające (`this` przy 1. parametrze, klasa `static`; własna metoda typu wygrywa),
+  `new[] { ... }`, `string.Join` z `IEnumerable<T>`, grupy metod w wnioskowaniu typów; przeciążenia z lambdą wybierane
+  po typie jej wyniku (`try_peek_lambda`: próbna kompilacja z `setjmp` i przywróceniem stanu). Testy PC 595 ok; rozdział 24.

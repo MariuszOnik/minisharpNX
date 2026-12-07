@@ -1,0 +1,1 @@
+compile error: line 1: extension method 'F' ('this' before its first parameter) must be static, in a static class that is not generic

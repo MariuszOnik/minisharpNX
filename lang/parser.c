@@ -544,6 +544,22 @@ static Expr* parse_interp(P* p, Token* t) {
 
 static void parse_rect_rows(P* p, Expr* e);
 static Expr* parse_new(P* p, int line) {
+    if (at(p, TK_LBRACK) && peekn(p, 1)->kind == TK_RBRACK) {          /* new[] { 1, 2, 3 }: the type comes from the items */
+        p->pos += 2;
+        Expr* e = mkexpr(p, E_NEWARR, line);
+        e->prefix = 1;
+        expect(p, TK_LBRACE);
+        Expr** items = NULL; int n = 0, cap = 0;
+        while (!at(p, TK_RBRACE)) {
+            items = (Expr**)arena_grow(p->c->A, items, n, &cap, sizeof(Expr*));
+            items[n++] = parse_expr(p);
+            if (!accept(p, TK_COMMA)) break;
+        }
+        expect(p, TK_RBRACE);
+        if (!n) fail(p->c, line, "'new[] { }' needs at least one item to know its type; write new int[] { }");
+        e->args = items; e->nargs = n;
+        return e;
+    }
     Token* t = next(p);
     if (!is_type_kw(t->kind) && t->kind != TK_IDENT) fail(p->c, t->line, "expected a type after 'new'");
     if (t->kind == TK_VOID) fail(p->c, t->line, "cannot create 'void'");
@@ -1411,6 +1427,11 @@ static void parse_method_rest(P* p, MethodDecl* m) {
         do {
             m->params = (Param*)arena_grow(p->c->A, m->params, m->nparams, &pcap, sizeof(Param));
             Param* pa = &m->params[m->nparams++];
+            if (at(p, TK_THIS)) {                   /* static int Twice(this int x): an extension method */
+                if (m->nparams != 1) fail(p->c, peek(p)->line, "'this' can only be written before the first parameter");
+                next(p);
+                m->isExt = 1;
+            }
             pa->mode = accept(p, TK_REF) ? PM_REF : accept(p, TK_OUT) ? PM_OUT : PM_NONE;
             pa->tn = parse_type(p);
             if (pa->tn->base == TK_VOID && pa->tn->dims == 0) fail(p->c, pa->tn->line, "a parameter cannot be 'void'");

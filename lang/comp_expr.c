@@ -43,6 +43,35 @@ static Type* peek_(C* c, Expr* e, Type* ft) {
 }
 Type* peek_type(C* c, Expr* e) { return peek_(c, e, NULL); }
 Type* peek_lambda(C* c, Expr* lam, Type** ps, int np) { return peek_(c, lam, func_of(c, ps, np, &tInfer)); }
+/* peek_lambda that does not stop the compile when the lambda does not compile with these parameter types: *failed = 1
+   and everything the attempt changed is put back (used to choose between overloads: Sum(Func<T, int>) / Sum(Func<T, float>)) */
+Type* try_peek_lambda(C* c, Expr* lam, Type** ps, int np, int* failed) {
+    C* save = (C*)malloc(sizeof(C));
+    if (!save) cfail(c, lam->line, "out of memory");
+    memcpy(save, c, sizeof(C));
+    int fn = (int)(c->fn - c->P->funcs), len = c->fn->len, nf = c->P->nfuncs;
+    Type* volatile r = NULL;
+    *failed = 0;
+    if (setjmp(c->jb) == 0) {
+        r = peek_lambda(c, lam, ps, np);
+        memcpy(&c->jb, &save->jb, sizeof(jmp_buf));
+    } else {
+        Program* P = c->P;
+        memcpy(c, save, sizeof(C));                     /* jb too */
+        c->P = P;
+        c->fn = &P->funcs[fn];
+        c->fn->len = len;
+        for (int i = nf; i < P->nfuncs; i++) {
+            Func* g = &P->funcs[i];
+            free(g->code); free(g->lines);
+            memset(g, 0, sizeof *g);
+        }
+        P->nfuncs = nf;
+        *failed = 1;
+    }
+    free(save);
+    return r;
+}
 void infer_ret(C* c, Type* t) {
     Type* o = c->inferRet;
     if (!o || o == t || (assignable(o, t) && !assignable(t, o))) c->inferRet = t;
@@ -772,7 +801,20 @@ Type* compile_expr(C* c, Expr* e) {
         }
 
         case E_NEWARR: {
-            Type* elem = resolve_typenode(c, e->tn, 0);
+            Type* elem = NULL;
+            if (!e->tn) {                           /* new[] { a, b }: the type every item converts to, as in C# */
+                for (int i = 0; i < e->nargs; i++) {
+                    Type* it = peek_type(c, e->args[i]);
+                    if (it->k == T_NULL || it->k == T_VOID) continue;
+                    if (!elem || (assignable(elem, it) && !assignable(it, elem))) elem = it;
+                }
+                if (!elem) cfail(c, e->line, "no type for 'new[] { ... }': write it, e.g. new string[] { null }");
+                for (int i = 0; i < e->nargs; i++) {
+                    Type* it = peek_type(c, e->args[i]);
+                    if (!assignable(it, elem)) cfail(c, e->args[i]->line, "'new[] { ... }': items of different types (%s and %s); write the type: new %s[] { ... }",
+                                                     type_name(c, elem), type_name(c, it), type_name(c, elem));
+                }
+            } else elem = resolve_typenode(c, e->tn, 0);
             if (elem->k == T_VOID) cfail(c, e->line, "cannot make an array of void");
             if (e->op == 2) {                       /* T[,]: new T[rows, cols] or { { .. }, { .. } } (items row after row) */
                 if (!e->prefix) {

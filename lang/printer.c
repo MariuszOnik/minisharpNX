@@ -271,6 +271,7 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
                 puts_(b, " }");
                 break;
             }
+            if (!e->tn) { puts_(b, "new[] { "); args(b, e->args, e->nargs, level); puts_(b, " }"); break; }
             puts_(b, "new "); print_type_base(b, e->tn);
             if (e->prefix) {
                 puts_(b, "[]"); print_dims(b, e->tn->dims);
@@ -460,10 +461,11 @@ static void modifiers(MsBuf* b, ClassDecl* cd, int ac, int isStatic, int kind) {
     }
 }
 
-static void params(MsBuf* b, Param* p, int n) {
+static void params(MsBuf* b, Param* p, int n, int ext) {
     putc_(b, '(');
     for (int i = 0; i < n; i++) {
         if (i) puts_(b, ", ");
+        if (!i && ext) puts_(b, "this ");
         if (p[i].mode) puts_(b, p[i].mode == PM_REF ? "ref " : "out ");
         ms_print_type(b, p[i].tn); putc_(b, ' '); put(b, p[i].name, p[i].nlen);
         if (p[i].def) { puts_(b, " = "); expr(b, p[i].def, P_ASSIGN, 0); }
@@ -495,7 +497,7 @@ static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
     put(b, m->name, m->nlen);
     for (int i = 0; i < m->ntp; i++) { puts_(b, i ? ", " : "<"); put(b, m->tps[i], m->tpl[i]); }
     if (m->ntp) putc_(b, '>');
-    params(b, m->params, m->nparams);
+    params(b, m->params, m->nparams, m->isExt);
     where_(b, m->tps, m->tpl, m->ntp, m->tpc);
     if (m->baseCall) { puts_(b, m->thisCall ? " : this(" : " : base("); args(b, m->baseCall->args, m->baseCall->nargs, ml); putc_(b, ')'); }
     if (!m->body) puts_(b, ";");

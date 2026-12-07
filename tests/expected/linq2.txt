@@ -1,0 +1,13 @@
+kiwi ananas kiwi 22
+11 22
+ananas banan gruszka kiwi
+W9 W1 W9,W3,W1
+2,4,6,8,10
+4,16,36,64,100
+kiwi 4
+4 2 2.5
+x,x,x 0
+3 W6
+2 True
+BANAN|ANANAS|GRUSZKA
+banan ananas banan

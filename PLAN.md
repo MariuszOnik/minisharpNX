@@ -89,8 +89,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        d. [x] `IEnumerable<T>` (List, tablice, własne klasy z `yield return`) i `Func<T, R>` jako zwykłe typy
           w parametrach metod generycznych – wtedy LINQ to biblioteka w MiniSharpie (`lib/`), jak strumienie.
           Zrobione 2026-12-07 (leniwe iteratory na korutynach; bez `yield` w try i we właściwościach).
-6. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
-       Sum Min Max ToList ToArray` (zachłannie, bez leniwego `IEnumerable`).
+6. [x] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
+       Sum Min Max ToList ToArray` – zrobione 2026-12-07, leniwie jak w .NET (`lib/linq.c`, metody rozszerzające;
+       bez składni zapytań, `GroupBy`, `Join`, `ThenBy`).
 7. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
 8. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long` (`byte` – punkt 4).
        Wariant „łagodny” zatwierdzony (niżej, „Decyzje użytkownika”).

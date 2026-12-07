@@ -121,7 +121,7 @@ int accessible_cands(C* c, CMethod** cand, int k, int line) {
 }
 
 /* is e the name of a method used as a value (a delegate)? */
-static int is_method_group(C* c, Expr* e) {
+int is_method_group(C* c, Expr* e) {
     if (e->k == E_NAME) return resolve_name(c, e->name, e->nlen).k == R_METHOD;
     if (e->k != E_MEMBER || e->prefix || e->a->k == E_BASE) return 0;
     int cls = -1;
@@ -163,7 +163,18 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
                 ok = mode && (e->args[i]->op == 1) == (mode == PM_REF) && (!at[i] || at[i] == pt);
                 score++;
             } else if (mode) ok = 0;
-            else if (special[i] == 1) ok = pt->k == T_FUNC && pt->np == e->args[i]->nparams;
+            else if (special[i] == 1) {
+                ok = pt->k == T_FUNC && pt->np == e->args[i]->nparams;
+                if (ok && pt->np <= 16) {        /* x => x.Price: as in C#, the overload whose result type the lambda gives exactly wins */
+                    int bad;
+                    Type* r = try_peek_lambda(c, e->args[i], pt->params, pt->np, &bad);
+                    if (bad) ok = 0;
+                    else if (pt->elem->k != T_VOID && r && r->k != T_VOID) {
+                        if (r == pt->elem) score++;
+                        else ok = r->k == T_NULL ? type_isref(pt->elem) : assignable(r, pt->elem);
+                    } else if (pt->elem->k != T_VOID && r && r->k == T_VOID) ok = 0;
+                }
+            }
             else if (special[i] == 2) ok = pt->k == T_FUNC;
             else if (at[i] == pt) score++;
             else ok = assignable(at[i], pt) || small_const(pt, e->args[i]);
@@ -182,6 +193,8 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
 }
 
 /* the method named n of class cls that call e means, or NULL if there is no method with that name */
+static int call_extension(C* c, Expr* e, Type** ret);
+static Type* call_method(C* c, Expr* e, CMethod* m, int hasThis, int virt);
 static CMethod* find_call(C* c, int cls, const char* n, int l, Expr* e) {
     CMethod* cand[64];
     int explicitT = e->a && e->a->ntargs, why;
@@ -282,6 +295,29 @@ static Type* call_join(C* c, Expr* e) {
         emit_op1(c, OP_LOAD, idx); emit_op1(c, OP_ICONST, 1); emit_op(c, OP_IADD); emit_op1(c, OP_STORE, idx); emit_pop(c);
         emit_jump_back(c, OP_JMP, start);
         patch_jump(c, jend);
+    } else if (ct && (ct->k == T_SEQ || (ct->k == T_CLASS && ct->seqElem))) {      /* IEnumerable<T>: it = GetEnumerator(), MoveNext... */
+        Type* el = seq_elem(ct);
+        Type* at = compile_expr(c, e->args[1]);
+        coerce(c, at, seq_of(c, el), e->line, "string.Join");
+        c->line = e->line;
+        emit_op1(c, OP_ITER, IT_BEGIN);
+        int it = alloc_temp(c), idx = alloc_temp(c);
+        emit_op1(c, OP_STORE, it); emit_pop(c);
+        emit_op1(c, OP_ICONST, 0); emit_op1(c, OP_STORE, idx); emit_pop(c);
+        int start = code_label(c);
+        emit_op1(c, OP_LOAD, it); emit_op1(c, OP_ITER, IT_NEXT);
+        int jend = emit_jump(c, OP_JZ);
+        emit_op1(c, OP_LOAD, idx); emit_op1(c, OP_ICONST, 0); emit_op(c, OP_IGT);
+        int jfirst = emit_jump(c, OP_JZ);
+        emit_op1(c, OP_LOAD, r); emit_op1(c, OP_LOAD, sep); emit_op(c, OP_CONCAT); emit_op1(c, OP_STORE, r); emit_pop(c);
+        patch_jump(c, jfirst);
+        emit_op1(c, OP_LOAD, r);
+        emit_op1(c, OP_LOAD, it); emit_op1(c, OP_ITER, IT_CUR);
+        if (el->k != T_STRING) emit_tostr(c, el, 0, e->line);
+        emit_op(c, OP_CONCAT); emit_op1(c, OP_STORE, r); emit_pop(c);
+        emit_op1(c, OP_LOAD, idx); emit_op1(c, OP_ICONST, 1); emit_op(c, OP_IADD); emit_op1(c, OP_STORE, idx); emit_pop(c);
+        emit_jump_back(c, OP_JMP, start);
+        patch_jump(c, jend);
     } else {
         if (ct && ct->k == T_ARRAY) cfail(c, e->line, "string.Join works on T[] and List<T>, not on %s", type_name(c, ct));
         for (int i = 1; i < e->nargs; i++) {               /* string.Join(", ", a, b, c) */
@@ -337,6 +373,87 @@ static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
     c->line = e->line;
     emit_op2(c, OP_CALLN, ni, nd->np);
     return code_type(c, nd->ret);
+}
+
+/* ================= extension methods: static T First<T>(this IEnumerable<T> s) ================= */
+static int ext_named(C* c, int ci, const char* n, int l) {
+    CClass* k = &c->classes[ci];
+    for (int i = 0; i < k->nm; i++) if (k->methods[i].decl && k->methods[i].decl->isExt && nameeq(k->methods[i].name, k->methods[i].nlen, n, l)) return 1;
+    for (int i = 0; i < c->ngt; i++)
+        if (c->gtmpls[i].owner == ci && c->gtmpls[i].decl->isExt && nameeq(c->gtmpls[i].decl->name, c->gtmpls[i].decl->nlen, n, l)) return 1;
+    return 0;
+}
+
+/* does a value of type t have a method of its own named n? (it wins over an extension method, as in C#) */
+static int own_method(C* c, Type* t, const char* n, int l) {
+    #define IS(s) namecs(n, l, s)
+    if (IS("ToString")) return 1;
+    switch (t->k) {
+        case T_CLASS: case T_STRUCT: {
+            if (find_method(c, t->cls, n, l)) return 1;
+            for (int ci = t->cls; ci >= 0; ci = c->classes[ci].base)
+                for (int i = 0; i < c->ngt; i++)
+                    if (c->gtmpls[i].owner == ci && nameeq(c->gtmpls[i].decl->name, c->gtmpls[i].decl->nlen, n, l)) return 1;
+            CField* df = find_field(c, t->cls, n, l);
+            CProp* dp = find_prop(c, t->cls, n, l);
+            return (df && df->type->k == T_FUNC) || (dp && dp->type->k == T_FUNC);
+        }
+        case T_STRING:
+            for (int i = 0; i < ms_nnatives; i++) if (!strcmp(ms_natives[i].cls, ".string") && IS(ms_natives[i].name)) return 1;
+            return IS("GetEnumerator") || IS("CompareTo") || IS("Equals");
+        case T_LIST:
+            return IS("Add") || IS("Insert") || IS("RemoveAt") || IS("Remove") || IS("Clear") || IS("AddRange") || IS("IndexOf") ||
+                   IS("Find") || IS("FindLast") || IS("FindAll") || IS("FindIndex") || IS("FindLastIndex") || IS("Exists") ||
+                   IS("TrueForAll") || IS("RemoveAll") || IS("ForEach") || IS("Sort") || IS("Reverse") || IS("Contains") || IS("GetEnumerator");
+        case T_DICT:
+            return IS("Add") || IS("Remove") || IS("ContainsKey") || IS("ContainsValue") || IS("Clear") || IS("TryGetValue");
+        case T_ARRAY: return IS("GetLength") || IS("GetEnumerator");
+        case T_SEQ: return IS("GetEnumerator");
+        case T_ITER: return 1;
+        case T_FUNC: return IS("Invoke");
+        default:
+            return (type_isnum(t) || t->k == T_CHAR || t->k == T_BOOL || t->k == T_ENUM) && (IS("CompareTo") || IS("Equals"));
+    }
+    #undef IS
+}
+
+/* x.M(args) as Cls.M(x, args) when M is an extension method of a static class for x's type; 0: not one */
+static int call_extension(C* c, Expr* e, Type** ret) {
+    Expr* f = e->a;
+    int any = -1;
+    for (int ci = 0; ci < c->nclasses && any < 0; ci++) if (c->classes[ci].decl->isStatic && ext_named(c, ci, f->name, f->nlen)) any = ci;
+    if (any < 0) return 0;
+    Type* t = peek_type(c, f->a);
+    if (t->k == T_VOID || own_method(c, t, f->name, f->nlen)) return 0;
+    if (e->nargs >= 32) cfail(c, e->line, "too many arguments");
+    Expr ce = *e;
+    ce.args = (Expr**)arena_alloc(&c->A, sizeof(Expr*) * (size_t)(e->nargs + 1));
+    ce.args[0] = f->a;
+    for (int i = 0; i < e->nargs; i++) ce.args[i + 1] = e->args[i];
+    ce.nargs = e->nargs + 1;
+    /* the program's own extension classes first, then the library's (Enumerable) */
+    for (int pass = 0; pass < 2; pass++)
+        for (int ci = 0; ci < c->nclasses; ci++) {
+            CClass* k = &c->classes[ci];
+            if (!k->decl->isStatic || k->decl->fromSource != pass || !ext_named(c, ci, f->name, f->nlen)) continue;
+            CMethod* cand[64]; int n = 0, why;
+            if (!f->ntargs) n = method_cands(c, ci, f->name, f->nlen, cand, 0, 64);
+            n = gen_cands(c, ci, f->name, f->nlen, &ce, cand, n, 64, &why);
+            int m = 0;
+            for (int i = 0; i < n; i++) if (cand[i]->decl && cand[i]->decl->isExt && cand[i]->np >= 1) cand[m++] = cand[i];
+            if (!m) continue;
+            /* the receiver must fit the 'this' parameter (else this class does not extend it) */
+            int q = 0;
+            for (int i = 0; i < m; i++) if (assignable(t, cand[i]->params[0])) cand[q++] = cand[i];
+            if (!q) continue;
+            q = accessible_cands(c, cand, q, e->line);
+            char what[100];
+            snprintf(what, sizeof what, "'%.*s.%.*s'", k->nlen, k->name, f->nlen, f->name);
+            CMethod* mm = gen_instance(c, pick_overload(c, cand, q, &ce, what));
+            *ret = call_method(c, &ce, mm, 0, 0);
+            return 1;
+        }
+    return 0;
 }
 
 /* obj.GetEnumerator() of a class used as IEnumerable<X> (obj is on the stack) */
@@ -573,6 +690,7 @@ Type* compile_call(C* c, Expr* e) {
             }
             if (r.k == R_BUILTIN) return call_native(c, e, f->a->name, f->a->nlen, 0);
         }
+        { Type* rt; if (call_extension(c, e, &rt)) return rt; }        /* list.Where(...): an extension method */
         Type* t = compile_expr(c, f->a);
         c->line = e->line;
         if (namecs(f->name, f->nlen, "ToString") && e->nargs == 0 && t->k != T_VOID) {

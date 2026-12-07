@@ -218,6 +218,7 @@ void compile_method(C* c, int cls, CMethod* m);
 void coerce(C* c, Type* from, Type* to, int line, const char* what);
 Type* peek_type(C* c, Expr* e);
 Type* peek_lambda(C* c, Expr* lam, Type** ps, int np);   /* the result type of lambda lam with these parameter types, or NULL */
+Type* try_peek_lambda(C* c, Expr* lam, Type** ps, int np, int* failed);   /* the same; *failed: it does not compile with them */
 void infer_ret(C* c, Type* t);                  /* one more result of the lambda being inferred */
 void emit_tostr(C* c, Type* t, int depth, int line);
 Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line);
@@ -231,6 +232,7 @@ void emit_get_enumerator(C* c, Type* cls, int line);   /* object of a class with
 void args_for(C* c, Expr* e, Type** params, int np, const char* what);
 void args_for_ro(C* c, Expr* e, Type** params, int np, const char* what, uint32_t ro);
 int same_params(CMethod* a, CMethod* b);
+int is_method_group(C* c, Expr* e);             /* e names a method used as a value (a delegate) */
 int method_cands(C* c, int cls, const char* n, int l, CMethod** out, int k, int max);
 int accessible_cands(C* c, CMethod** cand, int k, int line);
 CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what);

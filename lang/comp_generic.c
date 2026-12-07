@@ -408,7 +408,7 @@ int gen_cands(C* c, int cls, const char* n, int l, Expr* e, CMethod** out, int k
                     for (int i = 0; i < e->nargs; i++) {
                         Expr* a = e->args[i];
                         at[i] = a->k == E_OUT ? (a->prefix ? (a->tn ? resolve_typenode(c, a->tn, 0) : NULL) : peek_type(c, a->a))
-                              : a->k == E_LAMBDA || (a->k == E_DEFAULT && !a->tn) ? NULL : peek_type(c, a);
+                              : a->k == E_LAMBDA || (a->k == E_DEFAULT && !a->tn) || is_method_group(c, a) ? NULL : peek_type(c, a);
                     }
                     have = 1;
                 }
