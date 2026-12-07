@@ -777,7 +777,7 @@ static Expr* parse_primary_(P* p) {
         case TK_NULL: return mkexpr(p, E_NULL, t->line);
         case TK_THIS: return mkexpr(p, E_THIS, t->line);
         case TK_BASE:
-            if (!at(p, TK_DOT)) fail(p->c, t->line, "'base' must be followed by '.', e.g. base.Update()");
+            if (!at(p, TK_DOT) && !at(p, TK_LBRACK)) fail(p->c, t->line, "'base' must be followed by '.', e.g. base.Update()");
             return mkexpr(p, E_BASE, t->line);
         case TK_STRING: {
             e = mkexpr(p, E_STRING, t->line);
@@ -1887,6 +1887,52 @@ static void parse_class(P* p, ClassDecl* cd) {
                 if (m->params[q].mode || m->params[q].def) fail(p->c, m->line, "parameters of an operator cannot be 'ref', 'out' or have a default value");
             if (m->isIter) fail(p->c, m->line, "an operator cannot use 'yield'");
             m->s0 = p->t[mst].start; m->s1 = prev_end(p);
+            continue;
+        }
+        if (at(p, TK_THIS) && peekn(p, 1)->kind == TK_LBRACK) {      /* an indexer: public T this[int i] { get ...; set ...; } */
+            Token* th = next(p);
+            next(p);
+            if (isStatic) fail(p->c, th->line, "an indexer cannot be static");
+            if (tn->base == TK_VOID && tn->dims == 0) fail(p->c, th->line, "an indexer cannot be 'void'");
+            Param* ps = NULL; int np = 0, pc = 0;
+            do {
+                ps = (Param*)arena_grow(p->c->A, ps, np, &pc, sizeof(Param));
+                Param* pa = &ps[np++];
+                memset(pa, 0, sizeof *pa);
+                pa->tn = parse_type(p);
+                Token* pn = expect(p, TK_IDENT);
+                pa->name = pn->start; pa->nlen = pn->len;
+            } while (accept(p, TK_COMMA));
+            expect(p, TK_RBRACK);
+            if (np > 2) fail(p->c, th->line, "an indexer can have at most two parameters: this[int x, int y]");
+            PropDecl tmp; memset(&tmp, 0, sizeof tmp);
+            tmp.line = th->line; tmp.tn = tn; tmp.name = "this"; tmp.nlen = 4; tmp.kind = kind; tmp.access = access;
+            parse_property(p, &tmp);
+            if (!cd->isInterface && kind != MK_ABSTRACT && ((tmp.hasGet && !tmp.getBody) || (tmp.hasSet && !tmp.setBody)))
+                fail(p->c, th->line, "an indexer needs bodies: this[int i] { get { ... } set { ... } } or => expression");
+            for (int acc = 0; acc < 2; acc++) {
+                if (acc == 0 ? !tmp.hasGet : !tmp.hasSet) continue;
+                cd->methods = (MethodDecl*)arena_grow(p->c->A, cd->methods, cd->nmethods, &mcap, sizeof(MethodDecl));
+                MethodDecl* m = &cd->methods[cd->nmethods++];
+                memset(m, 0, sizeof *m);
+                m->line = th->line; m->kind = kind;
+                m->access = (acc == 0 ? tmp.getAccess : tmp.setAccess) ? (acc == 0 ? tmp.getAccess : tmp.setAccess) : access;
+                m->name = acc == 0 ? "get_Item" : "set_Item"; m->nlen = 8;
+                m->indexer = (acc == 0 ? 1 : 2) | (tmp.arrow ? 4 : 0); m->propAccess = access;
+                m->exprBody = acc == 0 ? tmp.getExpr : tmp.setExpr;
+                if (acc == 0) { m->ret = tn; m->params = ps; m->nparams = np; m->body = tmp.getBody; }
+                else {
+                    TypeNode* vt = (TypeNode*)nw(p, sizeof(TypeNode));
+                    vt->base = TK_VOID; vt->line = th->line;
+                    m->ret = vt;
+                    m->params = (Param*)nw(p, sizeof(Param) * (size_t)(np + 1));
+                    memcpy(m->params, ps, sizeof(Param) * (size_t)np);
+                    memset(&m->params[np], 0, sizeof(Param));
+                    m->params[np].tn = tn; m->params[np].name = "value"; m->params[np].nlen = 5;
+                    m->nparams = np + 1; m->body = tmp.setBody;
+                }
+                m->s0 = p->t[mst].start; m->s1 = prev_end(p);
+            }
             continue;
         }
         Token* name = expect(p, TK_IDENT);

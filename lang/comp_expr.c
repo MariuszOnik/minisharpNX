@@ -286,8 +286,9 @@ static void no_const_write(C* c, CField* f, int line) {
 }
 
 /* ---------- l-values ---------- */
-enum { LV_LOCAL, LV_STATIC, LV_FIELD, LV_ELEM, LV_CELL, LV_PROP };
-typedef struct { int kind, idx; Type* type; CProp* prop; int virt; } LV;
+enum { LV_LOCAL, LV_STATIC, LV_FIELD, LV_ELEM, LV_CELL, LV_PROP, LV_INDEXER };
+/* LV_INDEXER: the object and idx indexes are on the stack; get / set = get_Item / set_Item of its this[...] */
+typedef struct { int kind, idx; Type* type; CProp* prop; int virt; CMethod *get, *set; } LV;
 
 /* calls the getter of a property; the object (if it is not static) is on the stack. virt 0: base.X */
 void emit_get(C* c, CProp* pp, int virt, int line) {
@@ -310,7 +311,7 @@ void emit_get(C* c, CProp* pp, int virt, int line) {
 
 /* a property as the target of an assignment. In a constructor, a property { get; } of this class sets its hidden field. */
 static LV prop_lvalue(C* c, CProp* pp, int virt, int viaThis, int line) {
-    LV lv = { LV_PROP, 0, pp->type, pp, virt };
+    LV lv = { LV_PROP, 0, pp->type, pp, virt, NULL, NULL };
     check_access(c, pp->owner, pp->decl->access, pp->name, pp->nlen, line);
     if (pp->set && pp->decl->setAccess && !can_access(c, pp->owner, pp->decl->setAccess))
         cfail(c, line, "'set' of property '%.*s' is %s, so it cannot be assigned here (only read)", pp->nlen, pp->name,
@@ -362,8 +363,9 @@ static void index_args(C* c, Expr* e, Type* t) {
     c->line = e->line;
 }
 
+static CMethod* indexer_args(C* c, Expr* e, Type* t, CMethod** get, CMethod** set);
 static LV lvalue(C* c, Expr* e) {
-    LV lv = { 0, 0, NULL, NULL, 0 };
+    LV lv = { 0, 0, NULL, NULL, 0, NULL, NULL };
     c->line = e->line;
     if (e->k == E_NAME) {
         check_writable_local(c, e->name, e->nlen, e->line);
@@ -435,19 +437,61 @@ static LV lvalue(C* c, Expr* e) {
             c->line = e->line;
             lv.kind = LV_ELEM; lv.type = t->elem; return lv;
         }
+        if (type_isobj(t)) {
+            CMethod* m = indexer_args(c, e, t, &lv.get, &lv.set);
+            lv.kind = LV_INDEXER; lv.idx = e->c ? 2 : 1; lv.virt = e->a->k != E_BASE;
+            lv.type = lv.get ? lv.get->ret : m->params[m->np - 1];
+            return lv;
+        }
         if (t->k != T_ARRAY && t->k != T_LIST) cfail(c, e->line, "only arrays and lists can be indexed, not %s", type_name(c, t));
         index_args(c, e, t);
         lv.kind = LV_ELEM; lv.type = t->elem; return lv;
     }
     cfail(c, e->line, "the left side must be a variable, field or array element");
 }
+/* calls get_Item / set_Item of an indexer; the object, the indexes (and the value) are on the stack */
+static void call_indexer(C* c, CMethod* m, int argc, int line, int virt) {
+    if (virt && m->sel >= 0) emit_op2(c, OP_CALLV, m->sel, argc);
+    else {
+        if (m->func < 0) cfail(c, line, "this indexer is abstract here");
+        emit_op2(c, OP_CALL, m->func, argc);
+    }
+}
+/* obj[i] of a class or struct with 'this[...]': the object is on the stack; pushes the indexes (converted to the
+   indexer's parameter types) and returns the getter or setter (whichever exists; NULL: no indexer) */
+static CMethod* indexer_args(C* c, Expr* e, Type* t, CMethod** get, CMethod** set) {
+    *get = find_method(c, t->cls, "get_Item", 8);
+    *set = find_method(c, t->cls, "set_Item", 8);
+    CMethod* m = *get ? *get : *set;
+    if (!m) cfail(c, e->line, "%s cannot be indexed: it has no indexer this[...]", type_name(c, t));
+    int n = e->c ? 2 : 1, np = *get ? m->np : m->np - 1;
+    if (n != np) cfail(c, e->line, "the indexer of %s takes %d index%s, not %d", type_name(c, t), np, np == 1 ? "" : "es", n);
+    check_access(c, m->owner, m->decl ? m->decl->access : 0, "this[]", 6, e->line);
+    expr_to(c, e->b, m->params[0], e->line, "index");
+    if (e->c) expr_to(c, e->c, m->params[1], e->line, "index");
+    c->line = e->line;
+    return m;
+}
+
 static void lv_dup(C* c, LV* lv) {
+    if (lv->kind == LV_INDEXER) {
+        if (lv->idx == 1) { emit_op(c, OP_DUP2); return; }
+        int t0 = alloc_temp(c), t1 = alloc_temp(c), t2 = alloc_temp(c);   /* obj, x, y -> obj, x, y, obj, x, y */
+        emit_op1(c, OP_STOREP, t2); emit_op1(c, OP_STOREP, t1); emit_op1(c, OP_STOREP, t0);
+        for (int k = 0; k < 2; k++) { emit_op1(c, OP_LOAD, t0); emit_op1(c, OP_LOAD, t1); emit_op1(c, OP_LOAD, t2); }
+        c->nextSlot -= 3;
+        return;
+    }
     if (lv->kind == LV_FIELD || lv->kind == LV_CELL || (lv->kind == LV_PROP && !lv->prop->isStatic)) emit_op(c, OP_DUP);
     else if (lv->kind == LV_ELEM) emit_op(c, OP_DUP2);
 }
 static void lv_load(C* c, LV* lv) {
     switch (lv->kind) {
         case LV_PROP: emit_get(c, lv->prop, lv->virt, c->line); break;
+        case LV_INDEXER:
+            if (!lv->get) cfail(c, c->line, "this indexer has no 'get', so it can only be assigned");
+            call_indexer(c, lv->get, 1 + lv->idx, c->line, lv->virt);
+            break;
         case LV_LOCAL: emit_op1(c, OP_LOAD, lv->idx); break;
         case LV_STATIC: emit_op1(c, OP_GETSTATIC, lv->idx); break;
         case LV_FIELD: emit_op1(c, OP_GETFIELD, lv->idx); break;
@@ -458,6 +502,16 @@ static void lv_load(C* c, LV* lv) {
 /* stores the value on top of the stack and leaves it there (a property's setter returns nothing: the value is kept in a
    temporary local), or with 'unused' (an assignment statement) leaves nothing and returns 0 */
 static int lv_store_(C* c, LV* lv, int unused) {
+    if (lv->kind == LV_INDEXER) {
+        if (!lv->set) cfail(c, c->line, "this indexer has no 'set', so it can only be read");
+        int tmp = -1;
+        if (!unused) { tmp = alloc_temp(c); emit_op1(c, OP_STORE, tmp); }
+        call_indexer(c, lv->set, 2 + lv->idx, c->line, lv->virt);
+        if (unused) return 0;
+        emit_op1(c, OP_LOAD, tmp);
+        c->nextSlot--;
+        return 1;
+    }
     if (lv->kind == LV_PROP) {
         CMethod* s = lv->prop->set;
         if (lv->prop->backing && s->sel < 0 && s->owner == lv->prop->owner) {   /* { get; set; }: write the field */
@@ -725,6 +779,13 @@ Type* compile_expr(C* c, Expr* e) {
                 c->line = e->line;
                 emit_op(c, OP_GETELEM);
                 return t->elem;
+            }
+            if (type_isobj(t)) {
+                CMethod *g, *st;
+                indexer_args(c, e, t, &g, &st);
+                if (!g) cfail(c, e->line, "the indexer of %s has no 'get', so it can only be assigned", type_name(c, t));
+                call_indexer(c, g, e->c ? 3 : 2, e->line, e->a->k != E_BASE);
+                return g->ret;
             }
             if (t->k != T_ARRAY && t->k != T_LIST && t->k != T_STRING) cfail(c, e->line, "only arrays, lists, dictionaries and strings can be indexed, not %s", type_name(c, t));
             index_args(c, e, t);

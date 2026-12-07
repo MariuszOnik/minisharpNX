@@ -138,6 +138,8 @@ typedef struct {
     const char** tps; int* tpl; int ntp;    /* a generic method 'T Max<T>(...)': its type parameters */
     TpCons* tpc;                            /* NULL (no 'where'), or ntp constraints */
     int isExt;                              /* an extension method: 'this' before its first parameter */
+    int indexer;                            /* made from 'this[...]': 1 its get_Item, 2 its set_Item (+4: written 'T this[int i] => expr;') */
+    int propAccess;                         /* indexer: the access written before it (access = of this accessor) */
 } MethodDecl;
 enum { FA_IN = 1, FA_OUT = 2, FA_ORDER = 4, FA_FLAGS = 8 };   /* attributes: [In] / [Out] on a field, [Order(n)] on a class, [Flags] on an enum */
 /* readOnly: 1 readonly, 2 const (both: cannot be assigned after the initializer). An enum member is a FieldDecl with tn = NULL (init = its value or NULL). */

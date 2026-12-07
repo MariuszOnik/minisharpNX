@@ -324,6 +324,41 @@ Smok 500
 Najpierw działa konstruktor (tu bez nawiasów `()` – można je dopisać, też z argumentami), potem przypisania
 z klamer, po kolei. Pola, których nie wymienisz, zostają takie, jak ustawiła klasa.
 
+## Indekser: obiekt[i] jak w tablicy
+
+Klasa może dać się indeksować jak tablica – wystarczy „właściwość” o nazwie `this` z parametrem w nawiasach kwadratowych:
+
+```cs
+class Plansza
+{
+    int[,] pola = new int[10, 10];
+
+    public int this[int x, int y]
+    {
+        get { return x < 0 || y < 0 || x >= 10 || y >= 10 ? -1 : pola[x, y]; }
+        set { pola[x, y] = value; }
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        var p = new Plansza();
+        p[2, 3] = 5;
+        p[2, 3] += 1;
+        Console.WriteLine(p[2, 3] + " " + p[20, 0]);
+    }
+}
+```
+
+```wynik
+6 -1
+```
+
+W `set` nowa wartość nazywa się `value`. Indeks nie musi być liczbą: `public int this[string nazwa]` pozwala pisać
+`punkty["Ala"]`. Indekser może mieć jeden albo dwa parametry.
+
 ## private: tylko dla swojej klasy
 
 Słowo `private` przed polem albo metodą znaczy: „tego używa tylko ta klasa”. Inne klasy go nie widzą. Dzięki temu

@@ -631,7 +631,27 @@ static void class_decl(MsBuf* b, ClassDecl* cd, int ci) {
     if (cd->nfields && cd->nprops) putc_(b, '\n');
     for (int i = 0; i < cd->nprops; i++) property(b, cd, &cd->props[i], ci);
     if ((cd->nfields || cd->nprops) && cd->nmethods) putc_(b, '\n');
-    for (int i = 0; i < cd->nmethods; i++) { if (i) putc_(b, '\n'); method(b, cd, &cd->methods[i], ci); }
+    for (int i = 0; i < cd->nmethods; i++) {
+        MethodDecl* m = &cd->methods[i];
+        if (i) putc_(b, '\n');
+        if (!m->indexer) { method(b, cd, m, ci); continue; }
+        /* this[...]: its get_Item and set_Item (made by the parser, one after the other) printed together */
+        MethodDecl* g = (m->indexer & 3) == 1 ? m : NULL;
+        MethodDecl* st = (m->indexer & 3) == 2 ? m : (i + 1 < cd->nmethods && (cd->methods[i + 1].indexer & 3) == 2) ? &cd->methods[++i] : NULL;
+        int ml = ci + 1, np = g ? g->nparams : st->nparams - 1;
+        indent(b, ml);
+        modifiers(b, cd, m->propAccess, 0, m->kind);
+        ms_print_type(b, g ? g->ret : st->params[np].tn);
+        puts_(b, " this[");
+        Param* ps = g ? g->params : st->params;
+        for (int q = 0; q < np; q++) { if (q) puts_(b, ", "); ms_print_type(b, ps[q].tn); putc_(b, ' '); put(b, ps[q].name, ps[q].nlen); }
+        putc_(b, ']');
+        if (m->indexer & 4) { puts_(b, " => "); arrow_expr(b, g->body->list[0], ml); puts_(b, ";\n"); continue; }
+        puts_(b, " {");
+        if (g) accessor(b, g->access != m->propAccess ? g->access : 0, "get", g->body, g->exprBody, ml);
+        if (st) accessor(b, st->access != m->propAccess ? st->access : 0, "set", st->body, st->exprBody, ml);
+        puts_(b, " }\n");
+    }
     indent(b, ci); puts_(b, "}\n");
 }
 
