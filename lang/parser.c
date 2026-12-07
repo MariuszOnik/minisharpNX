@@ -1011,6 +1011,14 @@ static Expr* parse_unary_(P* p) {
             e->op = k; e->a = parse_unary(p);
             return e;
         }
+        if ((k == TK_KSTRING || k == TK_KBOOL) && peekn(p, 2)->kind == TK_RPAREN) {     /* (string)o, (bool)o */
+            p->pos++;
+            Expr* e = mkexpr(p, E_CAST, t->line);
+            e->tn = parse_type(p);
+            expect(p, TK_RPAREN);
+            e->a = parse_unary(p);
+            return e;
+        }
         /* (List<int>)x, (IEnumerable<char>)s, (int[])o: a generic or array type in parentheses before an operand */
         int te = skip_type(p, p->pos + 1);
         if (te > p->pos + 2 && p->t[te].kind == TK_RPAREN && (p->t[te - 1].kind == TK_GT || p->t[te - 1].kind == TK_RBRACK)) {

@@ -105,6 +105,7 @@ typedef struct {
     int* order;                     /* classes with every base before the classes that derive from it */
     CMethod** sels; int nsel, capsel;   /* the method that introduced each virtual selector */
     int toStringSel;                /* selector of 'override string ToString()', or -1 */
+    int equalsSel, hashSel;         /* selectors of 'override bool Equals(object)' / 'override int GetHashCode()', or -1 */
     Type* funcs;                    /* every Func / Action type made so far */
     int fdepth; LamCtx* lam;        /* lambda nesting while compiling a method */
     NameList caps;                  /* names that lambdas in this method use from outside themselves */
@@ -246,6 +247,7 @@ Type* peek_lambda(C* c, Expr* lam, Type** ps, int np);   /* the result type of l
 Type* try_peek_lambda(C* c, Expr* lam, Type** ps, int np, int* failed);   /* the same; *failed: it does not compile with them */
 void infer_ret(C* c, Type* t);                  /* one more result of the lambda being inferred */
 void emit_tostr(C* c, Type* t, int depth, int line);
+void emit_obj_test(C* c, Type* to, int mode, int line);     /* 'object' -> 'to' at run time: 0 is, 1 as, 2 cast */
 Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line);
 void need_bool(C* c, Type* t, int line, const char* what);
 void emit_get(C* c, CProp* pp, int virt, int line);

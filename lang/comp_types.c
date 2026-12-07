@@ -159,7 +159,7 @@ void emit_conv(C* c, int from, int to, int depth) {
 }
 int type_isobj(Type* t) { return t->k == T_CLASS || t->k == T_STRUCT; }     /* has fields, methods and properties */
 int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_CORO || t->k == T_NULL || t->k == T_FUNC ||
-                                  t->k == T_SEQ || t->k == T_ITER; }
+                                  t->k == T_SEQ || t->k == T_ITER || t->k == T_OBJECT; }
 
 int assignable(Type* from, Type* to) {
     if (from == to) return 1;
@@ -169,7 +169,7 @@ int assignable(Type* from, Type* to) {
         return 1;
     }
     if (to->k == T_ANY) return from->k != T_VOID;
-    if (to->k == T_OBJECT) return type_isref(from) || from->k == T_STRUCT;   /* a native's 'object': the reference itself */
+    if (to->k == T_OBJECT) return from->k != T_VOID && from->k != T_KVP;      /* everything is an object (boxing: coerce) */
     if (from->k == T_DOUBLE && to->k == T_DOUBLE) return 1;                     /* tDoubleLit */
     if (from == &tDoubleLit && to->k == T_FLOAT) return 1;                      /* float x = 0.5; (MiniSharp allows it) */
     if (from->k == T_INT && (to->k == T_FLOAT || to->k == T_LONG || to->k == T_DOUBLE)) return 1;
@@ -750,7 +750,9 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
             if (tn->arg) cfail(c, tn->line, "'%.*s' is not generic", tn->nlen, tn->name);
             /* IEnumerator (iterator methods) and Coroutine (what StartCoroutine returns) are the same thing here */
             if (namecs(tn->name, tn->nlen, "IEnumerator") || namecs(tn->name, tn->nlen, "Coroutine")) { t = &tCoro; break; }
+            if (namecs(tn->name, tn->nlen, "object") || namecs(tn->name, tn->nlen, "System.Object")) { t = &tObject; break; }
             int ci = find_class(c, tn->name, tn->nlen);         /* Item, Lib.Item, Player.State (an enum in a class) */
+            if (ci < 0 && namecs(tn->name, tn->nlen, "Object")) { t = &tObject; break; }    /* Object (using System) */
             if (ci < 0) {
                 int other;
                 if (tmpl_named(c, tn, &other) == NULL && other > 0)

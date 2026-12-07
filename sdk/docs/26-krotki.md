@@ -152,5 +152,5 @@ True
 
 > **Dla zaawansowanych:** krotka w `var t = (a, b);` dostaje nazwy elementów od zmiennych (`t.a`, `t.b`), jak w C#.
 > Krotka może być kluczem w `Dictionary`, elementem tablicy (`new (int, int)[10]`) i wynikiem lambdy
-> (`Select(x => (x, x * x))`). Nie ma jeszcze wzorców krotek w `switch` (`(1, 2) => ...`), `Equals` i metod
-> `Deconstruct` we własnych klasach.
+> (`Select(x => (x, x * x))`); `Equals` i `GetHashCode` porównują element po elemencie. Nie ma jeszcze wzorców
+> krotek w `switch` (`(1, 2) => ...`) i metod `Deconstruct` we własnych klasach.

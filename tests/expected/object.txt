@@ -1,0 +1,28 @@
+5
+abc
+3
+int 1
+duzy int 250
+string o dlugosci 5
+kolor Zielony
+Pkt 1,2
+Punkt (3, 4)
+cos innego: 2.5
+cos innego: x
+cos innego: True
+null
+Zielony Zielony 1
+False
+2
+TEKST
+tekst
+True
+True False False True
+True 1 True 1
+siedem True
+False True
+True
+True False False
+5 33
+InvalidCastException
+3 dwa True False

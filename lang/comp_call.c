@@ -12,7 +12,7 @@ static void one_arg(C* c, Expr* e, int i, Type* pt, const char* what, uint32_t r
     if (pt->k == T_FUNC || (pt->k == T_CLASS && e->args[i]->k == E_COND) || small_const(pt, e->args[i])) { expr_to(c, e->args[i], pt, e->args[i]->line, buf); c->line = e->line; return; }
     Type* t = compile_expr(c, e->args[i]);
     c->line = e->line;
-    if (pt->k == T_ANY && (type_isobj(t) || t->k == T_ENUM)) { emit_tostr(c, t, 0, e->line); t = &tString; }   /* may call an override of ToString */
+    if (pt->k == T_ANY && (type_isobj(t) || t->k == T_ENUM || t->k == T_OBJECT)) { emit_tostr(c, t, 0, e->line); t = &tString; }   /* may call an override of ToString */
     coerce(c, t, pt, e->args[i]->line, buf);
     if (!(i < 32 && (ro >> i & 1))) copy_struct(c, e->args[i], pt);
 }
@@ -371,6 +371,9 @@ static Type* call_join(C* c, Expr* e) {
     return &tString;
 }
 
+/* a native's 'object' parameter takes a reference as it is (the host reads its fields): not a number */
+static int native_obj(Type* t) { return type_isref(t) || t->k == T_STRUCT; }
+
 /* Built-in method from the native table. With 'self' the receiver is already on the stack and
  * the table lists it as the first parameter (class names starting with '.', e.g. ".string"). */
 static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
@@ -396,8 +399,8 @@ static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
             for (int q = 0; q < e->nargs && ok; q++) {
                 Type* pt = code_type(c, d->params[q + self]);
                 ok = pass == 0 ? (plain_type(at[q]) == pt || (pt->k == T_ANY && at[q]->k != T_VOID) || (at[q]->k == T_NULL && pt->k == T_STRING) ||
-                                  (pt->k == T_OBJECT && assignable(at[q], pt)))
-                               : assignable(at[q], pt);
+                                  (pt->k == T_OBJECT && native_obj(at[q])))
+                               : pt->k == T_OBJECT ? native_obj(at[q]) : assignable(at[q], pt);
             }
             if (ok) { ni = i; break; }
         }
@@ -408,6 +411,9 @@ static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
     Type* params[MS_MAXNATIVEARGS];
     for (int i = self; i < nd->np; i++) params[i - self] = code_type(c, nd->params[i]);
     char what[80]; snprintf(what, sizeof what, "'%.*s.%s'", slen, shown, nd->name);
+    for (int q = 0; q < e->nargs && q < nd->np - self; q++)
+        if (params[q]->k == T_OBJECT && !native_obj(at[q]))
+            cfail(c, e->line, "argument %d of %s must be an object, an array, a list or a string, not %s", q + 1, what, type_name(c, at[q]));
     args_for(c, e, params, nd->np - self, what);
     c->line = e->line;
     emit_op2(c, OP_CALLN, ni, nd->np);
@@ -426,7 +432,7 @@ static int ext_named(C* c, int ci, const char* n, int l) {
 /* does a value of type t have a method of its own named n? (it wins over an extension method, as in C#) */
 static int own_method(C* c, Type* t, const char* n, int l) {
     #define IS(s) namecs(n, l, s)
-    if (IS("ToString")) return 1;
+    if (IS("ToString") || IS("Equals") || IS("GetHashCode")) return 1;     /* every object has them */
     switch (t->k) {
         case T_CLASS: case T_STRUCT: {
             if (find_method(c, t->cls, n, l)) return 1;
@@ -654,6 +660,50 @@ static Type* invoke(C* c, Expr* e, Type* ft) {
     return ft->elem;
 }
 
+/* ---------- what every object has (System.Object) ---------- */
+static int is_object_method(Expr* f, int nargs) {
+    return (namecs(f->name, f->nlen, "Equals") && nargs == 1) || (namecs(f->name, f->nlen, "GetHashCode") && nargs == 0) ||
+           namecs(f->name, f->nlen, "GetType");
+}
+/* x.Equals(y) / x.GetHashCode() of object (x of type t is on the stack): the overrides of x's class run, else a struct
+   compares field by field and other objects by reference. virt 0: base.Equals / base.GetHashCode (object's own). */
+static Type* object_method(C* c, Expr* e, Type* t, int virt) {
+    Expr* f = e->a;
+    if (namecs(f->name, f->nlen, "GetType"))
+        cfail(c, e->line, "GetType() is not supported; test the type with 'is' or a pattern: if (x is int n) ...");
+    if (type_isref(t)) emit_op1(c, OP_NULLCHK, 0);
+    else coerce(c, t, &tObject, e->line, "object");      /* a boxed enum keeps its type */
+    if (namecs(f->name, f->nlen, "GetHashCode")) {
+        args_for(c, e, NULL, 0, "'GetHashCode'");
+        c->line = e->line;
+        emit_op2(c, OP_OBJ, virt ? OB_HASH : OB_DEFHASH, 0);
+        return &tInt;
+    }
+    Type* pt = &tObject;
+    args_for(c, e, &pt, 1, "'Equals'");
+    c->line = e->line;
+    emit_op2(c, OP_OBJ, virt ? OB_EQUALS : OB_DEFEQ, 0);
+    return &tBool;
+}
+/* object.Equals(a, b), object.ReferenceEquals(a, b) (also without 'object.' inside a class, as in C#); NULL: not one */
+static Type* object_static(C* c, Expr* e) {
+    Expr* f = e->a;
+    int eq = namecs(f->name, f->nlen, "Equals"), ref = namecs(f->name, f->nlen, "ReferenceEquals");
+    if ((!eq && !ref) || e->nargs != 2) return NULL;
+    Type* ps[2] = { &tObject, &tObject };
+    args_for(c, e, ps, 2, eq ? "'object.Equals'" : "'object.ReferenceEquals'");
+    c->line = e->line;
+    emit_op2(c, OP_OBJ, eq ? OB_EQUALS : OB_REFEQ, 0);    /* OB_EQUALS: null and null are equal, null and x not */
+    return &tBool;
+}
+/* the name 'object' / 'Object' (when the program has no class Object and no variable of that name) */
+static int names_object(C* c, Expr* a) {
+    if (a->k != E_NAME) return 0;
+    if (namecs(a->name, a->nlen, "object")) return 1;
+    if (!namecs(a->name, a->nlen, "Object") && !namecs(a->name, a->nlen, "System.Object")) return 0;
+    return resolve_name(c, a->name, a->nlen).k == R_NONE && find_class(c, a->name, a->nlen) < 0;
+}
+
 Type* compile_call(C* c, Expr* e) {
     Expr* f = e->a;
     if (f->k == E_NAME && namecs(f->name, f->nlen, "nameof") && !find_method(c, c->cur, f->name, f->nlen)) {   /* nameof(x.Name) = "Name" */
@@ -682,6 +732,11 @@ Type* compile_call(C* c, Expr* e) {
         Res rv = resolve_name(c, f->name, f->nlen);
         if (rv.type && rv.type->k == T_FUNC && rv.k != R_METHOD) { compile_expr(c, f); return invoke(c, e, rv.type); }
         CMethod* m = find_call(c, c->cur, f->name, f->nlen, e);
+        if (!m) { Type* ot = object_static(c, e); if (ot) return ot; }            /* Equals(a, b), ReferenceEquals(a, b) */
+        if (!m && !c->curStatic && is_object_method(f, e->nargs)) {               /* Equals(x), GetHashCode() of this */
+            emit_op1(c, OP_LOAD, 0);
+            return object_method(c, e, c->classes[c->cur].type, 1);
+        }
         if (!m && (namecs(f->name, f->nlen, "StartCoroutine") || namecs(f->name, f->nlen, "StopCoroutine"))) {
             int start = namecs(f->name, f->nlen, "StartCoroutine");
             Type* pt = &tCoro;
@@ -714,14 +769,24 @@ Type* compile_call(C* c, Expr* e) {
                 emit_op2(c, OP_TOSTR, 4, 0);
                 return &tString;
             }
+            if (b < 0 && !c->curStatic && is_object_method(f, e->nargs)) {        /* base.Equals(o), base.GetHashCode() of object */
+                emit_op1(c, OP_LOAD, 0);
+                return object_method(c, e, c->classes[c->cur].type, 0);
+            }
             compile_expr(c, f->a);
             CMethod* m = find_call(c, b, f->name, f->nlen, e);
             if (!m && namecs(f->name, f->nlen, "ToString") && e->nargs == 0) { emit_op2(c, OP_TOSTR, 4, 0); return &tString; }
+            if (!m && is_object_method(f, e->nargs)) return object_method(c, e, c->classes[b].type, 0);
             if (!m) cfail(c, e->line, "base class '%.*s' has no method '%.*s'", c->classes[b].nlen, c->classes[b].name, f->nlen, f->name);
             if (m->isStatic) { emit_op(c, OP_POP); return call_method(c, e, m, 0, 0); }
             return call_method(c, e, m, 1, 0);
         }
         fold_ns(c, f);
+        if (names_object(c, f->a)) {             /* object.Equals(a, b), object.ReferenceEquals(a, b) */
+            Type* ot = object_static(c, e);
+            if (!ot) cfail(c, e->line, "object has no static method '%.*s' (there is Equals(a, b) and ReferenceEquals(a, b))", f->nlen, f->name);
+            return ot;
+        }
         if (f->a->k == E_NAME) {
             Res r = resolve_name(c, f->a->name, f->a->nlen);
             builtin_fallback(c, &r, f->a->name, f->a->nlen, f->name, f->nlen);
@@ -750,10 +815,20 @@ Type* compile_call(C* c, Expr* e) {
             return &tString;
         }
         if (namecs(f->name, f->nlen, "ToString") && e->nargs == 0 && t->k != T_VOID) {
-            if (t->k == T_STRING) emit_op1(c, OP_NULLCHK, 0);
+            if (t->k == T_STRING || t->k == T_OBJECT) emit_op1(c, OP_NULLCHK, 0);
             emit_tostr(c, t, 0, e->line);
             return &tString;
         }
+        if (t->k == T_OBJECT) {
+            if (is_object_method(f, e->nargs)) return object_method(c, e, t, 1);
+            cfail(c, e->line, "object has no method '%.*s' (there is ToString, Equals, GetHashCode); cast it first: ((Type)x).%.*s(...)",
+                  f->nlen, f->name, f->nlen, f->name);
+        }
+        if (is_object_method(f, e->nargs) && !namecs(f->name, f->nlen, "Equals") &&
+            (t->k == T_STRING || type_isnum(t) || t->k == T_CHAR || t->k == T_BOOL || t->k == T_ENUM))
+            return object_method(c, e, t, 1);                          /* 5.GetHashCode(), s.GetHashCode() */
+        if (is_object_method(f, e->nargs) && (t->k == T_LIST || t->k == T_DICT || t->k == T_ARRAY || t->k == T_FUNC || t->k == T_SEQ || t->k == T_CORO))
+            return object_method(c, e, t, 1);                          /* by reference */
         if (t->k == T_STRING) {
             emit_op1(c, OP_NULLCHK, 0);
             return call_native(c, e, ".string", 7, 1);
@@ -790,6 +865,7 @@ Type* compile_call(C* c, Expr* e) {
             CProp* dp = m || df ? NULL : find_prop(c, t->cls, f->name, f->nlen);
             if (df && df->type->k == T_FUNC && !df->isStatic) { emit_op1(c, OP_GETFIELD, df->slot); return invoke(c, e, df->type); }
             if (dp && dp->type->k == T_FUNC && !dp->isStatic) { emit_get(c, dp, f->a->k != E_BASE, e->line); return invoke(c, e, dp->type); }
+            if (!m && !df && !dp && is_object_method(f, e->nargs)) return object_method(c, e, t, 1);    /* object's Equals, GetHashCode */
             if (!m) cfail(c, e->line, "%s has no method '%.*s'", type_name(c, t), f->nlen, f->name);
             if (m->isStatic) cfail(c, e->line, "'%.*s' is static; call it as %s.%.*s()", f->nlen, f->name, type_name(c, t), f->nlen, f->name);
             if (m->sel < 0) emit_op1(c, OP_NULLCHK, 0);     /* OP_CALLV checks it itself */

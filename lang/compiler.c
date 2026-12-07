@@ -632,12 +632,16 @@ static void collect(C* c, ProgramAST* ast) {
             m->roParams = md->body && !md->isIter ? ro_params(c, md) : 0;
             if (m->func >= 0) P->funcs[m->func].isIter = (uint8_t)m->isIter;
             if (k->isStruct && (md->kind == MK_VIRTUAL || md->kind == MK_ABSTRACT))
-                cfail(c, md->line, "a struct cannot have virtual or abstract members (only 'override string ToString()')");
+                cfail(c, md->line, "a struct cannot have virtual or abstract members (only overrides of ToString, Equals and GetHashCode)");
             /* virtual methods: the base method with the same name and parameters */
             CMethod* inh = k->base >= 0 ? find_same(c, k->base, m) : NULL;
             int isToString = namecs(md->name, md->nlen, "ToString");
+            int isEquals = namecs(md->name, md->nlen, "Equals"), isHash = namecs(md->name, md->nlen, "GetHashCode");
             if (md->kind == MK_OVERRIDE) {
                 if (isToString && (m->np || m->ret != &tString)) cfail(c, md->line, "write it as 'public override string ToString()'");
+                if (isEquals && (m->np != 1 || m->params[0] != &tObject || m->ret != &tBool || m->isStatic))
+                    cfail(c, md->line, "write it as 'public override bool Equals(object obj)'");
+                if (isHash && (m->np || m->ret != &tInt || m->isStatic)) cfail(c, md->line, "write it as 'public override int GetHashCode()'");
                 if (inh) {
                     CClass* ik = &c->classes[inh->owner];
                     if (inh->sel < 0)
@@ -646,9 +650,10 @@ static void collect(C* c, ProgramAST* ast) {
                     if (!same_sig(inh, m))
                         cfail(c, md->line, "'%.*s' must have the same return type and parameters as in '%.*s'", md->nlen, md->name, ik->nlen, ik->name);
                     m->sel = inh->sel;
-                } else if (isToString) {        /* object.ToString() */
-                    if (c->toStringSel < 0) { add_sel(c, m); c->toStringSel = m->sel; }
-                    else m->sel = c->toStringSel;
+                } else if (isToString || isEquals || isHash) {     /* object.ToString(), Equals(object), GetHashCode() */
+                    int* sel = isToString ? &c->toStringSel : isEquals ? &c->equalsSel : &c->hashSel;
+                    if (*sel < 0) { add_sel(c, m); *sel = m->sel; }
+                    else m->sel = *sel;
                 } else cfail(c, md->line, "'%.*s' has nothing to override: no base class of '%.*s' has a virtual method '%.*s'",
                              md->nlen, md->name, k->nlen, k->name, md->nlen, md->name);
             } else if (inh) {
@@ -759,6 +764,8 @@ static void collect(C* c, ProgramAST* ast) {
         for (int s = 0; s < c->nsel; s++) rt->vtable[s] = vt[s] >= 0 ? vt[s] : -1;
         memcpy(rt->isa, k->type->isa, nc);
         rt->toString = c->toStringSel >= 0 ? rt->vtable[c->toStringSel] : -1;
+        rt->equals = c->equalsSel >= 0 ? rt->vtable[c->equalsSel] : -1;
+        rt->hashCode = c->hashSel >= 0 ? rt->vtable[c->hashSel] : -1;
     }
 }
 
@@ -961,9 +968,9 @@ static void add_sources(C* c, ProgramAST* ast) {
 static Program* compile(const char* src, char* err, int errlen, char* replDecls, int replDeclsCap) {
     C* c = (C*)calloc(1, sizeof(C));
     if (!c) { snprintf(err, errlen, "out of memory"); return NULL; }
-    Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte, &tSByte, &tShort, &tUShort, &tLong, &tDouble, &tDoubleLit };
+    Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte, &tSByte, &tShort, &tUShort, &tLong, &tDouble, &tDoubleLit, &tObject };
     for (size_t i = 0; i < sizeof prims / sizeof prims[0]; i++) { prims[i]->arr = NULL; prims[i]->list = NULL; prims[i]->arr2 = NULL; prims[i]->seq = NULL; prims[i]->iter = NULL; }
-    c->toStringSel = -1;
+    c->toStringSel = c->equalsSel = c->hashSel = -1;
     c->scope = -1;
     c->pc.A = &c->A; c->pc.jb = &c->jb; c->pc.err = err; c->pc.errlen = errlen;
     c->P = (Program*)calloc(1, sizeof(Program));

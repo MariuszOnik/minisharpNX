@@ -1,0 +1,21 @@
+True
+7
+[3.5] 3.5|x
+True
+True
+False
+NRE ToString
+NRE unbox
+1 15
+True True True False
+wyjatek: nie porownuj mnie
+False True True
+True
+42
+True False
+True
+2 99
+nie string
+True
+duzy double
+True 2

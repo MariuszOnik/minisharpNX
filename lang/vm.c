@@ -296,7 +296,13 @@ static void fmt_float(float f, char* buf, int n) {
     snprintf(buf, n, "%.7g", (double)f);
 }
 
+static void enum_text(Program* P, int ci, int32_t v, char* buf, int n);
 void ms_value_to_text(VM* vm, Value v, char* buf, int n) {
+    if (v.t == V_OBJ && v.as.o->type == O_INSTANCE && vm->p->classes[((ObjInstance*)v.as.o)->cls].kind == MS_CK_ENUM) {
+        ObjInstance* in = (ObjInstance*)v.as.o;     /* a boxed enum (object o = Dir.Up): the member's name */
+        enum_text(vm->p, in->cls, in->fields[0].as.i, buf, n);
+        return;
+    }
     switch (v.t) {
         case V_NULL: buf[0] = 0; return;
         case V_INT: snprintf(buf, n, "%d", (int)v.as.i); return;
@@ -378,43 +384,78 @@ static int str_equal(Value a, Value b) {
     return x == y || (x->len == y->len && !memcmp(x->chars, y->chars, x->len));
 }
 
-/* List.IndexOf/Remove, Dictionary keys: strings by content, structs field by field (like .NET's Equals),
-   other objects by reference, numbers by value */
+/* object.Equals: List.IndexOf/Remove/Contains, Dictionary keys, x.Equals(y) on an 'object'. An Equals override of
+   a's class decides (virt); else strings by content, structs field by field (like .NET's ValueType.Equals), a boxed
+   enum by its class and value, other objects by reference, numbers by value and type (a boxed 1 is not 1L).
+   An override is run nested (the caller has done SYNC()); when it fails, g_vm->nestedFail is set and the caller fails. */
 static Program* g_prog;                 /* the running program (for structs) */
-static int value_equal(Value a, Value b) {
-    if (a.t == V_NULL || b.t == V_NULL) return a.t == b.t;
-    if (a.t == V_OBJ && b.t == V_OBJ) {
-        if (a.as.o->type == O_STRING && b.as.o->type == O_STRING) return str_equal(a, b);
-        if (a.as.o != b.as.o && a.as.o->type == O_INSTANCE && b.as.o->type == O_INSTANCE && INST(a)->cls == INST(b)->cls &&
-            g_prog && g_prog->classes[INST(a)->cls].isStruct) {
-            for (int i = 0; i < INST(a)->nfields; i++) if (!value_equal(INST(a)->fields[i], INST(b)->fields[i])) return 0;
-            return 1;
-        }
-        return a.as.o == b.as.o;
+static VM* g_vm;                        /* the running VM (to run an Equals / GetHashCode override) */
+static int value_eq(Value a, Value b, int virt);
+static int call_override(int f, Value a, Value b, int argc, Value* out) {
+    Value args[2] = { a, b };
+    if (g_vm->nestedFail) return 0;
+    if (vm_call_args(g_vm, f, args, argc, out) != 1) { g_vm->nestedFail = 1; return 0; }
+    return 1;
+}
+static int value_eq(Value a, Value b, int virt) {
+    if (virt && a.t == V_OBJ && a.as.o->type == O_INSTANCE && g_prog && g_vm && g_prog->classes[INST(a)->cls].equals >= 0) {
+        Value r;
+        if (!call_override(g_prog->classes[INST(a)->cls].equals, a, b, 2, &r)) return 0;
+        return r.as.i != 0;
     }
-    if (a.t == V_FLOAT) return b.t == V_FLOAT && a.as.f == b.as.f;
-    if (a.t == V_DOUBLE) return b.t == V_DOUBLE && (a.as.d == b.as.d || (a.as.d != a.as.d && b.as.d != b.as.d));
-    if (a.t == V_LONG) return b.t == V_LONG && a.as.l == b.as.l;
+    if (a.t == V_NULL || b.t == V_NULL) return a.t == b.t;
+    if (a.t != b.t) return 0;
+    if (a.t == V_OBJ) {
+        if (a.as.o == b.as.o) return 1;
+        if (a.as.o->type == O_STRING && b.as.o->type == O_STRING) return str_equal(a, b);
+        if (a.as.o->type == O_INSTANCE && b.as.o->type == O_INSTANCE && INST(a)->cls == INST(b)->cls && g_prog) {
+            ClassRT* k = &g_prog->classes[INST(a)->cls];
+            if (k->kind == MS_CK_ENUM) return INST(a)->fields[0].as.i == INST(b)->fields[0].as.i;
+            if (k->isStruct) {
+                for (int i = 0; i < INST(a)->nfields; i++) if (!value_eq(INST(a)->fields[i], INST(b)->fields[i], virt)) return 0;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (a.t == V_FLOAT) return a.as.f == b.as.f;
+    if (a.t == V_DOUBLE) return a.as.d == b.as.d || (a.as.d != a.as.d && b.as.d != b.as.d);
+    if (a.t == V_LONG) return a.as.l == b.as.l;
     return a.as.i == b.as.i;
 }
+static int value_equal(Value a, Value b) { return value_eq(a, b, 1); }
 
 static int list_index_of(ObjList* l, Value v) {
-    for (int i = 0; i < l->len; i++) if (value_equal(l->items[i], v)) return i;
+    for (int i = 0; i < l->len; i++) {
+        if (value_equal(l->items[i], v)) return i;
+        if (g_vm && g_vm->nestedFail) return -1;
+    }
     return -1;
 }
 
 /* ================= Dictionary ================= */
-static uint32_t hash_value(Value v) {
+static uint32_t hash_value_(Value v, int virt);
+static uint32_t hash_value(Value v) { return hash_value_(v, 1); }
+static uint32_t hash_value_(Value v, int virt) {
     if (v.t == V_OBJ) {
         if (v.as.o->type == O_STRING) {         /* FNV-1a over the characters */
             ObjString* s = STR(v); uint32_t h = 2166136261u;
             for (int i = 0; i < s->len; i++) { h ^= (unsigned char)s->chars[i]; h *= 16777619u; }
             return h;
         }
-        if (v.as.o->type == O_INSTANCE && g_prog && g_prog->classes[INST(v)->cls].isStruct) {
-            uint32_t h = 17;
-            for (int i = 0; i < INST(v)->nfields; i++) h = h * 31u + hash_value(INST(v)->fields[i]);
-            return h;
+        if (v.as.o->type == O_INSTANCE && g_prog) {
+            ClassRT* k = &g_prog->classes[INST(v)->cls];
+            if (virt && k->hashCode >= 0 && g_vm) {        /* override int GetHashCode() */
+                Value r;
+                if (!call_override(k->hashCode, v, v, 1, &r)) return 0;
+                return (uint32_t)r.as.i;
+            }
+            if (k->kind == MS_CK_ENUM) { Value i = INST(v)->fields[0]; return hash_value_(i, virt); }
+            if (k->isStruct) {
+                uint32_t h = 17;
+                for (int i = 0; i < INST(v)->nfields; i++) h = h * 31u + hash_value_(INST(v)->fields[i], virt);
+                return h;
+            }
         }
         uintptr_t p = (uintptr_t)v.as.o;
         return (uint32_t)(p >> 3) * 2654435761u;
@@ -474,6 +515,7 @@ static MS_COLD int dict_reserve(VM* vm, ObjDict* d) {
 static MS_COLD int dict_put(VM* vm, ObjDict* d, Value key, Value val, int onlyNew) {
     uint32_t h = hash_value(key);
     int e = dict_find(d, key, h);
+    if (g_vm && g_vm->nestedFail) return 1;     /* an Equals / GetHashCode override failed: the caller reports it */
     if (e >= 0) { if (onlyNew) return -1; d->entries[e].val = val; return 1; }
     if (!dict_reserve(vm, d)) return 0;
     uint32_t i = h & (uint32_t)(d->icap - 1);
@@ -814,6 +856,54 @@ static const char* value_kind_name(Value v) {
                 case O_STRING: return "a string"; case O_ARRAY: case O_BYTES: return "an array"; case O_LIST: return "a List";
                 case O_DICT: return "a Dictionary"; case O_CLOSURE: return "a delegate"; case O_CORO: return "a coroutine";
                 default: return "an object";
+            }
+    }
+}
+
+/* 'is' / 'as' / a cast of what an 'object' holds to built-in type k (T_*). The element types of arrays, lists,
+   dictionaries and delegates are not kept at run time, so only the kind of collection is checked. */
+static int obj_is(Value v, int k) {
+    switch (k) {
+        case T_INT: case T_BYTE: case T_SBYTE: case T_SHORT: case T_USHORT: return v.t == V_INT;
+        case T_FLOAT: return v.t == V_FLOAT;
+        case T_DOUBLE: return v.t == V_DOUBLE;
+        case T_LONG: return v.t == V_LONG;
+        case T_BOOL: return v.t == V_BOOL;
+        case T_CHAR: return v.t == V_CHAR;
+        case T_OBJECT: return v.t != V_NULL;
+        default: break;
+    }
+    if (v.t != V_OBJ) return 0;
+    int o = v.as.o->type;
+    switch (k) {
+        case T_STRING: return o == O_STRING;
+        case T_ARRAY: return o == O_ARRAY || o == O_BYTES;
+        case T_LIST: return o == O_LIST;
+        case T_DICT: return o == O_DICT;
+        case T_FUNC: return o == O_CLOSURE;
+        case T_CORO: return o == O_CORO;
+        case T_ITER: return o == O_ITER || o == O_CORO;
+        case T_SEQ: return o == O_STRING || o == O_ARRAY || o == O_BYTES || o == O_LIST || o == O_CORO;
+        default: return 0;
+    }
+}
+static const char* isinst_name(int k) {
+    switch (k) {
+        case T_ARRAY: return "array"; case T_LIST: return "List"; case T_DICT: return "Dictionary"; case T_FUNC: return "delegate";
+        case T_CORO: case T_ITER: return "IEnumerator"; case T_SEQ: return "IEnumerable"; case T_OBJECT: return "object";
+        default: return kind_name(k);
+    }
+}
+/* the run-time type of a value, for "invalid cast: this X is not a Y" */
+static const char* value_type_name(Program* P, Value v) {
+    if (v.t == V_OBJ && v.as.o->type == O_INSTANCE) return P->classes[((ObjInstance*)v.as.o)->cls].name;
+    switch (v.t) {
+        case V_INT: return "int"; case V_FLOAT: return "float"; case V_BOOL: return "bool"; case V_LONG: return "long";
+        case V_DOUBLE: return "double"; case V_CHAR: return "char"; case V_NULL: return "null";
+        default:
+            switch (v.as.o->type) {
+                case O_STRING: return "string"; case O_ARRAY: return "array"; case O_BYTES: return "byte[]"; case O_LIST: return "List";
+                case O_DICT: return "Dictionary"; case O_CLOSURE: return "delegate"; default: return "IEnumerator";
             }
     }
 }
@@ -1179,7 +1269,7 @@ int vm_resume_input(VM* vm, const char* line) {
 
 static int vm_run_loop(VM* vm, int startFp) {
     Program* P = vm->p;
-    g_prog = P;
+    g_prog = P; g_vm = vm;
     Frame* fr = &vm->frames[vm->fp - 1];
     Value* stack = vm->stack;
     Value* sp = stack + vm->sp;
@@ -1193,6 +1283,8 @@ static int vm_run_loop(VM* vm, int startFp) {
 /* FAILED: a nested run (ToString, a lambda of Sort, a coroutine) failed; vm->err is set (or quit). An exception it did
    not catch is thrown on here. */
 #define FAILED() do { if (vm->pendingEx.t == V_OBJ && !vm->quit) { fr->ip = ip; goto throw_now; } vm->fp = startFp; return 0; } while (0)
+/* after value_equal / hash_value (done after SYNC()): an Equals / GetHashCode override they ran failed */
+#define NESTED_CHECK() do { if (vm->nestedFail) { vm->nestedFail = 0; FAILED(); } } while (0)
 #define ARG() (code[ip++])
 
 #if defined(__GNUC__) && !defined(MS_NO_THREADED)
@@ -1294,7 +1386,7 @@ static int vm_run_loop(VM* vm, int startFp) {
         &&L_OP_JNLT, &&L_OP_JNLE, &&L_OP_JNGT, &&L_OP_JNGE, &&L_OP_JNEQ, &&L_OP_JNNE,
         &&L_OP_IADDK, &&L_OP_INCL, &&L_OP_GETFIELDL,
         &&L_OP_JIND, &&L_OP_THROW, &&L_OP_ITER,
-        &&L_OP_LCONST, &&L_OP_DCONST, &&L_OP_LOP, &&L_OP_DOP, &&L_OP_CONV
+        &&L_OP_LCONST, &&L_OP_DCONST, &&L_OP_LOP, &&L_OP_DOP, &&L_OP_CONV, &&L_OP_OBJ
     };
 #define CASE(x) case x: L_##x:
 #ifdef MS_PROFILE
@@ -1344,7 +1436,9 @@ static int vm_run_loop(VM* vm, int startFp) {
                 if (sp[-2].t != V_OBJ) FAIL("null reference (indexing null)");
                 Obj* ob = sp[-2].as.o; int i = sp[-1].as.i;
                 if (ob->type == O_DICT) {
+                    SYNC();
                     int e = dict_find((ObjDict*)ob, sp[-1], hash_value(sp[-1]));
+                    NESTED_CHECK();
                     if (e < 0) {
                         char k[64], m[200]; ms_value_to_text(vm, sp[-1], k, sizeof k);
                         snprintf(m, sizeof m, "key '%s' is not in the dictionary (use ContainsKey or TryGetValue)", k); FAIL(m);
@@ -1369,7 +1463,10 @@ static int vm_run_loop(VM* vm, int startFp) {
                 if (sp[-3].t != V_OBJ) FAIL("null reference (indexing null)");
                 Obj* ob = sp[-3].as.o; int i = sp[-2].as.i;
                 if (ob->type == O_DICT) {
-                    if (!dict_put(vm, (ObjDict*)ob, sp[-2], sp[-1], 0)) FAIL("out of memory");
+                    SYNC();
+                    int r = dict_put(vm, (ObjDict*)ob, sp[-2], sp[-1], 0);
+                    NESTED_CHECK();
+                    if (!r) FAIL("out of memory");
                     sp[-3] = sp[-1]; sp -= 2;
                     NEXT;
                 }
@@ -1532,7 +1629,7 @@ static int vm_run_loop(VM* vm, int startFp) {
             CASE(OP_JZ) { int off = ARG(); if (!(--sp)->as.i) { ip += off; LOOP_CHECK(); } NEXT; }
             CASE(OP_JFALSE_KEEP) { int off = ARG(); if (!sp[-1].as.i) ip += off; else sp--; NEXT; }
             CASE(OP_JTRUE_KEEP) { int off = ARG(); if (sp[-1].as.i) ip += off; else sp--; NEXT; }
-            CASE(OP_NULLCHK) { int d = ARG(); if (sp[-1 - d].t != V_OBJ) FAIL("null reference (calling a method on null)"); NEXT; }
+            CASE(OP_NULLCHK) { int d = ARG(); if (sp[-1 - d].t == V_NULL) FAIL("null reference (calling a method on null)"); NEXT; }
             CASE(OP_CALLV) {               /* virtual call: the object (first argument) picks the function */
                 int sel = ARG(); int argc = ARG();
                 Value self = sp[-argc];
@@ -1711,12 +1808,63 @@ static int vm_run_loop(VM* vm, int startFp) {
             CASE(OP_ISINST) {
                 int ci = ARG(); int mode = ARG();
                 Value v = sp[-1];
-                int ok = v.t == V_OBJ && v.as.o->type == O_INSTANCE && P->classes[INST(v)->cls].isa[ci];
+                int ok, isValue = 0;
+                if (ci >= 0) {
+                    ok = v.t == V_OBJ && v.as.o->type == O_INSTANCE && P->classes[INST(v)->cls].isa[ci];
+                    if (P->classes[ci].kind == MS_CK_ENUM) {    /* (Dir)o: a boxed Dir gives its value (an int boxed as int too, as in C#) */
+                        isValue = 1;
+                        ok = (v.t == V_OBJ && v.as.o->type == O_INSTANCE && INST(v)->cls == ci) || (v.t == V_INT && mode == 2);
+                        if (ok && mode && v.t == V_OBJ) { sp[-1] = INST(v)->fields[0]; NEXT; }
+                    } else isValue = P->classes[ci].isStruct;
+                } else {
+                    int k = -1 - ci;
+                    isValue = k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_CHAR || k == T_LONG || k == T_DOUBLE ||
+                              k == T_BYTE || k == T_SBYTE || k == T_SHORT || k == T_USHORT;
+                    ok = obj_is(v, k);
+                }
                 if (mode == 0) { sp[-1].t = V_BOOL; sp[-1].as.i = ok; NEXT; }
-                if (ok || v.t == V_NULL) NEXT;
+                if (ok || (v.t == V_NULL && !isValue)) NEXT;
                 if (mode == 1) { sp[-1].t = V_NULL; sp[-1].as.o = NULL; NEXT; }
-                char m[160]; snprintf(m, sizeof m, "invalid cast: this %s is not a %s", P->classes[INST(v)->cls].name, P->classes[ci].name);
+                char m[160];
+                const char* tn = ci >= 0 ? P->classes[ci].name : isinst_name(-1 - ci);
+                if (v.t == V_NULL) snprintf(m, sizeof m, "null reference (unboxing null to %s)", tn);
+                else snprintf(m, sizeof m, "invalid cast: this %s is not %s %s", value_type_name(P, v), strchr("AEIOUaeiou", tn[0]) ? "an" : "a", tn);
                 FAIL(m);
+            }
+            CASE(OP_OBJ) {
+                int sub = ARG(); int arg = ARG();
+                switch (sub) {
+                    case OB_BOXENUM: {
+                        SYNC();
+                        ObjInstance* in = (ObjInstance*)alloc_obj(vm, sizeof(ObjInstance) + sizeof(Value), O_INSTANCE);
+                        if (!in) FAIL("out of memory");
+                        in->cls = arg; in->nfields = 1; in->fields[0] = sp[-1];
+                        sp[-1].t = V_OBJ; sp[-1].as.o = (Obj*)in;
+                        NEXT;
+                    }
+                    case OB_EQUALS: case OB_DEFEQ: {
+                        SYNC();
+                        int r = value_eq(sp[-2], sp[-1], sub == OB_EQUALS);
+                        NESTED_CHECK();
+                        sp[-2].t = V_BOOL; sp[-2].as.i = r; sp--;
+                        NEXT;
+                    }
+                    case OB_HASH: case OB_DEFHASH: {
+                        Value v = sp[-1];
+                        int32_t h;
+                        if (v.t == V_INT || v.t == V_BOOL || v.t == V_CHAR) h = v.as.i;     /* as in .NET: 5.GetHashCode() == 5 */
+                        else if (v.t == V_OBJ && v.as.o->type == O_INSTANCE && P->classes[INST(v)->cls].kind == MS_CK_ENUM) h = INST(v)->fields[0].as.i;
+                        else { SYNC(); h = (int32_t)hash_value_(v, sub == OB_HASH); NESTED_CHECK(); }
+                        sp[-1].t = V_INT; sp[-1].as.i = h;
+                        NEXT;
+                    }
+                    case OB_REFEQ: {            /* a value type is boxed anew each time: never the same object */
+                        int eq = sp[-2].t == sp[-1].t && (sp[-2].t == V_NULL || (sp[-2].t == V_OBJ && sp[-2].as.o == sp[-1].as.o));
+                        sp[-2].t = V_BOOL; sp[-2].as.i = eq; sp--;
+                        NEXT;
+                    }
+                    default: FAIL("internal error: bad object op");
+                }
             }
             CASE(OP_CALL) {
                 int fidx = ARG(); int argc = ARG();
@@ -1927,7 +2075,9 @@ static int vm_run_loop(VM* vm, int startFp) {
                         break;
                     }
                     case L_REMOVE: {
+                        SYNC();
                         int i = list_index_of(l, sp[-1]);
+                        NESTED_CHECK();
                         if (i >= 0) { memmove(l->items + i, l->items + i + 1, sizeof(Value) * (size_t)(l->len - i - 1)); l->len--; }
                         sp[-2].t = V_BOOL; sp[-2].as.i = i >= 0; sp--;
                         break;
@@ -1967,7 +2117,13 @@ static int vm_run_loop(VM* vm, int startFp) {
                         sp -= 2;
                         break;
                     }
-                    case L_INDEXOF: sp[-2].t = V_INT; sp[-2].as.i = list_index_of(l, sp[-1]); sp--; break;
+                    case L_INDEXOF: {
+                        SYNC();
+                        int i = list_index_of(l, sp[-1]);
+                        NESTED_CHECK();
+                        sp[-2].t = V_INT; sp[-2].as.i = i; sp--;
+                        break;
+                    }
                     default: FAIL("internal error: bad list op");
                 }
                 NEXT;
@@ -2001,6 +2157,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                 Value* dv = sp - 1 - nargs;
                 if (dv->t != V_OBJ) FAIL("null reference (calling a method on a null dictionary)");
                 ObjDict* d = (ObjDict*)dv->as.o;
+                SYNC();                         /* the key's Equals / GetHashCode may be an override (run nested) */
                 switch (sub) {
                     case D_ADD: {
                         int r = dict_put(vm, d, sp[-2], sp[-1], 1);
@@ -2027,6 +2184,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                         break;
                     case D_TRYGET: {            /* leaves: found, value (the value on top) */
                         int e = dict_find(d, sp[-1], hash_value(sp[-1]));
+                        NESTED_CHECK();
                         sp[-2].t = V_BOOL; sp[-2].as.i = e >= 0;
                         if (e >= 0) sp[-1] = d->entries[e].val;
                         else { SYNC(); if (!make_default(vm, kind, &sp[-1])) FAIL("out of memory"); }
@@ -2055,6 +2213,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                     }
                     default: FAIL("internal error: bad dictionary op");
                 }
+                NESTED_CHECK();
                 NEXT;
             }
             CASE(OP_CORO_NEW) {

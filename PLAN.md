@@ -100,8 +100,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku,
        indeksery `this[int i]`, `object`/`Equals`, operatory konwersji `implicit`/`explicit`.
        Zrobione 2026-12-07: inicjalizatory, `params`, `nameof`, formaty liczb + `string.Format` + `StringBuilder`
-       (`lib/format.c`), indeksery, sortowanie po polsku, `ReadKey`/`CursorVisible`, krotki (`lang/comp_tuple.c`). **Zostały: `object`/`Equals`,
-       `implicit`/`explicit`.**
+       (`lib/format.c`), indeksery, sortowanie po polsku, `ReadKey`/`CursorVisible`, krotki (`lang/comp_tuple.c`),
+       `object`/`Equals`/`GetHashCode` (szczegóły w „Notatki techniczne”). **Zostało: `implicit`/`explicit`.**
 10. [ ] Biblioteka: `Directory`/`Path` (`Audio` przeniesione do N2 – decyzja 2026-12-07: potrzebuje backendu SDL2).
 
 ### N2 – platforma Switch (ekran, wejście, dźwięk)
@@ -151,7 +151,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 656 ok (`tools\test.ps1`, N1.9 krotki). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 669 ok (`tools\test.ps1`, N1.9 object/Equals). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
   dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 293 ok (2026-12-07, N1.4d); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
@@ -183,12 +183,24 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **N1.9 – `object`/`Equals`**, potem **`implicit`/`explicit`** → N1.9 zamknięte.
+1. **N1.9 – operatory konwersji `implicit`/`explicit`** → N1.9 zamknięte (`object`/`Equals` zrobione 2026-12-07).
 2. **N1.10** – biblioteka: `Directory`/`Path`.
 3. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 4. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 
 ## Notatki techniczne z etapów (do zajrzenia przy pracy w danym miejscu)
+- **N1.9 object/Equals (2026-12-07).** `object` to nazwa typu w `resolve_typenode` (nie słowo kluczowe; też `Object`
+   bez własnej klasy i `System.Object`) → `tObject` (`T_OBJECT`, w `type_isref`). Wartości są tagowane, więc „boxing”
+   to zwykle nic; `coerce(→object)`: enum → `OP_OBJ OB_BOXENUM` (instancja klasy enuma, pole 0 = wartość, `ToString`
+   daje nazwę), struct → `OP_COPY`. Wyjmowanie: `emit_obj_test` (`comp_expr.c`) = `OP_ISINST` z klasą albo
+   `MS_ISINST_BUILTIN(T_*)` (ujemny kod; tryb 0 is / 1 as / 2 rzutowanie z unboxingiem), używa go też `type_test`
+   we wzorcach; stała we wzorcu na `object` = `OB_DEFEQ`. `override Equals(object)`/`GetHashCode()` jak `ToString`:
+   selektory `c->equalsSel/hashSel`, `ClassRT.equals/hashCode`; VM `value_eq`/`hash_value_` wołają je zagnieżdżenie
+   (`vm_call_args`, przed tym `SYNC()`, błąd → `vm->nestedFail` → `NESTED_CHECK()` w OP_LIST/OP_DICT/GETELEM/SETELEM).
+   `value_eq` porównuje też typ (1 ≠ 1L). Natywne parametry `T_OBJECT` dalej tylko referencje (`native_obj`).
+   `NULLCHK` sprawdza `== V_NULL` (object może trzymać liczbę). `Enumerable.Contains` = `object.Equals`.
+   Braki: `GetType()`, `byte`/`short` w `object` nieodróżnialne od `int`, `object == object` z liczbami zawsze false,
+   `s.Equals(obj)`/`5.Equals(obj)` z argumentem `object`, `foreach (string s in listaObject)` (niejawne rzutowanie).
 - **N1.9 krotki (2026-12-07).** `lang/comp_tuple.c`: typ krotki = `T_STRUCT` z `Type.tup` (liczba elementów),
    `params` (typy), `enames` (nazwy); klasa struktury na każdą listę typów elementów (pola `Item1..`), dopisana za klasami
    programu (`c->classes` ma zapas `TUPLE_CLASSES`), w `finish_tuples` dostaje `ClassRT` i `ToString` w bajtkodzie

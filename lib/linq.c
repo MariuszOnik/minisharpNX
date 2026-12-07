@@ -141,7 +141,7 @@ static const char LINQ_SRC[] =
 "    }\n"
 "    public static bool Contains<T>(this IEnumerable<T> source, T value)\n"
 "    {\n"
-"        foreach (T x in source) if (x == value) return true;\n"
+"        foreach (T x in source) if (object.Equals(x, value)) return true;\n"
 "        return false;\n"
 "    }\n"
 "    public static T First<T>(this IEnumerable<T> source)\n"

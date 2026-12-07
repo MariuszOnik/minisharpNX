@@ -50,8 +50,16 @@ enum {
     OP_ITER,                            /* IT_* sub-op: IEnumerable<T> / IEnumerator<T> */
     OP_LCONST, OP_DCONST,               /* lo, hi: a 64-bit constant (long, double) */
     OP_LOP, OP_DOP,                     /* NO_* sub-op on longs / doubles (a long's << and >> take an int count) */
-    OP_CONV                             /* from | to << 2 | depth << 4 (NK_*): number conversion of the value depth below the top */
+    OP_CONV,                            /* from | to << 2 | depth << 4 (NK_*): number conversion of the value depth below the top */
+    OP_OBJ                              /* OB_* sub-op, arg: what 'object' does (boxing an enum, Equals, GetHashCode) */
 };
+/* OP_OBJ: OB_BOXENUM arg = enum class: int -> a boxed enum (an instance of the enum class whose field 0 is the value, so
+   object.ToString() gives the member's name); OB_EQUALS: a, b -> bool, object.Equals(a, b) with the Equals overrides
+   of a's class; OB_DEFEQ: the same without overrides (base.Equals of a class without base: by reference, a struct field
+   by field); OB_HASH / OB_DEFHASH: v -> GetHashCode() with / without overrides; OB_REFEQ: a, b -> ReferenceEquals */
+enum { OB_BOXENUM, OB_EQUALS, OB_DEFEQ, OB_HASH, OB_DEFHASH, OB_REFEQ };
+/* OP_ISINST with a class < 0: a built-in type, -1 - T_* (T_INT, T_STRING, T_LIST...): what 'object' holds is tested */
+#define MS_ISINST_BUILTIN(k) (-1 - (k))
 enum { NO_ADD, NO_SUB, NO_MUL, NO_DIV, NO_MOD, NO_NEG, NO_LT, NO_LE, NO_GT, NO_GE, NO_EQ, NO_NE,
        NO_AND, NO_OR, NO_XOR, NO_SHL, NO_SHR, NO_NOT };
 enum { NK_INT, NK_LONG, NK_FLOAT, NK_DOUBLE };      /* number kinds, in the order C# widens them */
@@ -116,6 +124,7 @@ typedef struct {
     int* vtable;                        /* [Program.nsel]: function for each virtual selector, -1 none */
     uint8_t* isa;                       /* [nclasses]: 1 if an object of this class is also that class / interface */
     int toString;                       /* 'override string ToString()' or -1 */
+    int equals, hashCode;               /* 'override bool Equals(object)', 'override int GetHashCode()' or -1 */
     uint8_t isStruct, isFlags;
     int nstructf; int32_t* structfIdx; int32_t* structfCls;    /* instance fields that hold a struct: made with the object */
     int nenum; int32_t* enumVals; int32_t* enumStr;             /* enum: member values and their names (indices of strings) */
@@ -161,6 +170,7 @@ struct VM {
     /* exceptions: the one being thrown (from 'throw' until a catch takes it; still set when vm_run fails because of it) */
     Value pendingEx;
     Program* exProg; int exCls[24]; int exMsg, exErr;   /* exception classes and Exception's hidden fields in exProg */
+    uint8_t nestedFail;                         /* an Equals / GetHashCode override run by List / Dictionary failed */
 };
 #define MS_POOL_MAX 128
 

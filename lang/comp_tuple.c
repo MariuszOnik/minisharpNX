@@ -265,5 +265,6 @@ void finish_tuples(C* c) {
         for (int s = 0; s < c->nsel; s++) rt->vtable[s] = -1;
         if (c->toStringSel >= 0) rt->vtable[c->toStringSel] = fi;
         rt->toString = fi;
+        rt->equals = rt->hashCode = -1;
     }
 }

@@ -27,14 +27,34 @@ static void bind(C* c, const char* name, int nlen, Type* t, int line) {
    outSlot >= 0: the value as a 'to' is also stored there (for a property pattern after it). */
 static void type_test(C* c, Type* to, const char* name, int nlen, Type* vt, int slot, int outSlot, int line) {
     int same = to == vt || (vt->k == T_CLASS && to->k == T_CLASS && vt->isa[to->cls]) ||
-               (to->k == T_SEQ && assignable(vt, to) && vt->k != T_CLASS);
+               (to->k == T_SEQ && assignable(vt, to) && vt->k != T_CLASS) || to->k == T_OBJECT;
     if (same) {                                                 /* always one, unless it is null */
         emit_op1(c, OP_LOAD, slot);
-        if (to->k == T_SEQ && vt != to) coerce(c, vt, to, line, "pattern");
+        if ((to->k == T_SEQ || to->k == T_OBJECT) && vt != to) coerce(c, vt, to, line, "pattern");
         if (outSlot >= 0) emit_op1(c, OP_STORE, outSlot);
         if (name) bind(c, name, nlen, to, line);
         if (type_isref(vt)) { emit_op(c, OP_NULL); emit_op(c, OP_RNE); }
         else { emit_op(c, OP_POP); emit_op(c, OP_TRUE); }
+        return;
+    }
+    if (vt->k == T_OBJECT) {                                    /* object o: what it holds, checked at run time */
+        if (type_isref(to)) {                                   /* string, a class, a List...: the value or null */
+            emit_op1(c, OP_LOAD, slot);
+            emit_obj_test(c, to, 1, line);
+            if (outSlot >= 0) emit_op1(c, OP_STORE, outSlot);
+            if (name) bind(c, name, nlen, to, line);
+            emit_op(c, OP_NULL); emit_op(c, OP_RNE);
+            return;
+        }
+        emit_op1(c, OP_LOAD, slot);                             /* int, a struct, an enum: test, then unbox */
+        emit_obj_test(c, to, 0, line);
+        int j = emit_jump(c, OP_JFALSE_KEEP);
+        emit_op1(c, OP_LOAD, slot);
+        emit_obj_test(c, to, 2, line);
+        if (outSlot >= 0) emit_op1(c, OP_STORE, outSlot);
+        if (name) bind(c, name, nlen, to, line);
+        emit_op(c, OP_POP); emit_op(c, OP_TRUE);
+        patch_jump(c, j);
         return;
     }
     if (to->k == T_CLASS && (vt->k == T_CLASS || vt->k == T_NULL)) {   /* derived class or interface: checked at run time */
@@ -58,7 +78,7 @@ static void type_test(C* c, Type* to, const char* name, int nlen, Type* vt, int 
 
 /* does the name in a pattern mean a type (case Boss:) rather than a constant (case Dir.Up:)? */
 static int names_type(C* c, TypeNode* tn) {
-    if (tn->base != TK_IDENT || type_param(c, tn)) return 1;
+    if (tn->base != TK_IDENT || type_param(c, tn) || namecs(tn->name, tn->nlen, "object")) return 1;
     if (!memchr(tn->name, '.', tn->nlen)) {
         Res r = resolve_name(c, tn->name, tn->nlen);
         if (r.k != R_NONE && r.k != R_CLASS && r.k != R_BUILTIN) return 0;       /* a variable or field: a constant */
@@ -76,6 +96,11 @@ static void match_const(C* c, Expr* a, Type* vt, int slot, int line) {
     if (a->k == E_NULL) { emit_op(c, OP_NULL); emit_op(c, OP_REQ); return; }   /* is null: never a user's operator == */
     Type* ct = compile_expr(c, a);
     c->line = line;
+    if (vt->k == T_OBJECT) {                    /* o is 5, case "tak": a value of the constant's type and equal to it */
+        coerce(c, ct, &tObject, line, "pattern");
+        emit_op2(c, OP_OBJ, OB_DEFEQ, 0);
+        return;
+    }
     if (vt->k == T_CLASS && ct->k != T_NULL && ct->k != T_CLASS)
         cfail(c, line, "a %s cannot be compared with %s in a pattern", type_name(c, vt), type_name(c, ct));
     compare_op(c, TK_EQ, vt, ct, line);

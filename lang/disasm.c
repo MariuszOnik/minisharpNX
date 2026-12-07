@@ -38,6 +38,7 @@ static const struct { const char* name; int nargs; } ops[] = {
     [OP_IADDK] = {"IADDK", 1}, [OP_INCL] = {"INCL", 2}, [OP_GETFIELDL] = {"GETFIELDL", 2},
     [OP_JIND] = {"JIND", 1}, [OP_THROW] = {"THROW", 1}, [OP_ITER] = {"ITER", 1},
     [OP_LCONST] = {"LCONST", 2}, [OP_DCONST] = {"DCONST", 2}, [OP_LOP] = {"LOP", 1}, [OP_DOP] = {"DOP", 1}, [OP_CONV] = {"CONV", 1},
+    [OP_OBJ] = {"OBJ", 2},
 };
 
 void ms_disassemble(Program* p) {
@@ -52,7 +53,7 @@ void ms_disassemble(Program* p) {
             if ((o >= OP_JNLT && o <= OP_JNNE) || o == OP_JMP || o == OP_JZ || o == OP_JFALSE_KEEP || o == OP_JTRUE_KEEP || o == OP_JNULL || o == OP_JNULL_POP || o == OP_JNNULL) printf("   -> %d", ip + 2 + (int)f->code[ip + 1]);
             if (o == OP_CALL) printf("   %s", p->funcs[f->code[ip + 1]].name);
             if (o == OP_CALLN) printf("   %s.%s", ms_natives[f->code[ip + 1]].cls, ms_natives[f->code[ip + 1]].name);
-            if (o == OP_ISINST) printf("   %s", p->classes[f->code[ip + 1]].name);
+            if (o == OP_ISINST && f->code[ip + 1] >= 0) printf("   %s", p->classes[f->code[ip + 1]].name);
             if (o == OP_SCONST) printf("   \"%s\"", p->strings[f->code[ip + 1]]->chars);
             if (o == OP_FCONST) { float v; memcpy(&v, &f->code[ip + 1], 4); printf("   %g", v); }
             if (o == OP_DCONST) { double v; memcpy(&v, &f->code[ip + 1], 8); printf("   %.17g", v); }

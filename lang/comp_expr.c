@@ -15,6 +15,9 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
         if (num_rank(from) > num_rank(to) && num_rank(to) >= 0 && !type_small(to))
             cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (type_small(to) && type_isnum(from)) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
+        if (from->k == T_OBJECT)
+            cfail(c, line, "%s: cannot convert object to %s automatically; use a cast (%s)x, or a pattern: if (x is %s v) ...",
+                  what, type_name(c, to), type_name(c, to), type_name(c, to));
         if (from->k == T_ENUM && type_isnum(to)) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (type_isint(from) && to->k == T_ENUM) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (from->k == T_CLASS && to->k == T_CLASS && to->isa[from->cls])
@@ -22,7 +25,11 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
                   type_name(c, from), type_name(c, to), type_name(c, to), type_name(c, to), type_name(c, to));
         cfail(c, line, "%s: cannot convert %s to %s", what, type_name(c, from), type_name(c, to));
     }
-    if (from->tup && to->tup) tuple_convert(c, from, to, line);
+    if (to->k == T_OBJECT) {                            /* boxing: an enum keeps its type (ToString gives the name), a struct is copied */
+        if (from->k == T_ENUM) emit_op2(c, OP_OBJ, OB_BOXENUM, from->cls);
+        else if (from->k == T_STRUCT) emit_op(c, OP_COPY);
+    }
+    else if (from->tup && to->tup) tuple_convert(c, from, to, line);
     else if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
     else if (num_rank(from) >= 0 && num_rank(to) >= 0) emit_conv(c, num_rank(from), num_rank(to), 0);
     else if (from->k == T_CLASS && to->k == T_SEQ) emit_get_enumerator(c, from, line);   /* its items: an iterator, run anew by each foreach */
@@ -91,6 +98,27 @@ void emit_tostr(C* c, Type* t, int depth, int line) {
 
 static const char* cast_kw_name(int tok) {
     return tok == TK_KBYTE ? "byte" : tok == TK_KSBYTE ? "sbyte" : tok == TK_KSHORT ? "short" : tok == TK_KUSHORT ? "ushort" : "";
+}
+static Type* cast_kw_type(int tok) {
+    switch (tok) {
+        case TK_KINT: return &tInt; case TK_KFLOAT: return &tFloat; case TK_KCHAR: return &tChar;
+        case TK_KLONG: return &tLong; case TK_KDOUBLE: return &tDouble;
+        default: return small_type_named(cast_kw_name(tok), (int)strlen(cast_kw_name(tok)));
+    }
+}
+
+/* What an 'object' on the stack holds, as a 'to' (checked at run time by OP_ISINST): mode 0 'is' (a bool), 1 'as' (the
+   value or null), 2 a cast (unboxing: an exception if it is not one; a boxed enum gives its value, a struct is copied) */
+void emit_obj_test(C* c, Type* to, int mode, int line) {
+    int code;
+    switch (to->k) {
+        case T_CLASS: case T_STRUCT: case T_ENUM: code = to->cls; break;
+        case T_VOID: case T_NULL: case T_ANY: case T_KVP:
+            cfail(c, line, "an object cannot be turned into %s", type_name(c, to));
+        default: code = MS_ISINST_BUILTIN(to->k); break;
+    }
+    emit_op2(c, OP_ISINST, code, mode);
+    if (mode == 2 && to->k == T_STRUCT) emit_op(c, OP_COPY);
 }
 
 static const char* opname(int tok) {
@@ -256,6 +284,11 @@ Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line) {
     if (tok != TK_EQ && tok != TK_NE)
         cfail(c, line, "operator '%s' cannot be used with %s and %s", opname(tok), type_name(c, lt), type_name(c, rt));
     if (lt->k == T_BOOL && rt->k == T_BOOL) { emit_op(c, tok == TK_EQ ? OP_IEQ : OP_INE); return &tBool; }
+    if ((lt->k == T_OBJECT || rt->k == T_OBJECT) && type_isref(lt) && type_isref(rt)) {   /* object == x: the same object? */
+        emit_op2(c, OP_OBJ, OB_REFEQ, 0);
+        if (tok == TK_NE) emit_op(c, OP_NOT);
+        return &tBool;
+    }
     if ((lt->k == T_STRING || rt->k == T_STRING) && type_isref(lt) && type_isref(rt) &&
         (lt->k == T_STRING || lt->k == T_NULL) && (rt->k == T_STRING || rt->k == T_NULL)) {
         emit_op(c, tok == TK_EQ ? OP_SEQ : OP_SNE); return &tBool;
@@ -697,6 +730,14 @@ Type* compile_expr(C* c, Expr* e) {
             c->line = e->line;
             const char* w = "as";
             Type* to = resolve_typenode(c, e->tn, 0);
+            if (to->k == T_OBJECT) { coerce(c, t, to, e->line, "'as'"); return to; }      /* x as object */
+            if (t->k == T_OBJECT) {             /* o as string, o as Enemy: the value, or null when it is not one */
+                if (!type_isref(to))
+                    cfail(c, e->line, "'as' needs a type that can be null, and %s cannot; use a pattern: if (x is %s v) ...",
+                          type_name(c, to), type_name(c, to));
+                emit_obj_test(c, to, 1, e->line);
+                return to;
+            }
             if (to->k != T_CLASS) cfail(c, e->line, "'%s' works with classes and interfaces, not %s", w, type_name(c, to));
             if (t->k != T_CLASS && t->k != T_NULL) cfail(c, e->line, "'%s' works with objects of classes, not %s", w, type_name(c, t));
             emit_op2(c, OP_ISINST, to->cls, 1);
@@ -1040,6 +1081,12 @@ Type* compile_expr(C* c, Expr* e) {
         case E_CAST: {
             Type* t = compile_expr(c, e->a);
             c->line = e->line;
+            if (t->k == T_OBJECT) {             /* (int)o, (string)o, (Enemy)o: unboxing, checked at run time */
+                Type* to = e->tn ? resolve_typenode(c, e->tn, 0) : cast_kw_type(e->op);
+                if (!to) cfail(c, e->line, "internal error: cast");
+                if (to->k != T_OBJECT) emit_obj_test(c, to, 2, e->line);
+                return to;
+            }
             if (e->tn) {                        /* (Enemy)x */
                 Type* to = resolve_typenode(c, e->tn, 0);
                 if (to->k == T_ENUM) {          /* (Dir)2 */
