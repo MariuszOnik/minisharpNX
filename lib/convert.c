@@ -29,6 +29,13 @@ static Value n_intparse(VM* vm, Value* a) {
     if (r == 2) { ms_vm_fail(vm, "int.Parse: '%.40s' is outside int", s); return vnone(); }
     return vint(v);
 }
+static Value n_byteparse(VM* vm, Value* a) {
+    const char* s = vstr(a[0]); int32_t v = 0;
+    int r = parse_int(s, &v);
+    if (r == 1) { ms_vm_fail(vm, "byte.Parse: '%.40s' is not a whole number", s); return vnone(); }
+    if (r == 2 || v < 0 || v > 255) { ms_vm_fail(vm, "byte.Parse: '%.40s' is outside byte (0..255)", s); return vnone(); }
+    return vint(v);
+}
 static Value n_floatparse(VM* vm, Value* a) {
     const char* s = vstr(a[0]); float v = 0;
     if (parse_float(s, &v)) { ms_vm_fail(vm, "float.Parse: '%.40s' is not a number", s); return vnone(); }
@@ -50,6 +57,7 @@ static Value n_ctolower(VM* vm, Value* a) { (void)vm; return vchar(ms_char_lower
 static const NativeDef convert[] = {
     {"int", "Parse", 1, {S}, I, n_intparse},
     {"float", "Parse", 1, {S}, F, n_floatparse},
+    {"byte", "Parse", 1, {S}, BY, n_byteparse},
     {"#int", "CanParse", 1, {S}, B, n_intcan},
     {"#int", "TryParse", 1, {S}, I, n_intval},
     {"#float", "CanParse", 1, {S}, B, n_floatcan},
@@ -62,5 +70,6 @@ static const NativeDef convert[] = {
 };
 static const ConstDef convert_consts[] = {
     {"int", "MaxValue", 0, 2147483647, 0}, {"int", "MinValue", 0, (-2147483647 - 1), 0},
+    {"byte", "MaxValue", 0, 255, 0}, {"byte", "MinValue", 0, 0, 0},
 };
 void lib_register_convert(void) { MS_REGISTER(convert); MS_REGISTER_CONSTS(convert_consts); }

@@ -7,7 +7,7 @@
 
 Type tVoid = {.k = T_VOID}, tInt = {.k = T_INT}, tFloat = {.k = T_FLOAT}, tBool = {.k = T_BOOL}, tString = {.k = T_STRING},
      tNull = {.k = T_NULL}, tAny = {.k = T_ANY}, tChar = {.k = T_CHAR}, tCoro = {.k = T_CORO},
-     tObject = {.k = T_OBJECT};
+     tObject = {.k = T_OBJECT}, tByte = {.k = T_BYTE};
 
 void cfail(C* c, int line, const char* fmt, ...) {
     char msg[220];
@@ -70,6 +70,7 @@ const char* type_name(C* c, Type* t) {
         case T_VOID: return "void"; case T_INT: return "int"; case T_FLOAT: return "float";
         case T_BOOL: return "bool"; case T_STRING: return "string"; case T_NULL: return "null";
         case T_ANY: return "any"; case T_CHAR: return "char"; case T_CORO: return "IEnumerator"; case T_OBJECT: return "object";
+        case T_BYTE: return "byte";
         case T_LIST: snprintf(b, 96, "List<%s>", type_name(c, t->elem)); return b;
         case T_DICT: snprintf(b, 96, "Dictionary<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
         case T_KVP: snprintf(b, 96, "KeyValuePair<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
@@ -86,7 +87,7 @@ const char* type_name(C* c, Type* t) {
     return "?";
 }
 
-int type_isint(Type* t) { return t->k == T_INT || t->k == T_CHAR; }
+int type_isint(Type* t) { return t->k == T_INT || t->k == T_CHAR || t->k == T_BYTE; }
 int type_isnum(Type* t) { return type_isint(t) || t->k == T_FLOAT; }
 int type_isobj(Type* t) { return t->k == T_CLASS || t->k == T_STRUCT; }     /* has fields, methods and properties */
 int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_CORO || t->k == T_NULL || t->k == T_FUNC; }
@@ -97,6 +98,7 @@ int assignable(Type* from, Type* to) {
     if (to->k == T_OBJECT) return type_isref(from) || from->k == T_STRUCT;   /* a native's 'object': the reference itself */
     if (from->k == T_INT && to->k == T_FLOAT) return 1;
     if (from->k == T_CHAR && (to->k == T_INT || to->k == T_FLOAT)) return 1;
+    if (from->k == T_BYTE && (to->k == T_INT || to->k == T_FLOAT)) return 1;
     if (from->k == T_NULL && (to->k == T_STRING || to->k == T_CLASS || to->k == T_ARRAY || to->k == T_LIST || to->k == T_DICT || to->k == T_CORO || to->k == T_FUNC)) return 1;
     if (from->k == T_CLASS && to->k == T_CLASS) return from->isa[to->cls];     /* derived -> base, class -> interface */
     return 0;
@@ -105,8 +107,9 @@ int assignable(Type* from, Type* to) {
 Type* code_type(C* c, int k) {
     switch (k) {
         case T_INT: return &tInt; case T_FLOAT: return &tFloat; case T_BOOL: return &tBool;
-        case T_STRING: return &tString; case T_ANY: return &tAny; case T_CHAR: return &tChar; case T_OBJECT: return &tObject;
+        case T_STRING: return &tString; case T_ANY: return &tAny; case T_CHAR: return &tChar; case T_OBJECT: return &tObject; case T_BYTE: return &tByte;
         case T_STRARR: return array_of(c, &tString);
+        case T_BYTEARR: return array_of(c, &tByte);
         default: return &tVoid;
     }
 }
@@ -114,7 +117,7 @@ Type* code_type(C* c, int k) {
 /* a struct's default (a zeroed object) cannot be a constant: fields get it from OP_NEW (structf), statics from the static init */
 Value default_value(Type* t) {
     Value v; v.t = V_NULL; v.as.i = 0;
-    if (t->k == T_INT || t->k == T_ENUM) v.t = V_INT;
+    if (t->k == T_INT || t->k == T_ENUM || t->k == T_BYTE) v.t = V_INT;
     else if (t->k == T_FLOAT) { v.t = V_FLOAT; v.as.f = 0; }
     else if (t->k == T_BOOL) v.t = V_BOOL;
     else if (t->k == T_CHAR) v.t = V_CHAR;
@@ -122,7 +125,7 @@ Value default_value(Type* t) {
 }
 int default_kind(Type* t) {
     if (t->k == T_STRUCT) return MS_KIND_STRUCT + t->cls;
-    return t->k == T_INT || t->k == T_ENUM ? 1 : t->k == T_FLOAT ? 2 : t->k == T_BOOL ? 3 : t->k == T_CHAR ? 4 : 0;
+    return t->k == T_INT || t->k == T_ENUM || t->k == T_BYTE ? 1 : t->k == T_FLOAT ? 2 : t->k == T_BOOL ? 3 : t->k == T_CHAR ? 4 : 0;
 }
 
 /* ================= emission ================= */
@@ -210,7 +213,7 @@ int add_string(C* c, const char* s, int len) {
 
 void push_default(C* c, Type* t) {
     switch (t->k) {
-        case T_INT: case T_ENUM: emit_op1(c, OP_ICONST, 0); break;
+        case T_INT: case T_ENUM: case T_BYTE: emit_op1(c, OP_ICONST, 0); break;
         case T_STRUCT: emit_op1(c, OP_NEW, t->cls); break;
         case T_FLOAT: emit_fconst(c, 0.0f); break;
         case T_BOOL: emit_op(c, OP_FALSE); break;
@@ -510,6 +513,7 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
         case TK_KBOOL: t = &tBool; break;
         case TK_KSTRING: t = &tString; break;
         case TK_KCHAR: t = &tChar; break;
+        case TK_KBYTE: t = &tByte; break;
         case TK_VOID: t = &tVoid; break;
         default: {
             if (namecs(tn->name, tn->nlen, "Dictionary") || namecs(tn->name, tn->nlen, "KeyValuePair")) {

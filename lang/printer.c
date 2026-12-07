@@ -75,7 +75,7 @@ static const char* opstr(int op) {
         case TK_ASSIGN: return "="; case TK_PLUSEQ: return "+="; case TK_MINUSEQ: return "-="; case TK_STAREQ: return "*="; case TK_SLASHEQ: return "/=";
         case TK_PERCENTEQ: return "%="; case TK_AMPEQ: return "&="; case TK_PIPEEQ: return "|="; case TK_CARETEQ: return "^=";
         case TK_SHLEQ: return "<<="; case TK_SHREQ: return ">>=";
-        case TK_KINT: return "int"; case TK_KFLOAT: return "float"; case TK_KCHAR: return "char";
+        case TK_KINT: return "int"; case TK_KFLOAT: return "float"; case TK_KCHAR: return "char"; case TK_KBYTE: return "byte";
         default: return "?";
     }
 }

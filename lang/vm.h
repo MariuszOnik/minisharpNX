@@ -49,8 +49,9 @@ enum {
     OP_THROW                            /* rethrow (0 throw, 1 'throw;' keeps where it was first thrown): exception -> */
 };
 /* Default-value kinds (OP_NEWARR, default(T) in OP_DICT / OP_LISTF): 0 null, 1 int, 2 float, 3 bool, 4 char,
-   MS_KIND_STRUCT + class: a new zeroed struct. OP_TOSTR kind MS_KIND_ENUM + class: the name of an enum value. */
+   MS_KIND_BYTES (byte[]), MS_KIND_STRUCT + class: a new zeroed struct. OP_TOSTR kind MS_KIND_ENUM + class: the name of an enum value. */
 #define MS_KIND_STRUCT 16
+#define MS_KIND_BYTES 5           /* OP_NEWARR only: a compact byte[] (O_BYTES) */
 #define MS_KIND_ENUM 16
 enum { LF_FIND, LF_FINDLAST, LF_FINDALL, LF_FINDINDEX, LF_FINDLASTINDEX, LF_EXISTS, LF_TRUEFORALL, LF_REMOVEALL, LF_FOREACH, LF_SORT };
 enum { D_NEW, D_ADD, D_REMOVE, D_CONTAINS, D_CONTAINSVAL, D_CLEAR, D_TRYGET, D_KEYS, D_VALUES, D_NEXT, D_KEYAT, D_VALAT,

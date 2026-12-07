@@ -17,13 +17,15 @@ typedef struct {
     union { int32_t i; float f; Obj* o; } as;
 } Value;
 
-enum { O_STRING, O_ARRAY, O_INSTANCE, O_LIST, O_CORO, O_DICT, O_CELL, O_CLOSURE };
+enum { O_STRING, O_ARRAY, O_INSTANCE, O_LIST, O_CORO, O_DICT, O_CELL, O_CLOSURE, O_BYTES };
 struct Obj { uint8_t type, marked, pinned; Obj* next; };
 /* UTF-8 text. len = bytes; ulen = characters (code points), -1 until first needed (strings never change);
  * cacheI / cacheB: the last character index looked up and its byte offset, so a loop over s[i] is not quadratic */
 typedef struct { Obj h; int32_t len, ulen, cacheI, cacheB; char chars[]; } ObjString;
 /* rows / cols: the dimensions of a rectangular array T[,] (items row after row); 0 for T[] */
 typedef struct { Obj h; int32_t len, rows, cols; Value items[]; } ObjArray;
+/* byte[]: one byte per element (a Value is 16), so a file read into memory takes its own size */
+typedef struct { Obj h; int32_t len; uint8_t items[]; } ObjBytes;
 typedef struct { Obj h; int32_t cls; int32_t nfields; Value fields[]; } ObjInstance;
 /* version: changed by every Add, Remove, Insert, Clear, Sort, l[i] = x...; foreach and ForEach stop with an error
  * when it changes under them (as in C#) */
@@ -66,7 +68,9 @@ enum { T_VOID, T_INT, T_FLOAT, T_BOOL, T_STRING, T_NULL, T_CLASS, T_ARRAY, T_ANY
        T_FUNC /* Func<...> / Action<...> / Predicate<T> / Comparison<T> */,
        T_ENUM /* an int at run time */, T_STRUCT /* an ObjInstance that is copied when it is stored */,
        T_OBJECT /* only in native signatures: any reference (an object, array, list, string...) or null, passed as
-                   it is (T_ANY turns objects into their ToString text) */ };
+                   it is (T_ANY turns objects into their ToString text) */,
+       T_BYTE /* 0..255, an int at run time; byte[] is a compact O_BYTES */,
+       T_BYTEARR /* byte[], only in native signatures */ };
 
 /* ---------- natives ---------- */
 typedef Value (*NativeFn)(VM* vm, Value* args);
@@ -131,6 +135,7 @@ int vm_resume_input(VM* vm, const char* line);     /* line without the newline; 
 int vm_tick_coroutines(VM* vm);         /* once per frame after Update(); same result codes */
 Value vm_make_string(VM* vm, const char* s, int len);
 Value vm_make_array(VM* vm, int len);      /* filled with null */
+Value vm_make_bytes(VM* vm, const void* data, int len);   /* byte[]; data NULL = zeros; null value = out of memory */
 void ms_value_to_text(VM* vm, Value v, char* buf, int buflen);
 
 /* ---------- text: strings are UTF-8, a char is one code point (lang/text.c) ---------- */

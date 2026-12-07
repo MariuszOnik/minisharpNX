@@ -267,3 +267,6 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   komunikatów), przez Sort/ForEach/ToString/korutyny. VM: tablice handlerów w funkcjach (bez kosztu, gdy nic nie leci),
   `finally` jako podprogram (`OP_JIND`). Terminal czeka na `catch` po `try { }`. Testy PC 495 ok, yuzu 282 ok,
   wydajność bez zmian; rozdział 21 „Wyjątki”.
+- 2026-12-07: N1.4a typ `byte` (w VM zwykły int; `(byte)` i `b += x`/`b++` zostawiają 8 bitów, arytmetyka daje `int`,
+  literał 0..255 bez rzutowania, `byte.Parse/MaxValue/MinValue`) i zwarta tablica `byte[]` (nowy obiekt `O_BYTES`,
+  1 bajt na element, do 64 MB). Rozdział 22 „Bajty i pliki” (na razie bajty).

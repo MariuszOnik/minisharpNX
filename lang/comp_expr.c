@@ -11,6 +11,7 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
     if (!assignable(from, to)) {
         if (from->k == T_VOID) cfail(c, line, "%s: this expression has no value (void)", what);
         if (from->k == T_FLOAT && to->k == T_INT) cfail(c, line, "%s: cannot convert float to int automatically, use (int)", what);
+        if (to->k == T_BYTE && type_isnum(from)) cfail(c, line, "%s: cannot convert %s to byte automatically, use (byte)", what, type_name(c, from));
         if (from->k == T_ENUM && type_isnum(to)) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (type_isint(from) && to->k == T_ENUM) cfail(c, line, "%s: cannot convert %s to %s automatically, use (%s)", what, type_name(c, from), type_name(c, to), type_name(c, to));
         if (from->k == T_CLASS && to->k == T_CLASS && to->isa[from->cls])
@@ -18,7 +19,7 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
                   type_name(c, from), type_name(c, to), type_name(c, to), type_name(c, to), type_name(c, to));
         cfail(c, line, "%s: cannot convert %s to %s", what, type_name(c, from), type_name(c, to));
     }
-    if ((from->k == T_INT || from->k == T_CHAR) && to->k == T_FLOAT) emit_op1(c, OP_I2F, 0);
+    if ((from->k == T_INT || from->k == T_CHAR || from->k == T_BYTE) && to->k == T_FLOAT) emit_op1(c, OP_I2F, 0);
     else if (from->k == T_CHAR && to->k == T_INT) emit_op1(c, OP_C2I, 0);
 }
 
@@ -38,7 +39,7 @@ Type* peek_type(C* c, Expr* e) {
 
 void emit_tostr(C* c, Type* t, int depth, int line) {
     if (t->k == T_VOID) cfail(c, line, "cannot use a void value in a string");
-    int kind = t->k == T_INT ? 0 : t->k == T_FLOAT ? 1 : t->k == T_BOOL ? 2 : t->k == T_ENUM ? MS_KIND_ENUM + t->cls : 3;
+    int kind = t->k == T_INT || t->k == T_BYTE ? 0 : t->k == T_FLOAT ? 1 : t->k == T_BOOL ? 2 : t->k == T_ENUM ? MS_KIND_ENUM + t->cls : 3;
     emit_op2(c, OP_TOSTR, kind, depth);
 }
 
@@ -86,7 +87,7 @@ static Type* user_op(C* c, int tok, Type* lt, Type* rt, int line) {
         Type* p1 = best->params[1];
         coerce(c, rt, p1, line, "right side of an operator");
         if (p1->k == T_STRUCT && !(best->roParams >> 1 & 1)) emit_op(c, OP_COPY);     /* the operator may change its copy */
-        if ((lt->k == T_INT || lt->k == T_CHAR) && p0->k == T_FLOAT) emit_op1(c, OP_I2F, 1);
+        if ((lt->k == T_INT || lt->k == T_CHAR || lt->k == T_BYTE) && p0->k == T_FLOAT) emit_op1(c, OP_I2F, 1);
         else if (lt->k == T_CHAR && p0->k == T_INT) emit_op1(c, OP_C2I, 1);
         if (p0->k == T_STRUCT && !(best->roParams & 1)) {   /* copy the left one under the right one */
             int tmp = alloc_temp(c);
@@ -609,7 +610,7 @@ Type* compile_expr(C* c, Expr* e) {
                         if (ms_const_visible(i) && namecs(e->a->name, e->a->nlen, ms_consts[i].cls) && namecs(e->name, e->nlen, ms_consts[i].name)) {
                             if (ms_consts[i].isFloat) { emit_fconst(c, ms_consts[i].fvalue); return &tFloat; }
                             emit_op1(c, OP_ICONST, ms_consts[i].ivalue);
-                            return &tInt;
+                            return !strcmp(ms_consts[i].cls, "byte") ? &tByte : &tInt;
                         }
                     cfail(c, e->line, "'%.*s' has no member '%.*s'", e->a->nlen, e->a->name, e->nlen, e->name);
                 }
@@ -758,12 +759,12 @@ Type* compile_expr(C* c, Expr* e) {
             }
             if (!e->prefix) {
                 Type* st = compile_expr(c, e->a);
-                if (st->k != T_INT) cfail(c, e->line, "array size must be int, not %s", type_name(c, st));
+                if (st->k != T_INT && st->k != T_BYTE) cfail(c, e->line, "array size must be int, not %s", type_name(c, st));
                 c->line = e->line;
-                emit_op1(c, OP_NEWARR, default_kind(elem));
+                emit_op1(c, OP_NEWARR, elem->k == T_BYTE ? MS_KIND_BYTES : default_kind(elem));
             } else {
                 emit_op1(c, OP_ICONST, e->nargs);
-                emit_op1(c, OP_NEWARR, default_kind(elem));
+                emit_op1(c, OP_NEWARR, elem->k == T_BYTE ? MS_KIND_BYTES : default_kind(elem));
                 for (int i = 0; i < e->nargs; i++) {
                     emit_op(c, OP_DUP);
                     emit_op1(c, OP_ICONST, i);
@@ -823,10 +824,17 @@ Type* compile_expr(C* c, Expr* e) {
             if (t->k == T_ENUM) {               /* (int)Dir.Up */
                 if (e->op == TK_KINT) return &tInt;
                 if (e->op == TK_KCHAR) { emit_op(c, OP_I2C); return &tChar; }
+                if (e->op == TK_KBYTE) { emit_op1(c, OP_ICONST, 255); emit_op(c, OP_IAND); return &tByte; }
                 emit_op1(c, OP_I2F, 0); return &tFloat;
             }
             if (!type_isnum(t)) cfail(c, e->line, "cannot cast %s to a number", type_name(c, t));
             if (e->op == TK_KINT) { if (t->k == T_FLOAT) emit_op(c, OP_F2I); else if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0); return &tInt; }
+            if (e->op == TK_KBYTE) {               /* (byte)300 == 44: the low 8 bits, as in C# (unchecked) */
+                if (t->k == T_BYTE) return &tByte;
+                if (t->k == T_FLOAT) emit_op(c, OP_F2I); else if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
+                emit_op1(c, OP_ICONST, 255); emit_op(c, OP_IAND);
+                return &tByte;
+            }
             if (e->op == TK_KCHAR) {
                 if (t->k == T_FLOAT) emit_op(c, OP_F2I);
                 if (t->k != T_CHAR) emit_op(c, OP_I2C);
@@ -915,6 +923,7 @@ Type* compile_expr(C* c, Expr* e) {
             c->line = e->line;
             Type* res = is_bitwise(tok) ? bitwise(c, tok, lv.type, rt, e->line) : arith(c, tok, lv.type, rt, e->line);
             if (lv.type->k == T_CHAR && res->k == T_INT) emit_op(c, OP_I2C);     /* c += 1 stays a char, like C# */
+            else if (lv.type->k == T_BYTE && res->k == T_INT) { emit_op1(c, OP_ICONST, 255); emit_op(c, OP_IAND); }   /* b += 1 too */
             else coerce(c, res, lv.type, e->line, "compound assignment");
             lv_store(c, &lv);
             return lv.type;
@@ -930,6 +939,7 @@ Type* compile_expr(C* c, Expr* e) {
             if (!e->prefix) { tmp = alloc_temp(c); emit_op1(c, OP_STORE, tmp); }
             if (type_isint(lv.type) || lv.type->k == T_ENUM) { emit_op1(c, OP_ICONST, 1); emit_op(c, e->op == TK_INC ? OP_IADD : OP_ISUB); }   /* a char stays a char */
             else { emit_fconst(c, 1.0f); emit_op(c, e->op == TK_INC ? OP_FADD : OP_FSUB); }
+            if (lv.type->k == T_BYTE) { emit_op1(c, OP_ICONST, 255); emit_op(c, OP_IAND); }       /* 255 + 1 wraps to 0 */
             lv_store(c, &lv);
             if (!e->prefix) { emit_pop(c); emit_op1(c, OP_LOAD, tmp); c->nextSlot--; }
             return lv.type;

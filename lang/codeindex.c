@@ -446,7 +446,7 @@ static int element_type(const char* base, char* out, int cap) {
 
 static const char* code_name(int k) {
     switch (k) { case T_INT: return "int"; case T_FLOAT: return "float"; case T_BOOL: return "bool";
-                 case T_STRING: return "string"; case T_CHAR: return "char"; default: return NULL; }
+                 case T_STRING: return "string"; case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_BYTEARR: return "byte[]"; default: return NULL; }
 }
 
 static int type_of_member(const CodeIndex* ci, const char* owner, const char* name, char* out, int cap) {

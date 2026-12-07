@@ -60,7 +60,7 @@ static const struct { const char* s; int k; } keywords[] = {
     {"abstract", TK_ABSTRACT}, {"virtual", TK_VIRTUAL}, {"override", TK_OVERRIDE}, {"sealed", TK_SEALED},
     {"interface", TK_INTERFACE}, {"base", TK_BASE}, {"is", TK_IS}, {"as", TK_AS},
     {"enum", TK_ENUM}, {"struct", TK_STRUCT},
-    {"try", TK_TRY}, {"catch", TK_CATCH}, {"finally", TK_FINALLY}, {"throw", TK_THROW},
+    {"try", TK_TRY}, {"catch", TK_CATCH}, {"finally", TK_FINALLY}, {"throw", TK_THROW}, {"byte", TK_KBYTE},
 };
 
 /* $"...{x}...": end of the literal starting at p (p[0] == '$'), or NULL if it is not closed on this line.
@@ -334,7 +334,7 @@ static Expr* parse_seq(P* p, Expr* first) {
     return first;
 }
 
-static int is_type_kw(int k) { return k == TK_KINT || k == TK_KFLOAT || k == TK_KBOOL || k == TK_KSTRING || k == TK_KCHAR || k == TK_VOID; }
+static int is_type_kw(int k) { return k == TK_KINT || k == TK_KFLOAT || k == TK_KBOOL || k == TK_KSTRING || k == TK_KCHAR || k == TK_KBYTE || k == TK_VOID; }
 
 static TypeNode* parse_type(P* p);
 
@@ -693,7 +693,7 @@ static Expr* parse_primary_(P* p) {
         case TK_NEW: return parse_new(p, t->line);
         case TK_THROW: e = mkexpr(p, E_THROW, t->line); e->a = parse_expr(p); return e;   /* x ?? throw new E() */
         case TK_LPAREN: e = parse_expr(p); expect(p, TK_RPAREN); return e;
-        case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR:
+        case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR: case TK_KBYTE:
             /* int.Parse(s), char.IsDigit(c), string.IsNullOrEmpty(s): the type works like a built-in class */
             if (at(p, TK_DOT)) {
                 e = mkexpr(p, E_NAME, t->line);
@@ -768,7 +768,7 @@ static Expr* parse_unary_(P* p) {
     /* cast: (int)x, (float)x */
     if (t->kind == TK_LPAREN) {
         int k = peekn(p, 1)->kind;
-        if ((k == TK_KINT || k == TK_KFLOAT || k == TK_KCHAR) && peekn(p, 2)->kind == TK_RPAREN) {
+        if ((k == TK_KINT || k == TK_KFLOAT || k == TK_KCHAR || k == TK_KBYTE) && peekn(p, 2)->kind == TK_RPAREN) {
             p->pos += 3;
             Expr* e = mkexpr(p, E_CAST, t->line);
             e->op = k; e->a = parse_unary(p);

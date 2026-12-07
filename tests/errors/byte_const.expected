@@ -1,0 +1,1 @@
+compile error: line 5: variable initializer: 256 does not fit in a byte (0..255)

@@ -135,7 +135,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 495 ok (`tools\test.ps1`). Switch w yuzu: 282 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 497 ok (`tools\test.ps1`). Switch w yuzu: 283 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 262 ok; `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
   tylko zmienione pliki), start przez nxlink (`tools\nx_link.ps1` albo `nxlink -s -a 192.168.1.22`) z logiem na żywo – działa.
 - N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie

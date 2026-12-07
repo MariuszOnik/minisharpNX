@@ -35,7 +35,8 @@ enum {
     TK_INTERP,                          /* $"...{x}...": the whole literal; the parser lexes the holes again */
     TK_FILESEP,                         /* byte 0x1C that project.c puts between files: 'using' ends there */
     TK_PROTECTED, TK_INTERNAL, TK_REF,
-    TK_TRY, TK_CATCH, TK_FINALLY, TK_THROW
+    TK_TRY, TK_CATCH, TK_FINALLY, TK_THROW,
+    TK_KBYTE
 };
 
 typedef struct { int kind; const char* start; int len; int line; int32_t ival; float fval; } Token;

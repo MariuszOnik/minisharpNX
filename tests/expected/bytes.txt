@@ -1,0 +1,30 @@
+200 44 244
+44
+0
+255
+100
+byte 7
+string 7
+255
+3
+65
+B
+255
+15
+127.5
+0
+18
+4 65 255 44 0
+4
+B
+253
+765
+28336
+4 250 7
+95
+253
+43
+byte.Parse: '300' is outside byte (0..255)
+byte.Parse: 'x' is not a whole number
+index 4 is outside the array (length 4)
+two

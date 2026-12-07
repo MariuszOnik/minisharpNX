@@ -20,7 +20,7 @@ struct Type {
 };
 
 extern Type tVoid, tInt, tFloat, tBool, tString,
-            tNull, tAny, tChar, tCoro, tObject;
+            tNull, tAny, tChar, tCoro, tObject, tByte;
 
 /* enum member: isStatic, slot unused, value = its number */
 typedef struct { const char* name; int nlen; Type* type; int isStatic; int slot; FieldDecl* decl; int32_t value; int owner; } CField;
@@ -195,6 +195,7 @@ Type* compile_call(C* c, Expr* e);
 /* lambdas (comp_lambda.c) */
 void scan_captures(C* c, Stmt* body, Expr* extra);
 void expr_to(C* c, Expr* e, Type* t, int line, const char* what);
+int byte_const(Expr* e);       /* an int literal 0..255: becomes a byte without a cast (byte b = 200;), as in C# */
 void expr_or_throw(C* c, Expr* e, Type* t, int line, const char* what);   /* expr_to, or 'throw x' in its place */
 
 /* statements (comp_stmt.c) */

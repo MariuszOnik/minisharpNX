@@ -58,6 +58,7 @@ static size_t obj_size(Obj* o) {
     switch (o->type) {
         case O_STRING: return sizeof(ObjString) + ((ObjString*)o)->len + 1;
         case O_ARRAY: return sizeof(ObjArray) + sizeof(Value) * ((ObjArray*)o)->len;
+        case O_BYTES: return sizeof(ObjBytes) + ((ObjBytes*)o)->len;
         case O_LIST: return sizeof(ObjList) + sizeof(Value) * ((ObjList*)o)->cap;
         case O_CORO: return sizeof(ObjCoro) + sizeof(Value) * ((ObjCoro*)o)->nlocals;
         case O_DICT: return sizeof(ObjDict) + sizeof(DictEntry) * ((ObjDict*)o)->cap + sizeof(int32_t) * ((ObjDict*)o)->icap;
@@ -72,7 +73,7 @@ static void mark_value(VM* vm, Value v) {
     Obj* o = v.as.o;
     if (o->marked || o->pinned) return;
     o->marked = 1;
-    if (o->type == O_STRING) return;
+    if (o->type == O_STRING || o->type == O_BYTES) return;     /* nothing inside to mark */
     if (vm->ngray == vm->capgray) {
         int nc = vm->capgray ? vm->capgray * 2 : 256;
         Obj** g = (Obj**)realloc(vm->gray, sizeof(Obj*) * nc);
@@ -193,6 +194,17 @@ Value vm_make_array(VM* vm, int len) {
     return v;
 }
 
+Value vm_make_bytes(VM* vm, const void* data, int len) {
+    Value v; v.t = V_NULL; v.as.o = NULL;
+    if (len < 0) return v;
+    ObjBytes* b = (ObjBytes*)alloc_obj(vm, sizeof(ObjBytes) + (size_t)len, O_BYTES);
+    if (!b) return v;
+    b->len = len;
+    if (data) memcpy(b->items, data, (size_t)len); else memset(b->items, 0, (size_t)len);
+    v.t = V_OBJ; v.as.o = (Obj*)b;
+    return v;
+}
+
 /* makes room for one more item; 0 = out of memory */
 static int list_reserve(VM* vm, ObjList* l) {
     if (l->len < l->cap) return 1;
@@ -222,6 +234,7 @@ void ms_value_to_text(VM* vm, Value v, char* buf, int n) {
             Obj* o = v.as.o;
             if (o->type == O_STRING) snprintf(buf, n, "%s", ((ObjString*)o)->chars);
             else if (o->type == O_ARRAY) snprintf(buf, n, "Array[%d]", (int)((ObjArray*)o)->len);
+            else if (o->type == O_BYTES) snprintf(buf, n, "Byte[%d]", (int)((ObjBytes*)o)->len);
             else if (o->type == O_LIST) snprintf(buf, n, "List[%d]", (int)((ObjList*)o)->len);
             else if (o->type == O_DICT) snprintf(buf, n, "Dictionary[%d]", (int)((ObjDict*)o)->count);
             else if (o->type == O_CORO) snprintf(buf, n, "Coroutine");
@@ -522,14 +535,14 @@ static const struct { const char* pre; int k; } EX_MSGS[] = {
     {"null reference", EXK_NULLREF}, {"division by zero", EXK_DIVZERO}, {"key '", EXK_KEY}, {"invalid cast", EXK_CAST},
     {"Add: the key", EXK_ARG}, {"AddRange(null)", EXK_ARGNULL}, {"Insert: index", EXK_ARGRANGE},
     {"RemoveAt: index", EXK_ARGRANGE}, {"Substring(", EXK_ARGRANGE}, {"GetLength(", EXK_INDEX},
-    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT},
+    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT}, {"byte.Parse: ", EXK_FORMAT},
     {"the list was changed", EXK_INVOP}, {"a key was added to the dictionary", EXK_INVOP},
     {"Random.", EXK_ARGRANGE}, {"Replace: ", EXK_ARG}, {"ForegroundColor: ", EXK_ARG}, {"BackgroundColor: ", EXK_ARG},
     {"SetCursorPosition(", EXK_ARGRANGE}, {"StartCoroutine(null)", EXK_ARGNULL}, {"StopCoroutine(null)", EXK_ARGNULL},
 };
 static int ex_kind(const char* m) {
     if (!strncmp(m, "index ", 6)) return strstr(m, "outside the list") ? EXK_ARGRANGE : EXK_INDEX;
-    if (!strncmp(m, "int.Parse: ", 11) && strstr(m, "is outside int")) return EXK_OVERFLOW;
+    if ((!strncmp(m, "int.Parse: ", 11) || !strncmp(m, "byte.Parse: ", 12)) && strstr(m, "is outside ")) return EXK_OVERFLOW;
     for (size_t i = 0; i < sizeof EX_MSGS / sizeof EX_MSGS[0]; i++)
         if (!strncmp(m, EX_MSGS[i].pre, strlen(EX_MSGS[i].pre))) return EX_MSGS[i].k;
     return -1;
@@ -696,7 +709,7 @@ int vm_new_object(VM* vm, int cls, Value* out) {
 static const char* kind_name(int k) {
     switch (k) {
         case T_INT: return "int"; case T_FLOAT: return "float"; case T_BOOL: return "bool"; case T_STRING: return "string";
-        case T_CHAR: return "char"; case T_ENUM: return "an enum"; case T_CLASS: return "an object"; case T_STRUCT: return "a struct";
+        case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_ENUM: return "an enum"; case T_CLASS: return "an object"; case T_STRUCT: return "a struct";
         case T_ARRAY: return "an array"; case T_LIST: return "a List"; case T_DICT: return "a Dictionary";
         case T_FUNC: return "a delegate"; case T_CORO: return "a coroutine"; default: return "another type";
     }
@@ -707,7 +720,7 @@ static const char* value_kind_name(Value v) {
         case V_CHAR: return "a char";
         default:
             switch (v.as.o->type) {
-                case O_STRING: return "a string"; case O_ARRAY: return "an array"; case O_LIST: return "a List";
+                case O_STRING: return "a string"; case O_ARRAY: case O_BYTES: return "an array"; case O_LIST: return "a List";
                 case O_DICT: return "a Dictionary"; case O_CLOSURE: return "a delegate"; case O_CORO: return "a coroutine";
                 default: return "an object";
             }
@@ -725,6 +738,7 @@ int ms_set_field(VM* vm, Value obj, int i, Value v) {
     int ok;
     switch (f->kind) {
         case T_INT: case T_ENUM: ok = v.t == V_INT; break;
+        case T_BYTE: ok = v.t == V_INT && v.as.i >= 0 && v.as.i <= 255; break;
         case T_FLOAT: ok = v.t == V_FLOAT || v.t == V_INT; if (v.t == V_INT) { v.t = V_FLOAT; v.as.f = (float)v.as.i; } break;
         case T_BOOL: ok = v.t == V_BOOL; break;
         case T_CHAR: ok = v.t == V_CHAR; break;
@@ -744,7 +758,8 @@ int ms_set_field(VM* vm, Value obj, int i, Value v) {
                 v.as.o = cp;
             }
             break;
-        case T_ARRAY: ok = v.t == V_NULL || (obt == O_ARRAY && (((ObjArray*)v.as.o)->rows != 0) == (f->rank == 2)); break;
+        case T_ARRAY: ok = v.t == V_NULL || (f->elemKind == T_BYTE && f->rank != 2 ? obt == O_BYTES :
+                                             obt == O_ARRAY && (((ObjArray*)v.as.o)->rows != 0) == (f->rank == 2)); break;
         case T_LIST: ok = v.t == V_NULL || obt == O_LIST; break;
         case T_DICT: ok = v.t == V_NULL || obt == O_DICT; break;
         case T_FUNC: ok = v.t == V_NULL || obt == O_CLOSURE; break;
@@ -1212,13 +1227,15 @@ static int vm_run_loop(VM* vm, int startFp) {
                     sp[-2] = ((ObjDict*)ob)->entries[e].val; sp--;
                     NEXT;
                 }
-                int len = ob->type == O_ARRAY ? ((ObjArray*)ob)->len : ob->type == O_LIST ? ((ObjList*)ob)->len : ms_str_length((ObjString*)ob);
+                int len = ob->type == O_ARRAY ? ((ObjArray*)ob)->len : ob->type == O_LIST ? ((ObjList*)ob)->len :
+                          ob->type == O_BYTES ? ((ObjBytes*)ob)->len : ms_str_length((ObjString*)ob);
                 if (i < 0 || i >= len) {
                     char m[80]; snprintf(m, sizeof m, "index %d is outside the %s (length %d)", i,
-                                         ob->type == O_ARRAY ? "array" : ob->type == O_LIST ? "list" : "string", len); FAIL(m);
+                                         ob->type == O_ARRAY || ob->type == O_BYTES ? "array" : ob->type == O_LIST ? "list" : "string", len); FAIL(m);
                 }
                 if (ob->type == O_ARRAY) sp[-2] = ((ObjArray*)ob)->items[i];
                 else if (ob->type == O_LIST) sp[-2] = ((ObjList*)ob)->items[i];
+                else if (ob->type == O_BYTES) { sp[-2].t = V_INT; sp[-2].as.i = ((ObjBytes*)ob)->items[i]; }
                 else { sp[-2].t = V_CHAR; sp[-2].as.i = ms_str_char_at((ObjString*)ob, i); }
                 sp--;
                 NEXT;
@@ -1231,11 +1248,12 @@ static int vm_run_loop(VM* vm, int startFp) {
                     sp[-3] = sp[-1]; sp -= 2;
                     NEXT;
                 }
-                int len = ob->type == O_ARRAY ? ((ObjArray*)ob)->len : ((ObjList*)ob)->len;
+                int len = ob->type == O_ARRAY ? ((ObjArray*)ob)->len : ob->type == O_BYTES ? ((ObjBytes*)ob)->len : ((ObjList*)ob)->len;
                 if (i < 0 || i >= len) {
-                    char m[80]; snprintf(m, sizeof m, "index %d is outside the %s (length %d)", i, ob->type == O_ARRAY ? "array" : "list", len); FAIL(m);
+                    char m[80]; snprintf(m, sizeof m, "index %d is outside the %s (length %d)", i, ob->type == O_LIST ? "list" : "array", len); FAIL(m);
                 }
                 if (ob->type == O_ARRAY) ((ObjArray*)ob)->items[i] = sp[-1];
+                else if (ob->type == O_BYTES) ((ObjBytes*)ob)->items[i] = (uint8_t)sp[-1].as.i;
                 else { ((ObjList*)ob)->items[i] = sp[-1]; ((ObjList*)ob)->version++; }
                 sp[-3] = sp[-1]; sp -= 2;
                 NEXT;
@@ -1601,6 +1619,14 @@ static int vm_run_loop(VM* vm, int startFp) {
                 int kind = ARG();
                 int n = sp[-1].as.i;
                 if (n < 0) FAIL("array size cannot be negative");
+                if (kind == MS_KIND_BYTES) {             /* byte[]: up to 64 MB, a file read into memory */
+                    if (n > 64 * 1024 * 1024) FAIL("array too big");
+                    SYNC();
+                    Value b = vm_make_bytes(vm, NULL, n);
+                    if (b.t == V_NULL) FAIL("out of memory");
+                    sp[-1] = b;
+                    NEXT;
+                }
                 if (n > 4 * 1024 * 1024) FAIL("array too big");
                 SYNC();
                 ObjArray* a = (ObjArray*)alloc_obj(vm, sizeof(ObjArray) + sizeof(Value) * n, O_ARRAY);
@@ -1660,7 +1686,8 @@ static int vm_run_loop(VM* vm, int startFp) {
                 Obj* ob = sp[-1].as.o;
                 sp[-1].t = V_INT;
                 sp[-1].as.i = ob->type == O_ARRAY ? ((ObjArray*)ob)->len : ob->type == O_LIST ? ((ObjList*)ob)->len :
-                              ob->type == O_DICT ? ((ObjDict*)ob)->count : ms_str_length((ObjString*)ob);
+                              ob->type == O_DICT ? ((ObjDict*)ob)->count : ob->type == O_BYTES ? ((ObjBytes*)ob)->len :
+                              ms_str_length((ObjString*)ob);
                 break;
             }
             CASE(OP_STRLEN)
@@ -1748,6 +1775,15 @@ static int vm_run_loop(VM* vm, int startFp) {
                     case L_ADDRANGE: {            /* list, array-or-list: appends a copy of every item */
                         if (sp[-1].t != V_OBJ) FAIL("AddRange(null)");
                         Obj* src = sp[-1].as.o;
+                        if (src->type == O_BYTES) {   /* List<byte>.AddRange(byte[]) */
+                            ObjBytes* b = (ObjBytes*)src;
+                            for (int i = 0; i < b->len; i++) {
+                                if (!list_reserve(vm, l)) FAIL("out of memory");
+                                l->items[l->len].t = V_INT; l->items[l->len++].as.i = b->items[i];
+                            }
+                            sp -= 2;
+                            break;
+                        }
                         int n = src->type == O_ARRAY ? ((ObjArray*)src)->len : ((ObjList*)src)->len;
                         Value* items = src->type == O_ARRAY ? ((ObjArray*)src)->items : ((ObjList*)src)->items;
                         for (int i = 0; i < n; i++) {
