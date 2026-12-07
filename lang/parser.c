@@ -60,6 +60,7 @@ static const struct { const char* s; int k; } keywords[] = {
     {"abstract", TK_ABSTRACT}, {"virtual", TK_VIRTUAL}, {"override", TK_OVERRIDE}, {"sealed", TK_SEALED},
     {"interface", TK_INTERFACE}, {"base", TK_BASE}, {"is", TK_IS}, {"as", TK_AS},
     {"enum", TK_ENUM}, {"struct", TK_STRUCT},
+    {"try", TK_TRY}, {"catch", TK_CATCH}, {"finally", TK_FINALLY}, {"throw", TK_THROW},
 };
 
 /* $"...{x}...": end of the literal starting at p (p[0] == '$'), or NULL if it is not closed on this line.
@@ -690,6 +691,7 @@ static Expr* parse_primary_(P* p) {
         case TK_IDENT: e = mkexpr(p, E_NAME, t->line); e->name = t->start; e->nlen = t->len; return e;
         case TK_INTERP: return parse_interp(p, t);
         case TK_NEW: return parse_new(p, t->line);
+        case TK_THROW: e = mkexpr(p, E_THROW, t->line); e->a = parse_expr(p); return e;   /* x ?? throw new E() */
         case TK_LPAREN: e = parse_expr(p); expect(p, TK_RPAREN); return e;
         case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR:
             /* int.Parse(s), char.IsDigit(c), string.IsNullOrEmpty(s): the type works like a built-in class */
@@ -1112,6 +1114,47 @@ static Stmt* parse_stmt_(P* p) {
             if (!at(p, TK_SEMI)) s->e = parse_expr(p);
             expect(p, TK_SEMI);
             return s;
+        case TK_THROW:
+            next(p);
+            s = mkstmt(p, S_THROW, t->line);
+            if (!at(p, TK_SEMI)) s->e = parse_expr(p);
+            expect(p, TK_SEMI);
+            return s;
+        case TK_TRY: {
+            next(p);
+            s = mkstmt(p, S_TRY, t->line);
+            if (!at(p, TK_LBRACE)) fail(p->c, t->line, "'try' needs a block: try { ... }");
+            s->body = parse_block(p);
+            int ccap = 0;
+            while (at(p, TK_CATCH)) {
+                int cst = p->pos;
+                Token* ct = next(p);
+                Stmt* cc = mkstmt(p, S_CATCH, ct->line);
+                if (accept(p, TK_LPAREN)) {
+                    cc->tn = parse_type(p);
+                    if (at(p, TK_IDENT)) { Token* id = next(p); cc->name = id->start; cc->nlen = id->len; }
+                    expect(p, TK_RPAREN);
+                }
+                Token* w = peek(p);
+                if (w->kind == TK_IDENT && w->len == 4 && !memcmp(w->start, "when", 4)) {   /* catch (E e) when (cond) */
+                    next(p);
+                    expect(p, TK_LPAREN); cc->e = parse_expr(p); expect(p, TK_RPAREN);
+                }
+                if (!at(p, TK_LBRACE)) fail(p->c, ct->line, "'catch' needs a block: catch (Exception e) { ... }");
+                cc->body = parse_block(p);
+                sspan(p, cc, cst);
+                s->list = (Stmt**)arena_grow(p->c->A, s->list, s->n, &ccap, sizeof(Stmt*));
+                s->list[s->n++] = cc;
+            }
+            if (accept(p, TK_FINALLY)) {
+                if (!at(p, TK_LBRACE)) fail(p->c, t->line, "'finally' needs a block: finally { ... }");
+                s->els = parse_block(p);
+            }
+            if (!s->n && !s->els) fail(p->c, t->line, "'try' needs a 'catch' or a 'finally' after its block");
+            return s;
+        }
+        case TK_CATCH: fail(p->c, t->line, "'catch' without 'try' before it");
+        case TK_FINALLY: fail(p->c, t->line, "'finally' without 'try' before it");
         case TK_BREAK: next(p); expect(p, TK_SEMI); return mkstmt(p, S_BREAK, t->line);
         case TK_CONTINUE: next(p); expect(p, TK_SEMI); return mkstmt(p, S_CONTINUE, t->line);
         default:
@@ -1255,6 +1298,7 @@ static Stmt* arrow_body(P* p, int isVoid) {
     Stmt* body = mkstmt(p, S_BLOCK, t->line);
     Stmt* one = mkstmt(p, isVoid ? S_EXPR : S_RETURN, t->line);
     one->e = parse_expr(p);
+    if (one->e->k == E_THROW) { one->k = S_THROW; one->e = one->e->a; }     /* => throw new NotImplementedException(); */
     expect(p, TK_SEMI);
     body->list = (Stmt**)nw(p, sizeof(Stmt*));
     body->list[0] = one; body->n = 1;

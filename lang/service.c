@@ -21,14 +21,14 @@ static int is_id(int c) { return isalnum(c) || c == '_'; }
 static const char* KEYWORDS[] = {
     "var", "int", "float", "bool", "char", "string", "new", "null", "true", "false",
     "if", "else", "for", "foreach", "in", "while", "do", "switch", "break", "continue", "return", "ref", "out",
-    "List", "Dictionary",
+    "try", "catch", "finally", "throw", "List", "Dictionary",
 };
 
 static const char* COLOR_KEYWORDS[] = {
-    "abstract", "as", "base", "break", "case", "class", "const", "continue", "default", "do", "else", "enum", "false",
-    "for", "foreach", "get", "if", "in", "interface", "internal", "is", "namespace", "new", "null", "out", "override",
-    "private", "protected", "public", "readonly", "ref", "return", "sealed", "set", "static", "struct", "switch",
-    "this", "true", "using", "value", "virtual", "while", "yield",
+    "abstract", "as", "base", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum",
+    "false", "finally", "for", "foreach", "get", "if", "in", "interface", "internal", "is", "namespace", "new", "null",
+    "out", "override", "private", "protected", "public", "readonly", "ref", "return", "sealed", "set", "static",
+    "struct", "switch", "this", "throw", "true", "try", "using", "value", "virtual", "when", "while", "yield",
 };
 
 static const char* TYPE_WORDS[] = {

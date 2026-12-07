@@ -78,7 +78,141 @@ static void repl_expr(C* c, Expr* e) {
     if (t->k != T_VOID) emit_op2(c, OP_CALLN, c->replPrint, 1);
 }
 
-static void push_loop(C* c, Loop* l, int contTarget) { memset(l, 0, sizeof *l); l->contTarget = contTarget; l->prev = c->loop; c->loop = l; }
+static void push_loop(C* c, Loop* l, int contTarget) {
+    memset(l, 0, sizeof *l); l->contTarget = contTarget; l->prev = c->loop; c->loop = l;
+    l->tryc = c->tryc; l->inFinally = c->inFinally;
+}
+
+/* ---------- try / catch / finally ---------- */
+int exception_class(C* c) {
+    for (int i = 0; i < c->nclasses; i++)
+        if (nameeq(c->classes[i].name, c->classes[i].nlen, "Exception", 9) && !c->classes[i].isStruct && !c->classes[i].isEnum &&
+            !c->classes[i].isInterface) return i;
+    return -1;
+}
+void need_exception(C* c, Type* t, int line, const char* what) {
+    if (t->k == T_NULL) return;
+    int e = exception_class(c);
+    if (t->k != T_CLASS || e < 0 || !t->isa || !t->isa[e])
+        cfail(c, line, "%s needs an exception (Exception or a class derived from it), not %s", what, type_name(c, t));
+}
+void compile_throw(C* c, Expr* ex, int line) {
+    Type* t = compile_expr(c, ex);
+    c->line = line;
+    need_exception(c, t, line, "'throw'");
+    emit_op1(c, OP_THROW, 0);
+}
+static void add_handler(C* c, int start, int end, int target) {
+    Func* f = c->fn;
+    if (end <= start) return;
+    int32_t* h = (int32_t*)realloc(f->handlers, sizeof(int32_t) * 3 * (size_t)(f->nhandlers + 1));
+    if (!h) cfail(c, c->line, "out of memory");
+    f->handlers = h;
+    h += 3 * f->nhandlers++;
+    h[0] = start; h[1] = end; h[2] = target;
+}
+/* runs the finally code of t and comes back here */
+static void call_finally(C* c, TryCtx* t) {
+    emit_op1(c, OP_ICONST, 0);
+    int at = c->fn->len - 1;
+    emit_op1(c, OP_STORE, t->finSlot); emit_pop(c);
+    if (t->nj >= 128) cfail(c, c->line, "too many ways out of one 'try' block");
+    t->jumps[t->nj++] = emit_jump(c, OP_JMP);
+    c->fn->code[at] = code_label(c);
+}
+/* leaving the try blocks from the innermost one down to (not including) stop: their finally code runs on the way out */
+static void leave_trys(C* c, TryCtx* stop) {
+    for (TryCtx* t = c->tryc; t && t != stop; t = t->prev) call_finally(c, t);
+}
+
+static void compile_try(C* c, Stmt* s) {
+    int ns = c->nextSlot;
+    int exc = exception_class(c);
+    if (exc < 0) cfail(c, s->line, "'try' needs the class Exception, and there is none");
+    c->tryNest++;
+    TryCtx tc;
+    memset(&tc, 0, sizeof tc);
+    tc.prev = c->tryc;
+    if (s->els) { tc.finSlot = alloc_temp(c); c->tryc = &tc; }
+    int start = code_label(c);
+    compile_stmt(c, s->body);
+    int endTry = code_label(c);
+    int out[64], nout = 0;                              /* jumps past the catches */
+    if (s->n) {
+        if (s->n > 60) cfail(c, s->line, "too many 'catch' clauses");
+        out[nout++] = emit_jump(c, OP_JMP);
+        add_handler(c, start, endTry, code_label(c));
+        int ex = alloc_temp(c);
+        emit_op1(c, OP_STORE, ex); emit_pop(c);
+        Type** seen = (Type**)arena_alloc(&c->A, sizeof(Type*) * (size_t)s->n);
+        for (int i = 0; i < s->n; i++) {
+            Stmt* cc = s->list[i];
+            c->line = cc->line;
+            Type* ct = cc->tn ? resolve_typenode(c, cc->tn, 0) : c->classes[exc].type;
+            if (cc->tn) need_exception(c, ct, cc->line, "'catch'");
+            if (ct->k == T_NULL) cfail(c, cc->line, "'catch' needs an exception type");
+            for (int j = 0; j < i; j++)
+                if (!s->list[j]->e && ct->isa[seen[j]->cls])
+                    cfail(c, cc->line, "this 'catch' is never reached: the 'catch' above already catches every %s",
+                          type_name(c, seen[j]));
+            seen[i] = ct;
+            int jnext = -1, jwhen = -1;
+            if (ct->cls != exc) {
+                emit_op1(c, OP_LOAD, ex);
+                emit_op2(c, OP_ISINST, ct->cls, 0);
+                jnext = emit_jump(c, OP_JZ);
+            }
+            int nl = c->nlocals;
+            if (cc->name) {
+                emit_op1(c, OP_LOAD, ex);
+                int slot = declare_local(c, cc->name, cc->nlen, ct, cc->line);
+                init_local(c, slot, c->lastBoxed);
+            }
+            if (cc->e) { cond_expr(c, cc->e, "'when' condition"); jwhen = emit_jump(c, OP_JZ); }
+            int sc = c->catchSlot;
+            c->catchSlot = ex + 1;
+            compile_stmt(c, cc->body);
+            c->catchSlot = sc;
+            c->nlocals = nl;
+            out[nout++] = emit_jump(c, OP_JMP);
+            if (jnext >= 0) patch_jump(c, jnext);
+            if (jwhen >= 0) patch_jump(c, jwhen);
+        }
+        c->line = s->line;
+        emit_op1(c, OP_LOAD, ex);                       /* no catch fits: on to the try blocks around */
+        emit_op1(c, OP_THROW, 1);
+    }
+    for (int i = 0; i < nout; i++) patch_jump(c, out[i]);
+    if (s->els) {
+        int endFin = code_label(c);
+        c->tryc = tc.prev;
+        c->line = s->line;
+        emit_op1(c, OP_ICONST, 0);                      /* the normal way out: on after the finally code */
+        int atEnd = c->fn->len - 1;
+        emit_op1(c, OP_STORE, tc.finSlot); emit_pop(c);
+        int fin = code_label(c);
+        for (int i = 0; i < tc.nj; i++) patch_jump(c, tc.jumps[i]);
+        int sc = c->catchSlot;
+        c->inFinally++; c->catchSlot = 0;
+        compile_stmt(c, s->els);
+        c->inFinally--; c->catchSlot = sc;
+        c->line = s->line;
+        emit_op1(c, OP_JIND, tc.finSlot);
+        add_handler(c, start, endFin, code_label(c));   /* an exception: the finally code, then on to the blocks around */
+        int ex2 = alloc_temp(c);
+        emit_op1(c, OP_STORE, ex2); emit_pop(c);
+        emit_op1(c, OP_ICONST, 0);
+        int atRe = c->fn->len - 1;
+        emit_op1(c, OP_STORE, tc.finSlot); emit_pop(c);
+        emit_jump_back(c, OP_JMP, fin);
+        c->fn->code[atRe] = code_label(c);
+        emit_op1(c, OP_LOAD, ex2);
+        emit_op1(c, OP_THROW, 1);
+        c->fn->code[atEnd] = code_label(c);
+    }
+    c->tryNest--;
+    c->nextSlot = ns;
+}
 static void pop_loop(C* c) {
     Loop* l = c->loop;
     for (int i = 0; i < l->nb; i++) patch_jump(c, l->breaks[i]);
@@ -173,12 +307,26 @@ void compile_stmt(C* c, Stmt* s) {
             c->nlocals = nl; c->nextSlot = ns;
             return;
         }
+        case S_TRY: compile_try(c, s); return;
+        case S_CATCH: cfail(c, s->line, "internal error: catch outside try");
+        case S_THROW: {
+            if (!s->e) {
+                if (!c->catchSlot) cfail(c, s->line, "'throw;' without an exception can only be used inside 'catch'");
+                emit_op1(c, OP_LOAD, c->catchSlot - 1);
+                emit_op1(c, OP_THROW, 1);
+                return;
+            }
+            compile_throw(c, s->e, s->line);
+            return;
+        }
         case S_YIELDBREAK:
             if (!c->isIter) cfail(c, s->line, "'yield' can only be used in a method that returns IEnumerator");
+            if (c->tryNest) cfail(c, s->line, "'yield' cannot be used inside try, catch or finally (yet)");
             emit_op(c, OP_RET);
             return;
         case S_YIELD: {
             if (!c->isIter) cfail(c, s->line, "'yield' can only be used in a method that returns IEnumerator");
+            if (c->tryNest) cfail(c, s->line, "'yield' cannot be used inside try, catch or finally (yet)");
             Expr* y = s->e;
             if (y->k == E_NULL || y->k == E_INT) { emit_op1(c, OP_YIELD, Y_NEXT); return; }     /* yield return null / 0: next frame */
             if (y->k == E_NEW && y->tn->base == TK_IDENT) {
@@ -203,27 +351,41 @@ void compile_stmt(C* c, Stmt* s) {
         }
         case S_RETURN:
             if (c->isIter) cfail(c, s->line, "a coroutine cannot use 'return'; use 'yield break' to stop it");
+            if (c->inFinally) cfail(c, s->line, "'return' cannot leave a 'finally' block");
             if (c->isCtor) {
                 if (s->e) cfail(c, s->line, "a constructor cannot return a value");
+                leave_trys(c, NULL);
                 emit_op1(c, OP_LOAD, 0); emit_op(c, OP_RETV);
             } else if (c->retType->k == T_VOID) {
                 if (s->e) cfail(c, s->line, "a void method cannot return a value");
+                leave_trys(c, NULL);
                 emit_op(c, OP_RET);
             } else {
                 if (!s->e) cfail(c, s->line, "this method must return a %s", type_name(c, c->retType));
                 expr_to(c, s->e, c->retType, s->line, "return value");
+                if (c->tryc) {                          /* the finally code runs between: the value waits in a variable */
+                    int ns = c->nextSlot, t = alloc_temp(c);
+                    emit_op1(c, OP_STORE, t); emit_pop(c);
+                    leave_trys(c, NULL);
+                    emit_op1(c, OP_LOAD, t);
+                    c->nextSlot = ns;
+                }
                 emit_op(c, OP_RETV);
             }
             return;
         case S_BREAK:
             if (!c->loop) cfail(c, s->line, "'break' outside of a loop");
+            if (c->loop->inFinally != c->inFinally) cfail(c, s->line, "'break' cannot leave a 'finally' block");
             if (c->loop->nb >= 128) cfail(c, s->line, "too many 'break' statements in one loop");
+            leave_trys(c, c->loop->tryc);
             c->loop->breaks[c->loop->nb++] = emit_jump(c, OP_JMP);
             return;
         case S_CONTINUE: {
             Loop* l = c->loop;
             while (l && l->isSwitch) l = l->prev;
             if (!l) cfail(c, s->line, "'continue' outside of a loop");
+            if (l->inFinally != c->inFinally) cfail(c, s->line, "'continue' cannot leave a 'finally' block");
+            leave_trys(c, l->tryc);
             if (l->contTarget >= 0) emit_jump_back(c, OP_JMP, l->contTarget);
             else {
                 if (l->nc >= 128) cfail(c, s->line, "too many 'continue' statements in one loop");
@@ -357,7 +519,14 @@ static int can_end(Stmt* s, Flow* f) {
         case S_BLOCK:
             for (int i = 0; i < s->n; i++) if (!can_end(s->list[i], f)) return 0;  /* the rest cannot be reached */
             return 1;
-        case S_RETURN: case S_YIELDBREAK: return 0;
+        case S_RETURN: case S_YIELDBREAK: case S_THROW: return 0;
+        case S_TRY: {
+            /* the end is reached when the try block or a catch can end, and then the finally block too */
+            int end = can_end(s->body, f);
+            for (int i = 0; i < s->n; i++) if (can_end(s->list[i]->body, f)) end = 1;
+            if (s->els && !can_end(s->els, f)) return 0;
+            return end;
+        }
         case S_BREAK: f->brk = 1; return 0;
         case S_CONTINUE: f->cont = 1; return 0;
         case S_IF: {
@@ -432,6 +601,14 @@ static int da(C* c, Stmt* s, OutChk* k, int in) {
             if (!in && !expr_sets(s->e, k->n, k->l))
                 cfail(c, s->line, "'out' parameter '%.*s' must get a value before 'return'", k->l, k->n);
             return 1;
+        case S_THROW: return 1;
+        case S_TRY: {
+            /* a catch may start anywhere in the try block: it only knows what was set before it; finally counts after */
+            int r = da(c, s->body, k, in);
+            for (int i = 0; i < s->n; i++) r &= da(c, s->list[i]->body, k, in);
+            if (s->els) r |= da(c, s->els, k, in);
+            return r;
+        }
         case S_BREAK: k->brkAll &= in; k->hasBrk = 1; return 1;
         case S_CONTINUE: k->contAll &= in; k->hasCont = 1; return 1;
         case S_IF:

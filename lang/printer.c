@@ -286,6 +286,7 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
                 putc_(b, ' '); put(b, e->name, e->nlen);
             } else expr(b, e->a, P_UNARY, level);
             break;
+        case E_THROW: puts_(b, "throw "); expr(b, e->a, P_ASSIGN, level); break;
         case E_LAMBDA:
             if (e->nparams == 1 && !e->params[0].tn) put(b, e->params[0].name, e->params[0].nlen);
             else {
@@ -320,6 +321,12 @@ static void block(MsBuf* b, Stmt* s, int level) {     /* '{' here, '}' on its ow
 static void body(MsBuf* b, Stmt* s, int level) {
     if (s->k == S_BLOCK) { putc_(b, ' '); block(b, s, level); }
     else { putc_(b, '\n'); indent(b, level + 1); stmt(b, s, level + 1); }
+}
+
+/* the expression of a '=> ...' body (its one made-up statement): 'throw x' for an S_THROW */
+static void arrow_expr(MsBuf* b, Stmt* one, int level) {
+    if (one->k == S_THROW) puts_(b, "throw ");
+    expr(b, one->e, P_ASSIGN, level);
 }
 
 static void var_decl(MsBuf* b, Stmt* s, int level) {   /* without ';' (also used in for (...)) */
@@ -390,6 +397,26 @@ static void stmt(MsBuf* b, Stmt* s, int level) {
         case S_CONTINUE: puts_(b, "continue;"); break;
         case S_YIELD: puts_(b, "yield return "); expr(b, s->e, P_ASSIGN, level); putc_(b, ';'); break;
         case S_YIELDBREAK: puts_(b, "yield break;"); break;
+        case S_THROW:
+            puts_(b, "throw");
+            if (s->e) { putc_(b, ' '); expr(b, s->e, P_ASSIGN, level); }
+            putc_(b, ';');
+            break;
+        case S_TRY:
+            puts_(b, "try "); block(b, s->body, level);
+            for (int i = 0; i < s->n; i++) {
+                Stmt* cc = s->list[i];
+                puts_(b, " catch");
+                if (cc->tn) {
+                    puts_(b, " ("); ms_print_type(b, cc->tn);
+                    if (cc->name) { putc_(b, ' '); put(b, cc->name, cc->nlen); }
+                    putc_(b, ')');
+                }
+                if (cc->e) { puts_(b, " when ("); expr(b, cc->e, P_ASSIGN, level); putc_(b, ')'); }
+                putc_(b, ' '); block(b, cc->body, level);
+            }
+            if (s->els) { puts_(b, " finally "); block(b, s->els, level); }
+            break;
         default: puts_(b, "/* ? */"); break;
     }
 }
@@ -434,7 +461,7 @@ static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
     params(b, m->params, m->nparams);
     if (m->baseCall) { puts_(b, m->thisCall ? " : this(" : " : base("); args(b, m->baseCall->args, m->baseCall->nargs, ml); putc_(b, ')'); }
     if (!m->body) puts_(b, ";");
-    else if (m->exprBody) { puts_(b, " => "); expr(b, m->body->list[0]->e, P_ASSIGN, ml); putc_(b, ';'); }
+    else if (m->exprBody) { puts_(b, " => "); arrow_expr(b, m->body->list[0], ml); putc_(b, ';'); }
     else { putc_(b, ' '); block(b, m->body, ml); }
     putc_(b, '\n');
 }
@@ -442,7 +469,7 @@ static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
 static void accessor(MsBuf* b, int ac, const char* name, Stmt* body, int ex, int ml) {
     putc_(b, ' '); access(b, ac); puts_(b, name);
     if (!body) putc_(b, ';');
-    else if (ex) { puts_(b, " => "); expr(b, body->list[0]->e, P_ASSIGN, ml); putc_(b, ';'); }
+    else if (ex) { puts_(b, " => "); arrow_expr(b, body->list[0], ml); putc_(b, ';'); }
     else { putc_(b, ' '); block(b, body, ml); }
 }
 
@@ -451,7 +478,7 @@ static void property(MsBuf* b, ClassDecl* cd, PropDecl* p, int ci) {
     indent(b, ml);
     modifiers(b, cd, p->access, p->isStatic, p->kind);
     ms_print_type(b, p->tn); putc_(b, ' '); put(b, p->name, p->nlen);
-    if (p->arrow) { puts_(b, " => "); expr(b, p->getBody->list[0]->e, P_ASSIGN, ml); puts_(b, ";\n"); return; }
+    if (p->arrow) { puts_(b, " => "); arrow_expr(b, p->getBody->list[0], ml); puts_(b, ";\n"); return; }
     puts_(b, " {");
     if (p->hasGet) accessor(b, p->getAccess, "get", p->getBody, p->getExpr, ml);
     if (p->hasSet) accessor(b, p->setAccess, "set", p->setBody, p->setExpr, ml);

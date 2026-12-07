@@ -1,0 +1,23 @@
+a
+caught boom
+fin
+IndexOutOfRangeException: index 5 is outside the array (length 2)
+DivideByZeroException: division by zero
+NRE null reference (Length of a null string)
+int.Parse: 'abc' is not a whole number
+no key
+F finally 3
+30
+F finally -2
+my -2
+deep
+i 0
+loop fin 0
+loop fin 1
+loop fin 2
+rethrow
+inner fin
+outer inner
+Value cannot be null. (Parameter 'name') | name
+Exception of type 'Exception' was thrown.
+end

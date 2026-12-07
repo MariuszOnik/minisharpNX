@@ -1,0 +1,1 @@
+compile error: line 4: 'yield' cannot be used inside try, catch or finally (yet)

@@ -451,29 +451,30 @@ Type* compile_expr(C* c, Expr* e) {
                 Expr ce; Type* rt;
                 if (condCall) { ce = *ca; ce.a = &mf; rt = compile_call(c, &ce); } else rt = compile_expr(c, &mf);
                 if (rt->k == T_VOID) cfail(c, e->line, "'?\?' needs a value on its left");
-                Type* bt = e->b->k == E_LAMBDA ? rt : peek_type(c, e->b);
+                Type* bt = e->b->k == E_LAMBDA || e->b->k == E_THROW ? rt : peek_type(c, e->b);
                 Type* T = assignable(bt, rt) ? rt : assignable(rt, bt) ? bt : NULL;
                 if (!T) cfail(c, e->line, "'?\?' needs both sides of the same type (%s vs %s)", type_name(c, rt), type_name(c, bt));
                 coerce(c, rt, T, e->line, "'?\?'");
                 int jend = emit_jump(c, type_isref(rt) ? OP_JNNULL : OP_JMP);    /* a null result also takes the right side */
                 patch_jump(c, jnull);
-                expr_to(c, e->b, T, e->line, "right side of '?\?'");
+                expr_or_throw(c, e->b, T, e->line, "right side of '?\?'");
                 patch_jump(c, jend);
                 return T;
             }
             Type* lt = peek_type(c, e->a);
-            Type* rt = e->b->k == E_LAMBDA ? lt : peek_type(c, e->b);
+            Type* rt = e->b->k == E_LAMBDA || e->b->k == E_THROW ? lt : peek_type(c, e->b);
             if (!type_isref(lt)) cfail(c, e->line, "the left side of '?\?' must be something that can be null, not %s", type_name(c, lt));
             Type* t = lt->k == T_NULL ? rt : assignable(rt, lt) ? lt : assignable(lt, rt) ? rt : NULL;
             if (!t) cfail(c, e->line, "'?\?' needs both sides of the same type (%s vs %s)", type_name(c, lt), type_name(c, rt));
             compile_expr(c, e->a);
             c->line = e->line;
             int j = emit_jump(c, OP_JNNULL);
-            expr_to(c, e->b, t, e->line, "right side of '?\?'");
+            expr_or_throw(c, e->b, t, e->line, "right side of '?\?'");
             patch_jump(c, j);
             return t;
         }
         case E_SEQ: cfail(c, e->line, "a list with ',' is allowed only in the first and the last part of 'for'");
+        case E_THROW: cfail(c, e->line, "'throw' can be a value only after '?\?', in '?:' or after '=>'");
         case E_NULL: emit_op(c, OP_NULL); return &tNull;
         case E_STRING: emit_op1(c, OP_SCONST, add_string(c, e->name, e->nlen)); return &tString;
         case E_INTERP: {                        /* $"a{x}b" is "a" + x + "b"; it starts with a text piece, so a null string gives "" */
@@ -863,8 +864,10 @@ Type* compile_expr(C* c, Expr* e) {
         case E_COND: {
             Type* ct = compile_expr(c, e->a);
             need_bool(c, ct, e->line, "condition of '?:'");
-            Type* tb = peek_type(c, e->b);
-            Type* tc = peek_type(c, e->c);
+            if (e->b->k == E_THROW && e->c->k == E_THROW) cfail(c, e->line, "only one side of '?:' can be 'throw'");
+            Type* tb = e->b->k == E_THROW ? NULL : peek_type(c, e->b);
+            Type* tc = e->c->k == E_THROW ? tb : peek_type(c, e->c);
+            if (!tb) tb = tc;
             Type* t;
             if (tb == tc) t = tb;
             else if (type_isnum(tb) && type_isnum(tc)) t = (tb->k == T_FLOAT || tc->k == T_FLOAT) ? &tFloat : &tInt;
@@ -876,10 +879,10 @@ Type* compile_expr(C* c, Expr* e) {
             if (t->k == T_VOID) cfail(c, e->line, "'?:' branches cannot be void");
             c->line = e->line;
             int jz = emit_jump(c, OP_JZ);
-            expr_to(c, e->b, t, e->line, "'?:'");
+            expr_or_throw(c, e->b, t, e->line, "'?:'");
             int je = emit_jump(c, OP_JMP);
             patch_jump(c, jz);
-            expr_to(c, e->c, t, e->line, "'?:'");
+            expr_or_throw(c, e->c, t, e->line, "'?:'");
             patch_jump(c, je);
             return t;
         }

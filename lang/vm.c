@@ -117,6 +117,7 @@ static MS_COLD void collect(VM* vm) {
     for (int i = 0; i < vm->p->nstatics; i++) mark_value(vm, vm->statics[i]);
     for (int i = 0; i < vm->ncoros; i++) { Value v; v.t = V_OBJ; v.as.o = (Obj*)vm->coros[i]; mark_value(vm, v); }
     for (int i = 0; i < vm->nkept; i++) mark_value(vm, vm->kept[i]);
+    mark_value(vm, vm->pendingEx);
     for (int i = 0; i < vm->fp; i++)
         if (vm->frames[i].clo) { Value v; v.t = V_OBJ; v.as.o = vm->frames[i].clo; mark_value(vm, v); }
     while (vm->ngray > 0) {
@@ -506,7 +507,134 @@ static MS_COLD void enum_text(Program* P, int ci, int32_t v, char* buf, int n) {
     snprintf(buf, n, "%d", (int)v);
 }
 
+/* ================= exceptions ================= */
+/* The exception classes are C# text (lib/exception.c, or the program's own class of that name). A runtime error of
+ * the VM or of a built-in function becomes one of them (sys_throw), chosen by the start of its message; errors not in
+ * the table (out of memory, stack overflow, Stop, internal errors) cannot be caught. */
+enum { EXK_EXCEPTION, EXK_NULLREF, EXK_INDEX, EXK_ARGRANGE, EXK_ARG, EXK_ARGNULL, EXK_DIVZERO, EXK_KEY, EXK_CAST,
+       EXK_INVOP, EXK_FORMAT, EXK_OVERFLOW, EXK_COUNT };
+static const char* const EX_NAMES[EXK_COUNT] = {
+    "Exception", "NullReferenceException", "IndexOutOfRangeException", "ArgumentOutOfRangeException", "ArgumentException",
+    "ArgumentNullException", "DivideByZeroException", "KeyNotFoundException", "InvalidCastException",
+    "InvalidOperationException", "FormatException", "OverflowException"
+};
+static const struct { const char* pre; int k; } EX_MSGS[] = {
+    {"null reference", EXK_NULLREF}, {"division by zero", EXK_DIVZERO}, {"key '", EXK_KEY}, {"invalid cast", EXK_CAST},
+    {"Add: the key", EXK_ARG}, {"AddRange(null)", EXK_ARGNULL}, {"Insert: index", EXK_ARGRANGE},
+    {"RemoveAt: index", EXK_ARGRANGE}, {"Substring(", EXK_ARGRANGE}, {"GetLength(", EXK_INDEX},
+    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT},
+    {"the list was changed", EXK_INVOP}, {"a key was added to the dictionary", EXK_INVOP},
+    {"Random.", EXK_ARGRANGE}, {"Replace: ", EXK_ARG}, {"ForegroundColor: ", EXK_ARG}, {"BackgroundColor: ", EXK_ARG},
+    {"SetCursorPosition(", EXK_ARGRANGE}, {"StartCoroutine(null)", EXK_ARGNULL}, {"StopCoroutine(null)", EXK_ARGNULL},
+};
+static int ex_kind(const char* m) {
+    if (!strncmp(m, "index ", 6)) return strstr(m, "outside the list") ? EXK_ARGRANGE : EXK_INDEX;
+    if (!strncmp(m, "int.Parse: ", 11) && strstr(m, "is outside int")) return EXK_OVERFLOW;
+    for (size_t i = 0; i < sizeof EX_MSGS / sizeof EX_MSGS[0]; i++)
+        if (!strncmp(m, EX_MSGS[i].pre, strlen(EX_MSGS[i].pre))) return EX_MSGS[i].k;
+    return -1;
+}
+
+/* the exception classes of the running program and the slots of Exception's fields __message and __error */
+static void ex_lookup(VM* vm) {
+    Program* P = vm->p;
+    if (vm->exProg == P) return;
+    vm->exProg = P;
+    for (int k = 0; k < EXK_COUNT; k++) {
+        vm->exCls[k] = -1;
+        for (int i = 0; i < P->nclasses; i++)
+            if (!strcmp(P->classes[i].name, EX_NAMES[k]) && !P->classes[i].isStruct) { vm->exCls[k] = i; break; }
+    }
+    vm->exMsg = vm->exErr = -1;
+    int e = vm->exCls[EXK_EXCEPTION];
+    for (int f = 0; e >= 0 && f < P->classes[e].nfields; f++) {
+        const char* n = P->strings[P->classes[e].fi[f].name]->chars;
+        if (!strcmp(n, "__message")) vm->exMsg = f;
+        else if (!strcmp(n, "__error")) vm->exErr = f;
+    }
+}
+static int is_exception(VM* vm, Value v) {
+    ex_lookup(vm);
+    int e = vm->exCls[EXK_EXCEPTION];
+    return e >= 0 && v.t == V_OBJ && v.as.o->type == O_INSTANCE && vm->p->classes[((ObjInstance*)v.as.o)->cls].isa[e];
+}
+
+/* "MyError: what happened" (the message field, or the default text of new Exception()) */
+static void ex_describe(VM* vm, ObjInstance* in, char* out, int cap) {
+    const char* cls = vm->p->classes[in->cls].name;
+    Value m = vm->exMsg >= 0 ? in->fields[vm->exMsg] : (Value){ .t = V_NULL };
+    if (m.t == V_OBJ) snprintf(out, cap, "%s: %s", cls, ((ObjString*)m.as.o)->chars);
+    else snprintf(out, cap, "%s: Exception of type '%s' was thrown.", cls, cls);
+}
+
+/* a runtime error (vm->err already has its text with the line) as an exception: 1 = vm->pendingEx is set */
+static MS_COLD int sys_throw(VM* vm, const char* msg) {
+    int k = ex_kind(msg);
+    if (k < 0) return 0;
+    ex_lookup(vm);
+    int ci = vm->exCls[k], e = vm->exCls[EXK_EXCEPTION];
+    if (ci < 0 || e < 0 || vm->exMsg < 0 || vm->exErr < 0 || !vm->p->classes[ci].isa[e] || vm->sp + 8 >= MS_STACK) return 0;
+    Obj* o = new_instance(vm, ci);
+    if (!o) return 0;
+    Value* root = &vm->stack[vm->sp++];
+    root->t = V_OBJ; root->as.o = o;                    /* safe from the collector while the strings are made */
+    Value m = vm_make_string(vm, msg, (int)strlen(msg));
+    if (m.t != V_NULL) ((ObjInstance*)root->as.o)->fields[vm->exMsg] = m;
+    Value w = m.t == V_NULL ? m : vm_make_string(vm, vm->err, (int)strlen(vm->err));
+    vm->sp--;
+    if (w.t == V_NULL) return 0;
+    ((ObjInstance*)root->as.o)->fields[vm->exErr] = w;
+    vm->pendingEx = *root;
+    return 1;
+}
+
+/* Finds a catch for vm->pendingEx in the frames of this vm_run (from the top down to startFp). Found: the frames above
+ * it are dropped, its stack is emptied to the locals, the exception is pushed and its ip is the handler; returns 1. */
+static MS_COLD int ex_unwind(VM* vm, int startFp) {
+    for (int f = vm->fp - 1; f >= startFp; f--) {
+        Frame* hf = &vm->frames[f];
+        Func* fn = hf->f;
+        int pc = hf->ip - 1;
+        for (int h = 0; h < fn->nhandlers; h++) {
+            int32_t* H = fn->handlers + 3 * h;
+            if (pc < H[0] || pc >= H[1]) continue;
+            vm->fp = f + 1;
+            vm->sp = hf->base + fn->nlocals;
+            vm->stack[vm->sp++] = vm->pendingEx;
+            hf->ip = H[2];
+            vm->pendingEx.t = V_NULL; vm->pendingEx.as.o = NULL;
+            vm->err[0] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int vm_run(VM* vm, int startFp);
+
+/* An exception nobody caught, whose class overrides Message (ArgumentException adds "(Parameter 'x')"): the error
+ * text uses that Message. Called where the host gets the error (the outermost vm_run). */
+static MS_COLD void ex_final_text(VM* vm) {
+    Value ex = vm->pendingEx;
+    if (!is_exception(vm, ex) || vm->exMsg < 0) return;
+    ObjInstance* in = INST(ex);
+    int f = -1;
+    for (int k = in->cls; k >= 0 && f < 0; k = vm->p->classes[k].base)       /* the override nearest to the class */
+        for (int j = 0; j < vm->p->classes[k].nmeth && f < 0; j++)
+            if (!strcmp(vm->p->strings[vm->p->classes[k].meth[j].name]->chars, "get_Message")) f = vm->p->classes[k].meth[j].func;
+    if (f < 0) return;
+    char saved[256];
+    snprintf(saved, sizeof saved, "%s", vm->err);
+    Value r; r.t = V_NULL; r.as.o = NULL;
+    int ok = vm_call_args(vm, f, &ex, 1, &r) == 1;
+    vm->pendingEx = ex;
+    snprintf(vm->err, sizeof vm->err, "%s", saved);
+    Value raw = in->fields[vm->exMsg];
+    if (!ok || r.t != V_OBJ || (raw.t == V_OBJ && !strcmp(STR(raw)->chars, STR(r)->chars))) return;
+    const char* cut = strstr(saved, "): ");                 /* "line 4 (P.Load): ..." */
+    if (cut) snprintf(vm->err, sizeof vm->err, "%.*s: %s: %.150s", (int)(cut + 1 - saved), saved,
+                      vm->p->classes[in->cls].name, STR(r)->chars);
+}
 
 int vm_call(VM* vm, int func) {
     if (vm->waitInput) { snprintf(vm->err, sizeof vm->err, "the program is waiting for input (vm_resume_input)"); return 0; }
@@ -877,6 +1005,7 @@ static int vm_run_loop(VM* vm, int startFp);
 /* vm->depth tells Console.ReadLine whether it may stop the VM: only in code the host runs directly, not in a
  * lambda called by a built-in function (Sort, Find), a ToString() or a coroutine, which run nested here */
 static int vm_run(VM* vm, int startFp) {
+    vm->pendingEx.t = V_NULL; vm->pendingEx.as.o = NULL;     /* nothing is being thrown when code starts running */
     vm->depth++;
     int r = vm_run_loop(vm, startFp);
     vm->depth--;
@@ -920,8 +1049,11 @@ static int vm_run_loop(VM* vm, int startFp) {
     int ip = fr->ip;
 
 #define SYNC() (vm->sp = (int)(sp - stack), fr->ip = ip)
-#define FAIL(msg) do { SYNC(); runtime_error(vm, fr, ip, msg); vm->fp = startFp; return 0; } while (0)
-#define FAILED() do { vm->fp = startFp; return 0; } while (0)   /* vm->err is already set (or quit) */
+/* FAIL: a runtime error; one that is an exception (sys_throw) goes to a catch if there is one */
+#define FAIL(msg) do { SYNC(); runtime_error(vm, fr, ip, msg); if (sys_throw(vm, msg)) goto throw_now; vm->fp = startFp; return 0; } while (0)
+/* FAILED: a nested run (ToString, a lambda of Sort, a coroutine) failed; vm->err is set (or quit). An exception it did
+   not catch is thrown on here. */
+#define FAILED() do { if (vm->pendingEx.t == V_OBJ && !vm->quit) { fr->ip = ip; goto throw_now; } vm->fp = startFp; return 0; } while (0)
 #define ARG() (code[ip++])
 
 #if defined(__GNUC__) && !defined(MS_NO_THREADED)
@@ -1021,7 +1153,8 @@ static int vm_run_loop(VM* vm, int startFp) {
         &&L_OP_COPY,
         &&L_OP_NEWARR2, &&L_OP_IDX2, &&L_OP_ARRDIM,
         &&L_OP_JNLT, &&L_OP_JNLE, &&L_OP_JNGT, &&L_OP_JNGE, &&L_OP_JNEQ, &&L_OP_JNNE,
-        &&L_OP_IADDK, &&L_OP_INCL, &&L_OP_GETFIELDL
+        &&L_OP_IADDK, &&L_OP_INCL, &&L_OP_GETFIELDL,
+        &&L_OP_JIND, &&L_OP_THROW
     };
 #define CASE(x) case x: L_##x:
 #ifdef MS_PROFILE
@@ -1158,7 +1291,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                     vm->sp = nf->base + nf->f->nlocals;
                     if (vm->sp + 512 >= MS_STACK) FAIL("stack overflow (too much recursion?)");
                     int r = vm_run(vm, top);
-                    if (r != 1) { vm->fp = startFp; return 0; }
+                    if (r != 1) FAILED();
                     *v = stack[vm->sp];
                     sp = stack + vm->sp;
                     NEXT;
@@ -1413,6 +1546,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                 Value* args = sp - argc;
                 Value r = ms_natives[ni].fn(vm, args);
                 sp -= argc;
+                if (vm->pendingEx.t == V_OBJ) FAILED();
                 if (vm->err[0]) { char m[256]; snprintf(m, sizeof m, "%s", vm->err); FAIL(m); }
                 if (vm->quit) { vm->fp = startFp; vm->sp = (int)(sp - stack); return 0; }
                 if (vm->waitInput) {            /* Console.ReadLine: stop here, vm_resume_input pushes the line */
@@ -1753,11 +1887,43 @@ static int vm_run_loop(VM* vm, int startFp) {
                 if (!coro_start(vm, co)) FAILED();
                 NEXT;
             }
+            CASE(OP_JIND) { int slot = ARG(); ip = bp[slot].as.i; NEXT; }
+            CASE(OP_THROW) {
+                int rethrow = ARG();
+                SYNC();
+                if (sp[-1].t != V_OBJ) FAIL("null reference (throw null)");
+                if (!is_exception(vm, sp[-1])) FAIL("internal error: throwing something that is not an Exception");
+                ObjInstance* in = INST(sp[-1]);
+                if (rethrow && vm->exErr >= 0 && in->fields[vm->exErr].t == V_OBJ)
+                    snprintf(vm->err, sizeof vm->err, "%s", STR(in->fields[vm->exErr])->chars);   /* where it was first thrown */
+                else {
+                    char m[220];
+                    ex_describe(vm, in, m, sizeof m);
+                    runtime_error(vm, fr, ip, m);
+                    if (vm->exErr >= 0) {
+                        Value w = vm_make_string(vm, vm->err, (int)strlen(vm->err));
+                        if (w.t == V_NULL) FAIL("out of memory");
+                        INST(sp[-1])->fields[vm->exErr] = w;
+                    }
+                }
+                vm->pendingEx = sp[-1];
+                goto throw_now;
+            }
             default:
 #if defined(__GNUC__) && !defined(MS_NO_THREADED)
             L_bad: __attribute__((unused));
 #endif
                 FAIL("internal error: bad opcode");
         }
+        continue;
+    throw_now:                          /* vm->pendingEx is being thrown, vm->err says where (if nothing catches it) */
+        if (!ex_unwind(vm, startFp)) {
+            vm->fp = startFp;
+            if (vm->depth == 1) { vm->sp = vm->frames[startFp].base; ex_final_text(vm); }
+            return 0;
+        }
+        fr = &vm->frames[vm->fp - 1];
+        code = fr->f->code; ip = fr->ip; bp = stack + fr->base;
+        sp = stack + vm->sp;
     }
 }

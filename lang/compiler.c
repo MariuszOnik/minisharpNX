@@ -315,7 +315,7 @@ static int uses_name(Expr* e, const char* n, int l) {
 static int changes(Expr* e, const char* n, int l);
 static int changes_s(Stmt* s, const char* n, int l) {
     if (!s) return 0;
-    if ((s->k == S_VAR || s->k == S_FOREACH) && nameeq(s->name, s->nlen, n, l)) return 1;     /* another variable with that name */
+    if ((s->k == S_VAR || s->k == S_FOREACH || s->k == S_CATCH) && s->name && nameeq(s->name, s->nlen, n, l)) return 1;     /* another variable with that name */
     if (changes(s->e, n, l) || changes(s->step, n, l)) return 1;
     for (int i = 0; i < s->n; i++) if (changes_s(s->list[i], n, l)) return 1;
     for (int i = 0; i < s->nlabels; i++) if (changes(s->labels[i], n, l)) return 1;
@@ -969,7 +969,7 @@ Program* ms_compile_repl(const char* src, char* err, int errlen, char* decls, in
 
 void ms_free_program(Program* p) {
     if (!p) return;
-    for (int i = 0; i < p->capfuncs; i++) { free(p->funcs[i].code); free(p->funcs[i].lines); }
+    for (int i = 0; i < p->capfuncs; i++) { free(p->funcs[i].code); free(p->funcs[i].lines); free(p->funcs[i].handlers); }
     free(p->funcs);
     for (int i = 0; i < p->nstrings; i++) free(p->strings[i]);
     free(p->strings);

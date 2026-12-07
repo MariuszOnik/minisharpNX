@@ -59,7 +59,17 @@ typedef struct LamCtx {
 typedef struct { const char* n; int l; } Name;
 typedef struct { Name* v; int n, cap; } NameList;
 
+/* a try block with 'finally' being compiled: the finally code is placed once, after the catches; every way out of
+   the block (its end, return, break, continue) stores where to go on in finSlot and jumps there (OP_JIND at its end) */
+typedef struct TryCtx {
+    struct TryCtx* prev;
+    int finSlot;
+    int jumps[128], nj;             /* jumps to the finally code, patched when it is placed */
+} TryCtx;
+
 typedef struct Loop {
+    struct TryCtx* tryc;            /* the try blocks around the loop: break / continue leave the ones inside it */
+    int inFinally;                  /* C.inFinally where the loop is */
     int isSwitch;                   /* 'break' leaves a switch too, 'continue' skips past it */
     int breaks[128], nb;
     int conts[128], nc;
@@ -89,6 +99,11 @@ typedef struct {
     int lastBoxed;                  /* the local declare_local just made is boxed */
     int assignUnused;               /* the E_ASSIGN being compiled is a statement on its own */
     Type* stackType;                /* type of the E_STACK value (a?.b) */
+    /* try / catch / finally being compiled */
+    TryCtx* tryc;                   /* innermost try block with 'finally' around the code */
+    int catchSlot;                  /* 1 + the slot of the exception of the catch around the code ('throw;'), 0 none */
+    int inFinally;                  /* inside a finally block (return / break / continue cannot leave it) */
+    int tryNest;                    /* inside a try statement (its block, a catch or the finally): no 'yield' there */
     /* REPL: variables declared at the top of Repl.Main's body become static fields */
     Stmt* replBody;
     Local replVars[64]; int nreplVars;          /* slot = static slot; seen only in class replCls (Repl) */
@@ -180,10 +195,14 @@ Type* compile_call(C* c, Expr* e);
 /* lambdas (comp_lambda.c) */
 void scan_captures(C* c, Stmt* body, Expr* extra);
 void expr_to(C* c, Expr* e, Type* t, int line, const char* what);
+void expr_or_throw(C* c, Expr* e, Type* t, int line, const char* what);   /* expr_to, or 'throw x' in its place */
 
 /* statements (comp_stmt.c) */
 void expr_stmt(C* c, Expr* e);
 void compile_stmt(C* c, Stmt* s);
+int exception_class(C* c);              /* the class Exception (lib/exception.c), -1 if there is none */
+void need_exception(C* c, Type* t, int line, const char* what);   /* t is null or a class derived from Exception */
+void compile_throw(C* c, Expr* ex, int line);   /* throw ex (E_THROW's a, S_THROW's e) */
 int stmt_can_end(Stmt* s);              /* the end of s can be reached (a method with a result must not get there) */
 
 #endif

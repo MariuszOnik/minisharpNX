@@ -1,0 +1,3 @@
+Main.cs:11: FormatException -> Message InnerException ToString
+Main.cs:12: GameError -> level Message InnerException ToString
+Main.cs:14: ArgumentException -> ParamName

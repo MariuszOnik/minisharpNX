@@ -1,0 +1,1 @@
+compile error: line 4: 'catch' needs an exception (Exception or a class derived from it), not Note

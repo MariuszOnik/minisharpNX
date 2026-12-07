@@ -68,8 +68,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        (bez operatorów konwersji `implicit`/`explicit`, `++`/`--`, `true`/`false` i jednoargumentowego `+`).
 2. [x] **`Vector2` / `Vector3`** jako `struct` w bibliotece (`lib/vector.c`, napisane w MiniSharpie) – zrobione 2026-12-07
        (bez indeksów `v[0]`, `Equals`/`GetHashCode` i niejawnej zamiany Vector2 ↔ Vector3 – brak w języku).
-3. [ ] **Wyjątki**: `throw`, `try`/`catch`/`finally`, `Exception` z `Message`; błędy VM (indeks poza zakresem,
-       `null`, dzielenie przez 0) jako wyjątki do złapania (`IndexOutOfRangeException`, `NullReferenceException`…).
+3. [x] **Wyjątki** – zrobione 2026-12-07: `throw`, `throw;`, `try`/`catch (T e) when (...)`/`finally`, `throw` jako
+       wyrażenie (`??`, `?:`, `=>`), klasy w `lib/exception.c` (Exception, ArgumentException, …); błędy VM i funkcji
+       wbudowanych to wyjątki do złapania (bez `yield` w try/catch/finally i bez `StackTrace`).
 4. [ ] **Pliki binarne** (przesunięte przed generyki – decyzja 2026-12-07): `byte` i `byte[]` (z dawnego punktu 8),
        `File.ReadAllBytes/WriteAllBytes/ReadAllText/WriteAllText/Exists`, `FileStream` (`Seek`, `Position`, `Length`),
        `BinaryReader` (`ReadByte ReadBytes ReadInt16 ReadUInt16 ReadInt32 ReadSingle`, `EndOfStreamException`),
@@ -134,7 +135,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 469 ok (`tools\test.ps1`). Switch w yuzu: 264 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 495 ok (`tools\test.ps1`). Switch w yuzu: 282 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 262 ok; `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
   tylko zmienione pliki), start przez nxlink (`tools\nx_link.ps1` albo `nxlink -s -a 192.168.1.22`) z logiem na żywo – działa.
 - N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie
@@ -147,6 +148,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - Poprawiony błąd REPL: `replVars` widoczne tylko w klasie `Repl` (`c->replCls`), wcześniej zasłaniały pola innych klas.
 - Braki języka zauważone przy wektorach (kandydaci do N1.8): indeksery `this[int i]`, typ `object` i `Equals(object)`,
   operatory konwersji `implicit`/`explicit`.
+- N1.3 wyjątki zrobione. VM: tablica handlerów w każdej `Func` ([start, end, handler], najgłębszy pierwszy),
+  `throw` szuka w ramkach od góry do `startFp` bieżącego `vm_run` (`ex_unwind`), handler czyści stos do lokalnych.
+  Zagnieżdżone uruchomienia (ToString, lambdy Sort/ForEach, korutyny) kończą się z `vm->pendingEx` i `FAILED()`
+  rzuca go dalej w pętli wyżej. Błędy `FAIL(...)` i natywnych → wyjątek przez tabelę prefiksów komunikatów
+  (`EX_MSGS` w `lang/vm.c`); krytyczne (pamięć, stos, Stop, internal) nie. Kompilator (`compile_try` w
+  `comp_stmt.c`): `finally` skompilowany raz jako podprogram (`OP_JIND` + ukryty slot z adresem powrotu),
+  `return`/`break`/`continue` przechodzą przez `leave_trys`. Nieobsłużony: „line N (F): Klasa: Message”
+  (jak wcześniej dla błędów VM), `throw;` zachowuje linię pierwszego rzutu (ukryte pole `__error`).
+  Przy okazji: `base.ToString()` w klasie bez bazy = nazwa klasy (jak `object.ToString()`).
 - Menu hosta Switcha: lista programów i projektów z `app/files.c` (pomija `tests docs themes logs lib`); A = uruchom.
   Sprawdzone w yuzu tylko tworzenie przykładu (przyciski menu – do sprawdzenia na konsoli).
 - Host Switcha to na razie tylko konsola tekstowa libnx (`platform/switch/main_switch.c`): bez grafiki i wejścia
@@ -155,11 +165,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **N1.3 wyjątki**: `throw new Exception("...")`, `try`/`catch (Exception e)`/`finally`, `e.Message`, własne klasy
-   `class MyError : Exception`, kilka `catch` po typie, `throw;` w `catch`. Błędy VM (indeks poza zakresem, `null`,
-   dzielenie przez 0, `int.Parse`) jako `IndexOutOfRangeException`, `NullReferenceException`, `DivideByZeroException`,
-   `FormatException` do złapania; nieobsłużony wyjątek = dzisiejszy komunikat błędu z linią. Zanim zaczniesz:
-   zobacz, jak VM zgłasza błędy (`ms_vm_fail` w `lang/vm.c`) i jak działa zagnieżdżone wywołanie (ToString, lambdy
-   w Sort, korutyny) – wyjątek musi przejść przez te granice albo dać czytelny błąd. `Exception` jako klasa ze źródła
-   (`ms_register_source`). Testy `tests/exceptions.cs`, `tests/errors/`, rozdział w `sdk/docs/`.
-2. N1.4 pliki binarne (opis w N1 wyżej), potem N1.5 generyki.
+1. **N1.4 pliki binarne** (opis w N1 wyżej). Kolejność wewnątrz: (a) typ `byte` (0..255, `(byte)` rzutowanie,
+   arytmetyka daje `int` jak w C#), `byte[]`; (b) `File.ReadAllBytes/WriteAllBytes/ReadAllText/WriteAllText/
+   Exists/Delete` (ścieżki względem folderu programu/projektu; na Switchu `sdmc:/minisharpnx/...`), błędy jako
+   `FileNotFoundException`/`IOException` (dopisać do `lib/exception.c` i `EX_MSGS`); (c) `MemoryStream`,
+   `FileStream` (`Position`, `Length`, `Seek`, `Read`), `BinaryReader`/`BinaryWriter` – najprościej jako klasy
+   w MiniSharpie nad `byte[]` + kilka natywnych pomocników (np. `__ReadInt32(byte[], int)`); `EndOfStreamException`;
+   (d) `GZipStream` – natywnie `stbi_zlib_decode_noheader_malloc` z `lib/third_party/stb_image.h` (nagłówek gzip
+   pominąć ręcznie); (e) przykład-projekt czytnika sprajtów FT + sztuczny plik testowy. Zanim zaczniesz: sprawdź,
+   jak typy są zakodowane w kompilatorze (`T_*` w `comp_types.c`, `Value` w `ms.h`) – `byte` może być `V_INT`
+   z kontrolą zakresu przy rzutowaniu.
+2. N1.5 własne generyki (`class Stos<T>`).

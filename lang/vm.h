@@ -44,7 +44,9 @@ enum {
     OP_JNLT, OP_JNLE, OP_JNGT, OP_JNGE, OP_JNEQ, OP_JNNE,   /* offset: int compare + JZ (jump when the comparison is false) */
     OP_IADDK,                           /* k: ICONST k + IADD */
     OP_INCL,                            /* slot, k: LOAD slot + IADDK k + STOREP slot (i++, i += 2) */
-    OP_GETFIELDL                        /* slot, field: LOAD slot + GETFIELD field (this.x, obj.x) */
+    OP_GETFIELDL,                       /* slot, field: LOAD slot + GETFIELD field (this.x, obj.x) */
+    OP_JIND,                            /* slot: jump to the code position in that local (end of a finally block) */
+    OP_THROW                            /* rethrow (0 throw, 1 'throw;' keeps where it was first thrown): exception -> */
 };
 /* Default-value kinds (OP_NEWARR, default(T) in OP_DICT / OP_LISTF): 0 null, 1 int, 2 float, 3 bool, 4 char,
    MS_KIND_STRUCT + class: a new zeroed struct. OP_TOSTR kind MS_KIND_ENUM + class: the name of an enum value. */
@@ -64,6 +66,9 @@ typedef struct {
     uint8_t isIter;                     /* calling it makes a coroutine */
     uint8_t fromSource;                 /* from a registered source (ms_register_source): errors show the caller's line */
     char name[64];
+    /* try blocks: [start, end, handler] per entry, innermost first. An exception thrown at code position pc
+       (start <= pc < end) jumps to handler with the stack emptied to the locals and the exception pushed. */
+    int32_t* handlers; int nhandlers;
 } Func;
 
 /* Reflection (lang/reflect.c): what a scene loader or an inspector needs to know about a class at run time.
@@ -135,6 +140,9 @@ struct VM {
     void* pool[17]; void* blocks; char* bump; size_t bumpLeft;
     /* values the host keeps between calls (ms_vm_keep): GC roots; released slots wait in freeKept for reuse */
     Value* kept; int nkept, capkept; int* freeKept; int nfreeKept;
+    /* exceptions: the one being thrown (from 'throw' until a catch takes it; still set when vm_run fails because of it) */
+    Value pendingEx;
+    Program* exProg; int exCls[16]; int exMsg, exErr;   /* exception classes and Exception's hidden fields in exProg */
 };
 #define MS_POOL_MAX 128
 

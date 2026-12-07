@@ -1,0 +1,1 @@
+compile error: line 2: 'throw' can be a value only after '??', in '?:' or after '=>'

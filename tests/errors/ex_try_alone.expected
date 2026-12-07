@@ -1,0 +1,1 @@
+compile error: line 2: 'try' needs a 'catch' or a 'finally' after its block

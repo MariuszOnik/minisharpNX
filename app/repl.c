@@ -83,6 +83,7 @@ int repl_incomplete(const char* s) {
     const char* start = s;
     const char* open = NULL;        /* the '(' that opened the current top-level parentheses */
     int depth = 0, header = 0;      /* header: the text ends with "for (...)", "if (...)"… or "else"/"do" with no body yet */
+    int tryBlock = 0;               /* the top-level '{' now open belongs to 'try': after its '}' a catch or finally must come */
     while (*s) {
         if (isspace((unsigned char)*s)) { s++; continue; }
         if (s[0] == '/' && s[1] == '/') { while (*s && *s != '\n') s++; continue; }
@@ -101,16 +102,20 @@ int repl_incomplete(const char* s) {
         }
         header = 0;
         if (*s == '(' && depth == 0) open = s;
+        if (*s == '{' && depth == 0) tryBlock = word_before(start, s, "try");
         if (*s == '{' || *s == '(' || *s == '[') depth++;
         else if (*s == '}' || *s == ')' || *s == ']') {
             depth--;
+            if (*s == '}' && depth == 0) header = tryBlock;
             if (*s == ')' && depth == 0 && open)
                 header = word_before(start, open, "for") || word_before(start, open, "foreach") ||
-                         word_before(start, open, "while") || word_before(start, open, "if");
+                         word_before(start, open, "while") || word_before(start, open, "if") || word_before(start, open, "catch");
         } else if (isword((unsigned char)*s) && (s == start || !isword((unsigned char)s[-1]))) {
             const char* e = s;
             while (isword((unsigned char)*e)) e++;
-            header = depth == 0 && ((e - s == 4 && !memcmp(s, "else", 4)) || (e - s == 2 && !memcmp(s, "do", 2)));
+            header = depth == 0 && ((e - s == 4 && !memcmp(s, "else", 4)) || (e - s == 2 && !memcmp(s, "do", 2)) ||
+                                    (e - s == 3 && !memcmp(s, "try", 3)) || (e - s == 5 && !memcmp(s, "catch", 5)) ||
+                                    (e - s == 7 && !memcmp(s, "finally", 7)));
             s = e; continue;
         }
         s++;

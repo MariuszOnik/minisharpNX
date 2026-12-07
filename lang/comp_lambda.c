@@ -48,7 +48,7 @@ static void scan_stmt(C* c, Stmt* s, NameList* uses, NameList* decls) {
         for (; s; s = s->els) { nl_add(c, decls, s->name, s->nlen); scan_expr(c, s->e, uses, decls); }
         return;
     }
-    if (s->k == S_FOREACH) nl_add(c, decls, s->name, s->nlen);
+    if (s->k == S_FOREACH || (s->k == S_CATCH && s->name)) nl_add(c, decls, s->name, s->nlen);
     scan_expr(c, s->e, uses, decls); scan_expr(c, s->step, uses, decls);
     for (int i = 0; i < s->nlabels; i++) scan_expr(c, s->labels[i], uses, decls);
     for (int i = 0; i < s->n; i++) scan_stmt(c, s->list[i], uses, decls);
@@ -133,6 +133,8 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
     /* the function around it, put back at the end */
     Func* sfn = c->fn; int sCtor = c->isCtor, sIter = c->isIter, sOp = c->lastOp, sLabel = c->lastLabel, sSlot = c->nextSlot, sLine = c->line;
     Type* sRet = c->retType; Loop* sLoop = c->loop;
+    TryCtx* sTry = c->tryc; int sCatch = c->catchSlot, sFin = c->inFinally, sNest = c->tryNest;
+    c->tryc = NULL; c->catchSlot = 0; c->inFinally = 0; c->tryNest = 0;
     int baseLocals = c->nlocals;
     LamCtx lc; lc.depth = c->fdepth + 1; lc.nup = 0; lc.parent = c->lam;
     c->lam = &lc; c->fdepth++;
@@ -158,15 +160,17 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
             cfail(c, e->line, "not every path of this lambda returns a value; add 'return' at its end");
         emit_op(c, ft->elem->k == T_VOID ? OP_RET : OP_NORET);
     } else if (ft->elem->k == T_VOID) {
-        expr_stmt(c, e->a);
+        if (e->a->k == E_THROW) compile_throw(c, e->a->a, e->a->line);    /* () => throw new E() */
+        else expr_stmt(c, e->a);
         emit_op(c, OP_RET);
     } else {
-        expr_to(c, e->a, ft->elem, e->a->line, "the lambda's result");
+        expr_or_throw(c, e->a, ft->elem, e->a->line, "the lambda's result");
         emit_op(c, OP_RETV);
     }
     c->nlocals = baseLocals; c->fdepth--; c->lam = lc.parent;
     c->fn = sfn; c->isCtor = sCtor; c->isIter = sIter; c->lastOp = sOp; c->prevOp = c->prevOp2 = -1; c->lastLabel = sLabel; c->nextSlot = sSlot;
     c->retType = sRet; c->loop = sLoop; c->line = sLine;
+    c->tryc = sTry; c->catchSlot = sCatch; c->inFinally = sFin; c->tryNest = sNest;
     /* in the function around it: self, the captured cells, then the delegate */
     if (c->curStatic) emit_op(c, OP_NULL); else emit_op1(c, OP_LOAD, 0);
     for (int k = 0; k < lc.nup; k++) {
@@ -177,7 +181,14 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
 }
 
 /* an expression converted to type t; lambdas and method names need t to know what they are */
+/* where C# allows 'throw x' instead of a value: the right side of '??', a side of '?:', the result of '=>' */
+void expr_or_throw(C* c, Expr* e, Type* t, int line, const char* what) {
+    if (e->k == E_THROW) compile_throw(c, e->a, e->line);
+    else expr_to(c, e, t, line, what);
+}
+
 void expr_to(C* c, Expr* e, Type* t, int line, const char* what) {
+    if (e->k == E_THROW) cfail(c, e->line, "'throw' can be a value only after '?\?', in '?:' or after '=>'");
     if (t->k == T_FUNC && e->k == E_LAMBDA) { compile_lambda(c, e, t); return; }
     if (t->k == T_FUNC && method_group(c, e, t, line)) return;
     if (e->k == E_LAMBDA) cfail(c, line, "%s: a lambda cannot become %s", what, type_name(c, t));
@@ -185,10 +196,10 @@ void expr_to(C* c, Expr* e, Type* t, int line, const char* what) {
         need_bool(c, compile_expr(c, e->a), e->line, "condition of '?:'");
         c->line = e->line;
         int jz = emit_jump(c, OP_JZ);
-        expr_to(c, e->b, t, line, what);
+        expr_or_throw(c, e->b, t, line, what);
         int je = emit_jump(c, OP_JMP);
         patch_jump(c, jz);
-        expr_to(c, e->c, t, line, what);
+        expr_or_throw(c, e->c, t, line, what);
         patch_jump(c, je);
         return;
     }

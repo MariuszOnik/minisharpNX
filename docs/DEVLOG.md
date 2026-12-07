@@ -262,3 +262,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   z przykładem czytnika sprajtów Fallout Tactics. Menu hosta Switcha: lista programów i projektów z `sdmc:/minisharpnx`
   (`app/files.c`, który teraz pomija też `lib/`), A uruchamia, Y odświeża; przy pierwszym starcie przykład `example/`
   i biblioteka `lib/Score` (`using Score;`). Testy PC 469 ok; w yuzu sprawdzone tworzenie przykładu.
+- 2026-12-07: N1.3 wyjątki: `try`/`catch`/`finally`, `throw`, `throw;`, `catch ... when`, `throw` w `??`/`?:`/`=>`;
+  klasy wyjątków w MiniSharpie (`lib/exception.c`), błędy VM i funkcji wbudowanych rzucane jako wyjątki (tabela
+  komunikatów), przez Sort/ForEach/ToString/korutyny. VM: tablice handlerów w funkcjach (bez kosztu, gdy nic nie leci),
+  `finally` jako podprogram (`OP_JIND`). Terminal czeka na `catch` po `try { }`. Testy PC 495 ok, yuzu 282 ok,
+  wydajność bez zmian; rozdział 21 „Wyjątki”.

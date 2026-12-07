@@ -1,0 +1,1 @@
+compile error: line 3: 'return' cannot leave a 'finally' block

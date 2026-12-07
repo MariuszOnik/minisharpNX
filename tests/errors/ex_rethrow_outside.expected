@@ -1,0 +1,1 @@
+compile error: line 2: 'throw;' without an exception can only be used inside 'catch'

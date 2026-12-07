@@ -34,7 +34,8 @@ enum {
     TK_ENUM, TK_STRUCT,
     TK_INTERP,                          /* $"...{x}...": the whole literal; the parser lexes the holes again */
     TK_FILESEP,                         /* byte 0x1C that project.c puts between files: 'using' ends there */
-    TK_PROTECTED, TK_INTERNAL, TK_REF
+    TK_PROTECTED, TK_INTERNAL, TK_REF,
+    TK_TRY, TK_CATCH, TK_FINALLY, TK_THROW
 };
 
 typedef struct { int kind; const char* start; int len; int line; int32_t ival; float fval; } Token;
@@ -60,7 +61,8 @@ enum {
     E_COALESCE,                     /* a ?? b */
     E_STACK,                        /* compiler only: a value already on the stack (for a?.b) */
     E_INTERP,                       /* $"...": args = the parts in order; text pieces are E_STRING with prefix = 1 */
-    E_SEQ                           /* a, b: only in the first and the third part of 'for' (each part a statement) */
+    E_SEQ,                          /* a, b: only in the first and the third part of 'for' (each part a statement) */
+    E_THROW                         /* 'throw a' as an expression: after '??', in '?:' and in '=> throw a' */
 };
 
 typedef struct Expr Expr;
@@ -77,7 +79,10 @@ struct Expr {
 };
 
 enum { S_BLOCK, S_VAR, S_EXPR, S_IF, S_WHILE, S_DO, S_FOR, S_RETURN, S_BREAK, S_CONTINUE,
-       S_FOREACH, S_SWITCH, S_CASE, S_YIELD, S_YIELDBREAK };   /* S_SWITCH: list = S_CASE sections; S_CASE: labels + list of statements */
+       S_FOREACH, S_SWITCH, S_CASE, S_YIELD, S_YIELDBREAK,   /* S_SWITCH: list = S_CASE sections; S_CASE: labels + list of statements */
+       S_THROW,                     /* e = the exception, NULL for 'throw;' */
+       S_TRY,                       /* body = try block, list = S_CATCH clauses, els = finally block (or NULL) */
+       S_CATCH };                   /* tn = type (NULL: catch alone), name = variable (or NULL), e = 'when' filter, body */
 
 typedef struct Stmt Stmt;
 struct Stmt {

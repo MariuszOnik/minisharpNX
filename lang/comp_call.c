@@ -496,8 +496,13 @@ Type* compile_call(C* c, Expr* e) {
     }
     if (f->k == E_MEMBER) {
         if (f->a->k == E_BASE) {               /* base.Method(): the base class's version, not the override */
-            compile_expr(c, f->a);
             int b = c->classes[c->cur].base;
+            if (b < 0 && !c->curStatic && namecs(f->name, f->nlen, "ToString") && e->nargs == 0) {
+                emit_op1(c, OP_LOAD, 0);       /* no base class: object.ToString(), the class name */
+                emit_op2(c, OP_TOSTR, 4, 0);
+                return &tString;
+            }
+            compile_expr(c, f->a);
             CMethod* m = find_call(c, b, f->name, f->nlen, e);
             if (!m && namecs(f->name, f->nlen, "ToString") && e->nargs == 0) { emit_op2(c, OP_TOSTR, 4, 0); return &tString; }
             if (!m) cfail(c, e->line, "base class '%.*s' has no method '%.*s'", c->classes[b].nlen, c->classes[b].name, f->nlen, f->name);
