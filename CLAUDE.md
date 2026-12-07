@@ -12,7 +12,7 @@ Użytkownik pisze po polsku; odpowiadaj po polsku.
 ## Czym jest ten projekt
 MiniSharp (język podobny do C#: kompilator + VM w C) przeniesiony na Nintendo Switch (devkitPro, libnx).
 Baza: MiniSharp2 (`D:\Programowanie\minisharp2`, commit `50d20ec`) – rdzeń warstwowy (`lang/ lib/ app/ modules/`).
-Kolejność: najpierw język, potem edytor; GUI edytora – rekomendacja Dear ImGui (PLAN.md).
+Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 2026-12-07, PLAN.md).
 
 ## Gdzie co leży
 | Co | Gdzie |

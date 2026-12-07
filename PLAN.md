@@ -47,7 +47,7 @@ systemu”, ale nie ma niczego, co nam najbardziej potrzebne (edytor tekstu z ko
 logika (usługa języka, podpowiedzi, model grafu) i tak jest w C. Z borealisa można ewentualnie wziąć styl
 (kolory, fonty, wielkość pól pod palec). Gry rysują przez `GfxBackend` (lib/gfx.h) – ten sam backend SDL2/GL co ImGui,
 ale niezależnie od niego. Istniejące `app/` (edytor rysowany przez `ui.h`) zostaje jako zapas i do testów logiki.
-**Do decyzji użytkownika** przed etapem N3.
+**Decyzja użytkownika 2026-12-07: Dear ImGui.**
 
 ## Etapy
 
@@ -102,8 +102,12 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   `float y = Math.Sin(a);` = czytelny błąd z podpowiedzią `(float)` / `Mathf.Sin`. Wypisywanie `double` jak w .NET
   (`0.1 + 0.2` → `0.30000000000000004`) – część testów i przykładów do poprawy.
 
+- 2026-12-07: **GUI = Dear ImGui** (borealis odrzucony): edytor kodu `ImGuiColorTextEdit` + nasza usługa języka,
+  graf Bolt na `imgui-node-editor`, backend SDL2 + OpenGL ES (`switch-sdl2`, `switch-mesa` z dkp-pacman) – ten sam
+  edytor na PC (Windows) i na Switchu. Gry dalej rysują przez `GfxBackend` (lib/gfx.h), niezależnie od ImGui.
+
 ## Do decyzji użytkownika
-- GUI: Dear ImGui (rekomendacja) czy borealis – użytkownik jeszcze nie odpowiedział; potrzebne dopiero w N2/N3.
+- (nic otwartego)
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`, ostatni build CI: `build-1` (wszystko zielone).
