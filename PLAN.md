@@ -103,7 +103,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
       (`app/files.c`), góra/dół/L/R, A = uruchom, Y = odśwież; `lib/<Nazwa>` = wspólne biblioteki (`using Nazwa;`),
       przy pierwszym starcie przykład `example/` + `lib/Score` – zrobione 2026-12-07.
 - [ ] Backend `GfxBackend` na Switchu i PC: **SDL2 + `SDL_Renderer`** (decyzja 2026-12-07) –
-      `Gfx.Layout(Layout.Fill)` = 1280×720, dwa ekrany 3DS jako widoki logiczne; czcionka TTF (polskie litery).
+      **jeden ekran** 1280×720 (`Gfx.Layout(Layout.Fill)`; decyzja 2026-12-07: bez dwóch ekranów 3DS i widoków logicznych); czcionka TTF (polskie litery).
 - [ ] `Input`: Joy-Cony / Pro Controller (mapowanie `Btn.*`, `ZL`/`ZR`, gałki), dotyk w trybie przenośnym.
 - [ ] Testy na PC dalej przez `swgfx` (hash obrazu).
 
@@ -135,6 +135,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - 2026-12-07: **backend grafiki = SDL2** (`switch-sdl2` z dkp-pacman; raylib-nx i gołe OpenGL odrzucone): okno, pad,
   dotyk, dźwięk i rysowanie 2D przez `SDL_Renderer` za naszym `GfxBackend`; ImGui przez `imgui_impl_sdl2` +
   `imgui_impl_sdlrenderer2` w tym samym oknie (PC i Switch). Shadery/3D kiedyś = drugi backend na OpenGL, bez zmian w `Gfx`.
+- 2026-12-07: **Switch = jeden ekran** 1280×720 (N2): bez emulowania dwóch ekranów 3DS jako widoków logicznych.
 - 2026-12-07: **logi**: na konsoli `nxlink -s` (`tools\nx_link.ps1`, wyjście na żywo na PC), awaryjnie zawsze plik
   `sdmc:/minisharpnx/log.txt` (dopisywany, `fflush` po każdym wpisie, `log.old.txt` powyżej 512 KB) – zrobione.
 
