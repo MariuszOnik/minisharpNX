@@ -187,15 +187,16 @@ void expr_or_throw(C* c, Expr* e, Type* t, int line, const char* what) {
     else expr_to(c, e, t, line, what);
 }
 
-int byte_const(Expr* e) { return e->k == E_INT && e->ival >= 0 && e->ival <= 255; }
+int small_const(Type* t, Expr* e) { return type_small(t) && e->k == E_INT && e->ival >= small_min(t) && e->ival <= small_max(t); }
 
 void expr_to(C* c, Expr* e, Type* t, int line, const char* what) {
     if (e->k == E_THROW) cfail(c, e->line, "'throw' can be a value only after '?\?', in '?:' or after '=>'");
     if (t->k == T_FUNC && e->k == E_LAMBDA) { compile_lambda(c, e, t); return; }
     if (t->k == T_FUNC && method_group(c, e, t, line)) return;
     if (e->k == E_LAMBDA) cfail(c, line, "%s: a lambda cannot become %s", what, type_name(c, t));
-    if (t->k == T_BYTE && byte_const(e)) { c->line = e->line; emit_op1(c, OP_ICONST, e->ival); return; }
-    if (t->k == T_BYTE && e->k == E_INT) cfail(c, line, "%s: %d does not fit in a byte (0..255)", what, (int)e->ival);
+    if (small_const(t, e)) { c->line = e->line; emit_op1(c, OP_ICONST, e->ival); return; }
+    if (type_small(t) && e->k == E_INT)
+        cfail(c, line, "%s: %d does not fit in %s %s (%d..%d)", what, (int)e->ival, t->k == T_USHORT ? "an" : "a", type_name(c, t), small_min(t), small_max(t));
     if (e->k == E_COND && (t->k == T_CLASS || t->k == T_FUNC)) {   /* c ? new Bat() : new Rock() given to a Wrog, as in C# 9 */
         need_bool(c, compile_expr(c, e->a), e->line, "condition of '?:'");
         c->line = e->line;

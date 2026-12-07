@@ -135,7 +135,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 497 ok (`tools\test.ps1`). Switch w yuzu: 283 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 517 ok (`tools\test.ps1`). Switch w yuzu: 292 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
+  dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 262 ok; `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
   tylko zmienione pliki), start przez nxlink (`tools\nx_link.ps1` albo `nxlink -s -a 192.168.1.22`) z logiem na żywo – działa.
 - N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie
@@ -165,7 +167,10 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **N1.4 pliki binarne** (opis w N1 wyżej). Kolejność wewnątrz: (a) typ `byte` (0..255, `(byte)` rzutowanie,
+0. N1.4c zrobione (2026-12-07): strumienie, `IDisposable`, `using`, `sbyte/short/ushort`; testy `streams.cs`,
+   `using.cs`, `smallints.cs`. Brak jeszcze: błąd kompilacji dla `using` na klasie bez `IDisposable` (dziś działa,
+   jeśli ma `Dispose()`). **Następne: (d) `GZipStream`, potem (e) przykład czytnika sprajtów FT.**
+1. **N1.4 pliki binarne** (opis w N1 wyżej; a–c zrobione). Kolejność wewnątrz: (a) typ `byte` (0..255, `(byte)` rzutowanie,
    arytmetyka daje `int` jak w C#), `byte[]`; (b) `File.ReadAllBytes/WriteAllBytes/ReadAllText/WriteAllText/
    Exists/Delete` (ścieżki względem folderu programu/projektu; na Switchu `sdmc:/minisharpnx/...`), błędy jako
    `FileNotFoundException`/`IOException` (dopisać do `lib/exception.c` i `EX_MSGS`); (c) `MemoryStream`,

@@ -536,9 +536,9 @@ static const struct { const char* pre; int k; } EX_MSGS[] = {
     {"null reference", EXK_NULLREF}, {"division by zero", EXK_DIVZERO}, {"key '", EXK_KEY}, {"invalid cast", EXK_CAST},
     {"Add: the key", EXK_ARG}, {"AddRange(null)", EXK_ARGNULL}, {"Insert: index", EXK_ARGRANGE},
     {"RemoveAt: index", EXK_ARGRANGE}, {"Substring(", EXK_ARGRANGE}, {"GetLength(", EXK_INDEX},
-    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT}, {"byte.Parse: ", EXK_FORMAT},
+    {"array size cannot be negative", EXK_OVERFLOW}, {"int.Parse: ", EXK_FORMAT}, {"float.Parse: ", EXK_FORMAT}, {"byte.Parse: ", EXK_FORMAT}, {"sbyte.Parse: ", EXK_FORMAT}, {"short.Parse: ", EXK_FORMAT}, {"ushort.Parse: ", EXK_FORMAT},
     {"the list was changed", EXK_INVOP}, {"a key was added to the dictionary", EXK_INVOP},
-    {"Random.", EXK_ARGRANGE}, {"Replace: ", EXK_ARG}, {"ForegroundColor: ", EXK_ARG}, {"BackgroundColor: ", EXK_ARG},
+    {"Random.", EXK_ARGRANGE}, {"Replace: ", EXK_ARG}, {"IndexOf: startIndex", EXK_ARGRANGE}, {"Array.Copy: ", EXK_ARG}, {"Encoding: ", EXK_ARGRANGE}, {"ForegroundColor: ", EXK_ARG}, {"BackgroundColor: ", EXK_ARG},
     {"SetCursorPosition(", EXK_ARGRANGE}, {"StartCoroutine(null)", EXK_ARGNULL}, {"StopCoroutine(null)", EXK_ARGNULL},
     {"Could not find file ", EXK_FILENOTFOUND}, {"Could not find a part of the path ", EXK_DIRNOTFOUND},
     {"Cannot read file ", EXK_IO}, {"Cannot write file ", EXK_IO}, {"Cannot delete file ", EXK_IO},
@@ -546,7 +546,7 @@ static const struct { const char* pre; int k; } EX_MSGS[] = {
 };
 static int ex_kind(const char* m) {
     if (!strncmp(m, "index ", 6)) return strstr(m, "outside the list") ? EXK_ARGRANGE : EXK_INDEX;
-    if ((!strncmp(m, "int.Parse: ", 11) || !strncmp(m, "byte.Parse: ", 12)) && strstr(m, "is outside ")) return EXK_OVERFLOW;
+    if (strstr(m, ".Parse: ") && strstr(m, "is outside ")) return EXK_OVERFLOW;
     for (size_t i = 0; i < sizeof EX_MSGS / sizeof EX_MSGS[0]; i++)
         if (!strncmp(m, EX_MSGS[i].pre, strlen(EX_MSGS[i].pre))) return EX_MSGS[i].k;
     return -1;
@@ -713,7 +713,7 @@ int vm_new_object(VM* vm, int cls, Value* out) {
 static const char* kind_name(int k) {
     switch (k) {
         case T_INT: return "int"; case T_FLOAT: return "float"; case T_BOOL: return "bool"; case T_STRING: return "string";
-        case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_ENUM: return "an enum"; case T_CLASS: return "an object"; case T_STRUCT: return "a struct";
+        case T_CHAR: return "char"; case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort"; case T_ENUM: return "an enum"; case T_CLASS: return "an object"; case T_STRUCT: return "a struct";
         case T_ARRAY: return "an array"; case T_LIST: return "a List"; case T_DICT: return "a Dictionary";
         case T_FUNC: return "a delegate"; case T_CORO: return "a coroutine"; default: return "another type";
     }
@@ -743,6 +743,9 @@ int ms_set_field(VM* vm, Value obj, int i, Value v) {
     switch (f->kind) {
         case T_INT: case T_ENUM: ok = v.t == V_INT; break;
         case T_BYTE: ok = v.t == V_INT && v.as.i >= 0 && v.as.i <= 255; break;
+        case T_SBYTE: ok = v.t == V_INT && v.as.i >= -128 && v.as.i <= 127; break;
+        case T_SHORT: ok = v.t == V_INT && v.as.i >= -32768 && v.as.i <= 32767; break;
+        case T_USHORT: ok = v.t == V_INT && v.as.i >= 0 && v.as.i <= 65535; break;
         case T_FLOAT: ok = v.t == V_FLOAT || v.t == V_INT; if (v.t == V_INT) { v.t = V_FLOAT; v.as.f = (float)v.as.i; } break;
         case T_BOOL: ok = v.t == V_BOOL; break;
         case T_CHAR: ok = v.t == V_CHAR; break;

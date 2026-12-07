@@ -1,0 +1,1 @@
+compile error: line 5: variable initializer: 40000 does not fit in a short (-32768..32767)

@@ -61,6 +61,7 @@ static const struct { const char* s; int k; } keywords[] = {
     {"interface", TK_INTERFACE}, {"base", TK_BASE}, {"is", TK_IS}, {"as", TK_AS},
     {"enum", TK_ENUM}, {"struct", TK_STRUCT},
     {"try", TK_TRY}, {"catch", TK_CATCH}, {"finally", TK_FINALLY}, {"throw", TK_THROW}, {"byte", TK_KBYTE},
+    {"sbyte", TK_KSBYTE}, {"short", TK_KSHORT}, {"ushort", TK_KUSHORT},
 };
 
 /* $"...{x}...": end of the literal starting at p (p[0] == '$'), or NULL if it is not closed on this line.
@@ -260,7 +261,7 @@ Token* ms_lex(ParseCtx* c, const char* src, int* ntok) { return lex(c, src, NULL
 
 /* ================= parser ================= */
 typedef struct {
-    ParseCtx* c; Token* t; int pos, n; int sawYield, inInterface, nlambdas;
+    ParseCtx* c; Token* t; int pos, n; int sawYield, inInterface, nlambdas, nusing;
     ClassDecl* pend; int npend, cappend;    /* enums declared inside a class: added after it as top-level ones */
 } P;
 
@@ -334,7 +335,8 @@ static Expr* parse_seq(P* p, Expr* first) {
     return first;
 }
 
-static int is_type_kw(int k) { return k == TK_KINT || k == TK_KFLOAT || k == TK_KBOOL || k == TK_KSTRING || k == TK_KCHAR || k == TK_KBYTE || k == TK_VOID; }
+static int is_small_kw(int k) { return k == TK_KBYTE || k == TK_KSBYTE || k == TK_KSHORT || k == TK_KUSHORT; }
+static int is_type_kw(int k) { return k == TK_KINT || k == TK_KFLOAT || k == TK_KBOOL || k == TK_KSTRING || k == TK_KCHAR || is_small_kw(k) || k == TK_VOID; }
 
 static TypeNode* parse_type(P* p);
 
@@ -693,7 +695,7 @@ static Expr* parse_primary_(P* p) {
         case TK_NEW: return parse_new(p, t->line);
         case TK_THROW: e = mkexpr(p, E_THROW, t->line); e->a = parse_expr(p); return e;   /* x ?? throw new E() */
         case TK_LPAREN: e = parse_expr(p); expect(p, TK_RPAREN); return e;
-        case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR: case TK_KBYTE:
+        case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR: case TK_KBYTE: case TK_KSBYTE: case TK_KSHORT: case TK_KUSHORT:
             /* int.Parse(s), char.IsDigit(c), string.IsNullOrEmpty(s): the type works like a built-in class */
             if (at(p, TK_DOT)) {
                 e = mkexpr(p, E_NAME, t->line);
@@ -768,7 +770,7 @@ static Expr* parse_unary_(P* p) {
     /* cast: (int)x, (float)x */
     if (t->kind == TK_LPAREN) {
         int k = peekn(p, 1)->kind;
-        if ((k == TK_KINT || k == TK_KFLOAT || k == TK_KCHAR || k == TK_KBYTE) && peekn(p, 2)->kind == TK_RPAREN) {
+        if ((k == TK_KINT || k == TK_KFLOAT || k == TK_KCHAR || is_small_kw(k)) && peekn(p, 2)->kind == TK_RPAREN) {
             p->pos += 3;
             Expr* e = mkexpr(p, E_CAST, t->line);
             e->op = k; e->a = parse_unary(p);
@@ -933,16 +935,32 @@ static Expr* parse_expr_(P* p) {
 /* ---------- statements ---------- */
 static Stmt* parse_stmt(P* p);
 
+static Stmt* using_lower(P* p, Stmt* u);
+
 static Stmt* parse_block_(P* p) {
     Token* t = expect(p, TK_LBRACE);
     Stmt* b = mkstmt(p, S_BLOCK, t->line);
     int cap = 0;
+    Stmt* usingVar = NULL;                  /* 'using var x = e;': the rest of the block is its body */
+    Stmt* usings[32]; int nus = 0;
     while (!at(p, TK_RBRACE)) {
         if (at(p, TK_EOF)) fail(p->c, t->line, "block opened here is never closed with '}'");
+        Stmt* s = parse_stmt(p);
+        if (usingVar) {
+            usingVar->body->list = (Stmt**)arena_grow(p->c->A, usingVar->body->list, usingVar->body->n, &cap, sizeof(Stmt*));
+            usingVar->body->list[usingVar->body->n++] = s;
+            if (s->k == S_USING && s->isDefault) {      /* using var a = ..; using var b = ..; - b's body is the rest */
+                if (nus == 32) fail(p->c, s->line, "too many 'using var' in one block");
+                usingVar = usings[nus++] = s; cap = 0;
+            }
+            continue;
+        }
         b->list = (Stmt**)arena_grow(p->c->A, b->list, b->n, &cap, sizeof(Stmt*));
-        b->list[b->n++] = parse_stmt(p);
+        b->list[b->n++] = s;
+        if (s->k == S_USING && s->isDefault) { usingVar = usings[nus++] = s; cap = 0; }
     }
     next(p);
+    for (int i = nus - 1; i >= 0; i--) using_lower(p, usings[i]);
     return b;
 }
 
@@ -1012,10 +1030,72 @@ static Stmt* parse_simple_(P* p) {
     return s;
 }
 
+/* using (...): lowered to try / finally (s->els), see S_USING. Each declared variable gets its own try, the last one
+   innermost, so they are disposed in reverse order as in C#. 'using (expr)' keeps the value in a hidden variable. */
+static Expr* name_expr(P* p, const char* n, int l, int line) { Expr* e = mkexpr(p, E_NAME, line); e->name = n; e->nlen = l; return e; }
+static Stmt* using_one(P* p, Stmt* decl, Stmt* body, int line) {
+    Expr* ne = mkexpr(p, E_BINARY, line);
+    ne->op = TK_NE; ne->a = name_expr(p, decl->name, decl->nlen, line); ne->b = mkexpr(p, E_NULL, line);
+    Expr* m = mkexpr(p, E_MEMBER, line);
+    m->a = name_expr(p, decl->name, decl->nlen, line); m->name = "Dispose"; m->nlen = 7;
+    Expr* call = mkexpr(p, E_CALL, line); call->a = m;
+    Stmt* cs = mkstmt(p, S_EXPR, line); cs->e = call;
+    Stmt* iff = mkstmt(p, S_IF, line); iff->e = ne; iff->body = cs;
+    Stmt* fin = mkstmt(p, S_BLOCK, line);
+    fin->list = (Stmt**)nw(p, sizeof(Stmt*)); fin->list[0] = iff; fin->n = 1;
+    Stmt* tr = mkstmt(p, S_TRY, line); tr->body = body; tr->els = fin;
+    Stmt* blk = mkstmt(p, S_BLOCK, line);
+    blk->list = (Stmt**)nw(p, sizeof(Stmt*) * 2); blk->list[0] = decl; blk->list[1] = tr; blk->n = 2;
+    return blk;
+}
+static Stmt* using_lower(P* p, Stmt* u) {
+    Stmt* decls[16]; int n = 0;
+    if (u->init) {
+        for (Stmt* d = u->init; d; d = d->els) {
+            if (n == 16) fail(p->c, u->line, "too many variables in one 'using'");
+            if (!d->e) fail(p->c, d->line, "a variable of 'using' needs a value: using (var f = ...)");
+            Stmt* one = mkstmt(p, S_VAR, d->line);       /* the same declaration without the chain */
+            one->tn = d->tn; one->name = d->name; one->nlen = d->nlen; one->e = d->e;
+            decls[n++] = one;
+        }
+    } else {
+        char* nm = (char*)nw(p, 24);
+        snprintf(nm, 24, "$using%d", ++p->nusing);
+        Stmt* one = mkstmt(p, S_VAR, u->line);
+        one->name = nm; one->nlen = (int)strlen(nm); one->e = u->e;
+        decls[n++] = one;
+    }
+    Stmt* body = u->body;
+    if (body->k != S_BLOCK) {                   /* the try block needs a block */
+        Stmt* b = mkstmt(p, S_BLOCK, body->line);
+        b->list = (Stmt**)nw(p, sizeof(Stmt*)); b->list[0] = body; b->n = 1;
+        body = b;
+    }
+    for (int i = n - 1; i >= 0; i--) body = using_one(p, decls[i], body, u->line);
+    u->els = body;
+    return u;
+}
+
 static Stmt* parse_stmt_(P* p) {
     Token* t = peek(p);
     Stmt* s;
     switch (t->kind) {
+        case TK_USING:
+            next(p);
+            s = mkstmt(p, S_USING, t->line);
+            if (at(p, TK_VAR) || looks_like_decl(p)) {      /* using var f = File.OpenRead(n); */
+                s->isDefault = 1;
+                s->init = parse_var_decl(p);
+                expect(p, TK_SEMI);
+                s->body = mkstmt(p, S_BLOCK, t->line);      /* filled by parse_block_ with the rest of the block */
+                return s;
+            }
+            expect(p, TK_LPAREN);
+            if (at(p, TK_VAR) || looks_like_decl(p)) s->init = parse_var_decl(p);
+            else s->e = parse_expr(p);
+            expect(p, TK_RPAREN);
+            s->body = parse_stmt(p);
+            return using_lower(p, s);
         case TK_LBRACE: return parse_block(p);
         case TK_CONST:          /* local const: treated as an ordinary variable */
             next(p);

@@ -42,6 +42,23 @@ static Value n_indexofc(VM* vm, Value* a) {
     char ch[4]; int n = ms_utf8_encode(a[1].as.i, ch);
     return vint(char_index(s, find_sub(s, ch, n, 0)));
 }
+/* IndexOf(x, startIndex): from character startIndex (0..Length, as in C#) */
+static int start_byte(VM* vm, ObjString* s, int st) {
+    int len = ms_str_length(s);
+    if (st < 0 || st > len) { ms_vm_fail(vm, "IndexOf: startIndex %d is outside the string (length %d)", st, len); return -1; }
+    return ms_str_offset(s, st);
+}
+static Value n_indexof3(VM* vm, Value* a) {
+    ObjString* s = sobj(a[0]); int b = start_byte(vm, s, a[2].as.i);
+    if (b < 0) return vnone();
+    return vint(char_index(s, find_sub(s, vstr(a[1]), (int)strlen(vstr(a[1])), b)));
+}
+static Value n_indexofc3(VM* vm, Value* a) {
+    ObjString* s = sobj(a[0]); int b = start_byte(vm, s, a[2].as.i);
+    if (b < 0) return vnone();
+    char ch[4]; int n = ms_utf8_encode(a[1].as.i, ch);
+    return vint(char_index(s, find_sub(s, ch, n, b)));
+}
 static Value n_contains(VM* vm, Value* a) { (void)vm; return vbool(find_sub(sobj(a[0]), vstr(a[1]), (int)strlen(vstr(a[1])), 0) >= 0); }
 static Value n_startswith(VM* vm, Value* a) {
     (void)vm; ObjString* s = sobj(a[0]); int n = (int)strlen(vstr(a[1]));
@@ -132,6 +149,8 @@ static const NativeDef strings[] = {
     {".string", "Substring", 2, {S, I}, S, n_substring1},
     {".string", "IndexOf", 2, {S, S}, I, n_indexof},
     {".string", "IndexOf", 2, {S, CH}, I, n_indexofc},
+    {".string", "IndexOf", 3, {S, S, I}, I, n_indexof3},
+    {".string", "IndexOf", 3, {S, CH, I}, I, n_indexofc3},
     {".string", "Contains", 2, {S, S}, B, n_contains},
     {".string", "StartsWith", 2, {S, S}, B, n_startswith},
     {".string", "EndsWith", 2, {S, S}, B, n_endswith},

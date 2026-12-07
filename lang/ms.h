@@ -70,7 +70,8 @@ enum { T_VOID, T_INT, T_FLOAT, T_BOOL, T_STRING, T_NULL, T_CLASS, T_ARRAY, T_ANY
        T_OBJECT /* only in native signatures: any reference (an object, array, list, string...) or null, passed as
                    it is (T_ANY turns objects into their ToString text) */,
        T_BYTE /* 0..255, an int at run time; byte[] is a compact O_BYTES */,
-       T_BYTEARR /* byte[], only in native signatures */ };
+       T_BYTEARR /* byte[], only in native signatures */,
+       T_SBYTE, T_SHORT, T_USHORT /* like T_BYTE: an int at run time, kept in range by casts and b += x */ };
 
 /* ---------- natives ---------- */
 typedef Value (*NativeFn)(VM* vm, Value* args);

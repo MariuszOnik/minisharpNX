@@ -36,7 +36,7 @@ enum {
     TK_FILESEP,                         /* byte 0x1C that project.c puts between files: 'using' ends there */
     TK_PROTECTED, TK_INTERNAL, TK_REF,
     TK_TRY, TK_CATCH, TK_FINALLY, TK_THROW,
-    TK_KBYTE
+    TK_KBYTE, TK_KSBYTE, TK_KSHORT, TK_KUSHORT
 };
 
 typedef struct { int kind; const char* start; int len; int line; int32_t ival; float fval; } Token;
@@ -83,7 +83,10 @@ enum { S_BLOCK, S_VAR, S_EXPR, S_IF, S_WHILE, S_DO, S_FOR, S_RETURN, S_BREAK, S_
        S_FOREACH, S_SWITCH, S_CASE, S_YIELD, S_YIELDBREAK,   /* S_SWITCH: list = S_CASE sections; S_CASE: labels + list of statements */
        S_THROW,                     /* e = the exception, NULL for 'throw;' */
        S_TRY,                       /* body = try block, list = S_CATCH clauses, els = finally block (or NULL) */
-       S_CATCH };                   /* tn = type (NULL: catch alone), name = variable (or NULL), e = 'when' filter, body */
+       S_CATCH,                     /* tn = type (NULL: catch alone), name = variable (or NULL), e = 'when' filter, body */
+       S_USING };                   /* using (init = S_VAR, or e = an expression) body; isDefault: 'using var x = e;' (body = the
+                                       rest of the block). els = the same as the parser lowered it: { var x = e; try body
+                                       finally { if (x != null) x.Dispose(); } } - the compiler compiles only els */
 
 typedef struct Stmt Stmt;
 struct Stmt {

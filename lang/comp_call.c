@@ -9,7 +9,7 @@
 void args_for(C* c, Expr* e, Type** params, int np, const char* what) { args_for_ro(c, e, params, np, what, 0); }
 static void one_arg(C* c, Expr* e, int i, Type* pt, const char* what, uint32_t ro) {
     char buf[120]; snprintf(buf, sizeof buf, "argument %d of %s", i + 1, what);
-    if (pt->k == T_FUNC || (pt->k == T_CLASS && e->args[i]->k == E_COND) || (pt->k == T_BYTE && byte_const(e->args[i]))) { expr_to(c, e->args[i], pt, e->args[i]->line, buf); c->line = e->line; return; }
+    if (pt->k == T_FUNC || (pt->k == T_CLASS && e->args[i]->k == E_COND) || small_const(pt, e->args[i])) { expr_to(c, e->args[i], pt, e->args[i]->line, buf); c->line = e->line; return; }
     Type* t = compile_expr(c, e->args[i]);
     c->line = e->line;
     if (pt->k == T_ANY && (type_isobj(t) || t->k == T_ENUM)) { emit_tostr(c, t, 0, e->line); t = &tString; }   /* may call an override of ToString */
@@ -166,7 +166,7 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
             else if (special[i] == 1) ok = pt->k == T_FUNC && pt->np == e->args[i]->nparams;
             else if (special[i] == 2) ok = pt->k == T_FUNC;
             else if (at[i] == pt) score++;
-            else ok = assignable(at[i], pt) || (pt->k == T_BYTE && byte_const(e->args[i]));
+            else ok = assignable(at[i], pt) || small_const(pt, e->args[i]);
         }
         if (ok && (score > bestScore || (score == bestScore && m[k]->np < m[best]->np))) { best = k; bestScore = score; }
     }

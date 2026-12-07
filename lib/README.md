@@ -1,4 +1,5 @@
 # lib/ – warstwa 2: biblioteka
 
-Funkcje wbudowane niezależne od platformy (Console, Math, Mathf, Random, string, char, Vector2, Vector3, Exception…),
+Funkcje wbudowane niezależne od platformy (Console, Math, Mathf, Random, string, char, Vector2, Vector3, Exception, File/Directory,
+strumienie z `stream.c`: Stream, MemoryStream, FileStream, BinaryReader/Writer, StreamReader/Writer, Encoding, IDisposable…),
 rejestrowane własnymi tabelami (`ms_register`). Etap 2.

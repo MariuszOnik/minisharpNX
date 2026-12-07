@@ -29,13 +29,17 @@ static Value n_intparse(VM* vm, Value* a) {
     if (r == 2) { ms_vm_fail(vm, "int.Parse: '%.40s' is outside int", s); return vnone(); }
     return vint(v);
 }
-static Value n_byteparse(VM* vm, Value* a) {
+static Value small_parse(VM* vm, Value* a, const char* type, int lo, int hi) {
     const char* s = vstr(a[0]); int32_t v = 0;
     int r = parse_int(s, &v);
-    if (r == 1) { ms_vm_fail(vm, "byte.Parse: '%.40s' is not a whole number", s); return vnone(); }
-    if (r == 2 || v < 0 || v > 255) { ms_vm_fail(vm, "byte.Parse: '%.40s' is outside byte (0..255)", s); return vnone(); }
+    if (r == 1) { ms_vm_fail(vm, "%s.Parse: '%.40s' is not a whole number", type, s); return vnone(); }
+    if (r == 2 || v < lo || v > hi) { ms_vm_fail(vm, "%s.Parse: '%.40s' is outside %s (%d..%d)", type, s, type, lo, hi); return vnone(); }
     return vint(v);
 }
+static Value n_byteparse(VM* vm, Value* a) { return small_parse(vm, a, "byte", 0, 255); }
+static Value n_sbyteparse(VM* vm, Value* a) { return small_parse(vm, a, "sbyte", -128, 127); }
+static Value n_shortparse(VM* vm, Value* a) { return small_parse(vm, a, "short", -32768, 32767); }
+static Value n_ushortparse(VM* vm, Value* a) { return small_parse(vm, a, "ushort", 0, 65535); }
 static Value n_floatparse(VM* vm, Value* a) {
     const char* s = vstr(a[0]); float v = 0;
     if (parse_float(s, &v)) { ms_vm_fail(vm, "float.Parse: '%.40s' is not a number", s); return vnone(); }
@@ -58,6 +62,9 @@ static const NativeDef convert[] = {
     {"int", "Parse", 1, {S}, I, n_intparse},
     {"float", "Parse", 1, {S}, F, n_floatparse},
     {"byte", "Parse", 1, {S}, BY, n_byteparse},
+    {"sbyte", "Parse", 1, {S}, SB, n_sbyteparse},
+    {"short", "Parse", 1, {S}, SH, n_shortparse},
+    {"ushort", "Parse", 1, {S}, US, n_ushortparse},
     {"#int", "CanParse", 1, {S}, B, n_intcan},
     {"#int", "TryParse", 1, {S}, I, n_intval},
     {"#float", "CanParse", 1, {S}, B, n_floatcan},
@@ -71,5 +78,8 @@ static const NativeDef convert[] = {
 static const ConstDef convert_consts[] = {
     {"int", "MaxValue", 0, 2147483647, 0}, {"int", "MinValue", 0, (-2147483647 - 1), 0},
     {"byte", "MaxValue", 0, 255, 0}, {"byte", "MinValue", 0, 0, 0},
+    {"sbyte", "MaxValue", 0, 127, 0}, {"sbyte", "MinValue", 0, -128, 0},
+    {"short", "MaxValue", 0, 32767, 0}, {"short", "MinValue", 0, -32768, 0},
+    {"ushort", "MaxValue", 0, 65535, 0}, {"ushort", "MinValue", 0, 0, 0},
 };
 void lib_register_convert(void) { MS_REGISTER(convert); MS_REGISTER_CONSTS(convert_consts); }

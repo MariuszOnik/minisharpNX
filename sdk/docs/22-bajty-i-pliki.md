@@ -149,3 +149,92 @@ rekord: 0
 - `FileNotFoundException` – nie ma takiego pliku,
 - `DirectoryNotFoundException` – nie ma folderu z jego ścieżki,
 - `IOException` – oba powyższe i inne kłopoty z plikiem (np. pełna karta).
+
+## Strumienie: czytanie po kawałku
+
+Plik z innej gry (np. sprajty, mapa) ma zwykle **nagłówek** – kilka liczb na początku – a dalej dane. Zamiast liczyć
+bajty w tablicy, lepiej czytać go **strumieniem**: `BinaryReader` sam pamięta, gdzie skończył, i składa bajty w liczby
+(jak w C#: najpierw młodszy bajt, *little-endian*). `BinaryWriter` robi to samo przy zapisie.
+
+```cs
+using System.IO;
+
+class Program
+{
+    static void Main()
+    {
+        using (var w = new BinaryWriter(File.Create("mapa.bin")))
+        {
+            w.Write(3);           // int: 4 bajty
+            w.Write((short)-2);   // short: 2 bajty
+            w.Write(1.5f);        // float: 4 bajty
+            w.Write((byte)200);   // byte: 1 bajt
+        }
+
+        using (var r = new BinaryReader(File.OpenRead("mapa.bin")))
+        {
+            Console.WriteLine("długość: " + r.BaseStream.Length);
+            int poziom = r.ReadInt32();
+            short dx = r.ReadInt16();
+            float skala = r.ReadSingle();
+            byte kolor = r.ReadByte();
+            Console.WriteLine($"{poziom} {dx} {skala} {kolor}");
+            try
+            {
+                r.ReadInt32();
+            }
+            catch (EndOfStreamException)
+            {
+                Console.WriteLine("koniec pliku");
+            }
+        }
+        File.Delete("mapa.bin");
+    }
+}
+```
+
+```wynik
+długość: 11
+3 -2 1.5 200
+koniec pliku
+```
+
+- `File.OpenRead`, `File.Create`, `new FileStream(nazwa, FileMode.Open)` – plik jako strumień; `MemoryStream` – strumień
+  w pamięci (`new MemoryStream(bajty)` czyta tablicę, `ToArray()` zwraca to, co zapisano).
+- Strumień ma `Position` (gdzie jesteśmy), `Length`, `Seek(przesunięcie, SeekOrigin.Begin)` – skok, np. do klatki,
+  której adres był w nagłówku.
+- `BinaryReader`: `ReadByte ReadBytes(n) ReadInt16 ReadUInt16 ReadInt32 ReadSingle ReadBoolean`; za końcem pliku
+  `EndOfStreamException`.
+- Tekst po linii: `StreamReader` (`ReadLine()` daje `null` na końcu) i `StreamWriter` (`WriteLine`).
+
+## using – zamknij plik, gdy skończysz
+
+Otwarty plik trzeba zamknąć (`Dispose()`), inaczej zapis może nie trafić na kartę. Instrukcja `using` robi to sama –
+także gdy w środku padnie wyjątek albo `return`. Działa z każdą klasą, która implementuje `IDisposable`:
+
+```cs
+class Zasob : IDisposable
+{
+    public void Dispose() { Console.WriteLine("zwolniony"); }
+}
+
+class Program
+{
+    static void Main()
+    {
+        using (var z = new Zasob())
+        {
+            Console.WriteLine("pracuję");
+        }
+        using var drugi = new Zasob();      // zwolniony na końcu metody
+        Console.WriteLine("koniec Main");
+    }
+}
+```
+
+```wynik
+pracuję
+zwolniony
+koniec Main
+zwolniony
+```

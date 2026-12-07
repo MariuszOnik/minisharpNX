@@ -20,7 +20,7 @@ struct Type {
 };
 
 extern Type tVoid, tInt, tFloat, tBool, tString,
-            tNull, tAny, tChar, tCoro, tObject, tByte;
+            tNull, tAny, tChar, tCoro, tObject, tByte, tSByte, tShort, tUShort;
 
 /* enum member: isStatic, slot unused, value = its number */
 typedef struct { const char* name; int nlen; Type* type; int isStatic; int slot; FieldDecl* decl; int32_t value; int owner; } CField;
@@ -128,6 +128,11 @@ Type* func_of(C* c, Type** ps, int np, Type* ret);
 Type* list_of(C* c, Type* t);
 const char* type_name(C* c, Type* t);
 int type_isint(Type* t);
+int type_small(Type* t);           /* byte, sbyte, short, ushort: an int at run time with a smaller range */
+int small_min(Type* t);
+int small_max(Type* t);
+Type* small_type_named(const char* n, int l);   /* "byte" -> &tByte..., else NULL */
+void emit_narrow(C* c, Type* t);   /* int on the stack -> t's range, as an unchecked cast in C# ((byte)300 == 44) */
 int type_isnum(Type* t);
 int type_isobj(Type* t);
 int type_isref(Type* t);
@@ -195,7 +200,7 @@ Type* compile_call(C* c, Expr* e);
 /* lambdas (comp_lambda.c) */
 void scan_captures(C* c, Stmt* body, Expr* extra);
 void expr_to(C* c, Expr* e, Type* t, int line, const char* what);
-int byte_const(Expr* e);       /* an int literal 0..255: becomes a byte without a cast (byte b = 200;), as in C# */
+int small_const(Type* t, Expr* e); /* an int literal in t's range: becomes t without a cast (byte b = 200;), as in C# */
 void expr_or_throw(C* c, Expr* e, Type* t, int line, const char* what);   /* expr_to, or 'throw x' in its place */
 
 /* statements (comp_stmt.c) */

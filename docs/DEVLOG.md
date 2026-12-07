@@ -274,3 +274,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   `Directory` (Exists, CreateDirectory, Delete) w `lib/file.c`; ścieżki względem folderu programu (`lib_set_dir`, wspólne
   z `Gfx.LoadImage`, teraz ustawiane też na Switchu); błędy jako `FileNotFoundException`/`DirectoryNotFoundException`/
   `IOException`. yuzu: Directory.Delete kasował pełny folder, więc pustość sprawdzamy sami.
+- 2026-12-07: N1.4c strumienie (`lib/stream.c`, w MiniSharpie + kilka natywnych pomocników): Stream, MemoryStream,
+  FileStream, BinaryReader/Writer, StreamReader/Writer, Encoding, `IDisposable`, `Array.Copy`; typy `sbyte/short/ushort`;
+  instrukcja `using (...)` i `using var` (parser obniża do try/finally). Poprawka: sloty pól statycznych biblioteki idą
+  przed polami programu – inaczej nowa zmienna terminala przesuwała je i gubiła wartości. Testy PC 517 ok, yuzu 292 ok;
+  rozdział 22 o strumieniach i `using`.

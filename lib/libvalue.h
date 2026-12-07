@@ -20,6 +20,9 @@ static inline const char* vstr(Value v) { return v.t == V_OBJ ? ((ObjString*)v.a
 #define CH T_CHAR
 #define SA T_STRARR
 #define BY T_BYTE
+#define SH T_SHORT
+#define US T_USHORT
+#define SB T_SBYTE
 #define BA T_BYTEARR
 
 #endif

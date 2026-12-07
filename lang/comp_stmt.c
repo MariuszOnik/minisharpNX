@@ -308,6 +308,7 @@ void compile_stmt(C* c, Stmt* s) {
             return;
         }
         case S_TRY: compile_try(c, s); return;
+        case S_USING: compile_stmt(c, s->els); return;
         case S_CATCH: cfail(c, s->line, "internal error: catch outside try");
         case S_THROW: {
             if (!s->e) {
@@ -520,6 +521,7 @@ static int can_end(Stmt* s, Flow* f) {
             for (int i = 0; i < s->n; i++) if (!can_end(s->list[i], f)) return 0;  /* the rest cannot be reached */
             return 1;
         case S_RETURN: case S_YIELDBREAK: case S_THROW: return 0;
+        case S_USING: return can_end(s->els, f);
         case S_TRY: {
             /* the end is reached when the try block or a catch can end, and then the finally block too */
             int end = can_end(s->body, f);
@@ -602,6 +604,7 @@ static int da(C* c, Stmt* s, OutChk* k, int in) {
                 cfail(c, s->line, "'out' parameter '%.*s' must get a value before 'return'", k->l, k->n);
             return 1;
         case S_THROW: return 1;
+        case S_USING: return da(c, s->els, k, in);
         case S_TRY: {
             /* a catch may start anywhere in the try block: it only knows what was set before it; finally counts after */
             int r = da(c, s->body, k, in);

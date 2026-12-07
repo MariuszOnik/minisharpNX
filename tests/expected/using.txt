@@ -1,0 +1,28 @@
+open one
+use one
+dispose one
+open x
+open y
+use x
+use y
+dispose y
+dispose x
+open early
+use early
+dispose early
+5
+open a
+open b
+use b
+end of Vars
+dispose b
+dispose a
+open throws
+dispose throws
+caught boom
+null is skipped
+open expr
+use expr
+dispose expr
+open iface
+dispose iface

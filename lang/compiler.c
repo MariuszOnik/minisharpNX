@@ -448,8 +448,14 @@ static void collect(C* c, ProgramAST* ast) {
         }
     }
 
-    /* fields: a derived class's instance fields come after its base class's */
-    int nstatics = 0;
+    /* fields: a derived class's instance fields come after its base class's.
+     * Static slots: the library's classes (fromSource) first, so the program's slots do not depend on them and the
+     * REPL, which adds fields to class Repl with each input, keeps every earlier slot (vm_set_program). */
+    int nlibStatics = 0;
+    for (int i = 0; i < nc; i++)
+        if (ast->classes[i].fromSource && !c->classes[i].isEnum)
+            for (int j = 0; j < ast->classes[i].nfields; j++) nlibStatics += ast->classes[i].fields[j].isStatic;
+    int libSlot = 0, nstatics = nlibStatics;
     for (int oi = 0; oi < nc; oi++) {
         int i = c->order[oi];
         c->scope = i;
@@ -468,7 +474,7 @@ static void collect(C* c, ProgramAST* ast) {
             CField* f = &k->fields[k->nf++];
             f->name = fd->name; f->nlen = fd->nlen; f->isStatic = fd->isStatic; f->decl = fd; f->owner = i;
             f->type = resolve_typenode(c, fd->tn, 0);
-            f->slot = fd->isStatic ? nstatics++ : k->ninst++;
+            f->slot = !fd->isStatic ? k->ninst++ : d->fromSource ? libSlot++ : nstatics++;
         }
     }
     for (int i = 0; i < nc; i++)
@@ -914,7 +920,7 @@ static void add_sources(C* c, ProgramAST* ast) {
 static Program* compile(const char* src, char* err, int errlen, char* replDecls, int replDeclsCap) {
     C* c = (C*)calloc(1, sizeof(C));
     if (!c) { snprintf(err, errlen, "out of memory"); return NULL; }
-    Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte };
+    Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte, &tSByte, &tShort, &tUShort };
     for (size_t i = 0; i < sizeof prims / sizeof prims[0]; i++) { prims[i]->arr = NULL; prims[i]->list = NULL; prims[i]->arr2 = NULL; }
     c->toStringSel = -1;
     c->scope = -1;

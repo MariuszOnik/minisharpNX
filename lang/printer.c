@@ -75,7 +75,7 @@ static const char* opstr(int op) {
         case TK_ASSIGN: return "="; case TK_PLUSEQ: return "+="; case TK_MINUSEQ: return "-="; case TK_STAREQ: return "*="; case TK_SLASHEQ: return "/=";
         case TK_PERCENTEQ: return "%="; case TK_AMPEQ: return "&="; case TK_PIPEEQ: return "|="; case TK_CARETEQ: return "^=";
         case TK_SHLEQ: return "<<="; case TK_SHREQ: return ">>=";
-        case TK_KINT: return "int"; case TK_KFLOAT: return "float"; case TK_KCHAR: return "char"; case TK_KBYTE: return "byte";
+        case TK_KINT: return "int"; case TK_KFLOAT: return "float"; case TK_KCHAR: return "char"; case TK_KBYTE: return "byte"; case TK_KSBYTE: return "sbyte"; case TK_KSHORT: return "short"; case TK_KUSHORT: return "ushort";
         default: return "?";
     }
 }
@@ -416,6 +416,17 @@ static void stmt(MsBuf* b, Stmt* s, int level) {
                 putc_(b, ' '); block(b, cc->body, level);
             }
             if (s->els) { puts_(b, " finally "); block(b, s->els, level); }
+            break;
+        case S_USING:
+            if (s->isDefault) {                     /* using var x = e; and then the rest of the block */
+                puts_(b, "using "); var_decl(b, s->init, level); putc_(b, ';');
+                for (int i = 0; i < s->body->n; i++) { putc_(b, '\n'); indent(b, level); stmt(b, s->body->list[i], level); }
+                break;
+            }
+            puts_(b, "using (");
+            if (s->init) var_decl(b, s->init, level); else expr(b, s->e, P_ASSIGN, level);
+            putc_(b, ')');
+            body(b, s->body, level);
             break;
         default: puts_(b, "/* ? */"); break;
     }

@@ -7,7 +7,7 @@
 
 Type tVoid = {.k = T_VOID}, tInt = {.k = T_INT}, tFloat = {.k = T_FLOAT}, tBool = {.k = T_BOOL}, tString = {.k = T_STRING},
      tNull = {.k = T_NULL}, tAny = {.k = T_ANY}, tChar = {.k = T_CHAR}, tCoro = {.k = T_CORO},
-     tObject = {.k = T_OBJECT}, tByte = {.k = T_BYTE};
+     tObject = {.k = T_OBJECT}, tByte = {.k = T_BYTE}, tSByte = {.k = T_SBYTE}, tShort = {.k = T_SHORT}, tUShort = {.k = T_USHORT};
 
 void cfail(C* c, int line, const char* fmt, ...) {
     char msg[220];
@@ -70,7 +70,7 @@ const char* type_name(C* c, Type* t) {
         case T_VOID: return "void"; case T_INT: return "int"; case T_FLOAT: return "float";
         case T_BOOL: return "bool"; case T_STRING: return "string"; case T_NULL: return "null";
         case T_ANY: return "any"; case T_CHAR: return "char"; case T_CORO: return "IEnumerator"; case T_OBJECT: return "object";
-        case T_BYTE: return "byte";
+        case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort";
         case T_LIST: snprintf(b, 96, "List<%s>", type_name(c, t->elem)); return b;
         case T_DICT: snprintf(b, 96, "Dictionary<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
         case T_KVP: snprintf(b, 96, "KeyValuePair<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
@@ -87,7 +87,20 @@ const char* type_name(C* c, Type* t) {
     return "?";
 }
 
-int type_isint(Type* t) { return t->k == T_INT || t->k == T_CHAR || t->k == T_BYTE; }
+int type_small(Type* t) { return t->k == T_BYTE || t->k == T_SBYTE || t->k == T_SHORT || t->k == T_USHORT; }
+int type_isint(Type* t) { return t->k == T_INT || t->k == T_CHAR || type_small(t); }
+int small_min(Type* t) { return t->k == T_SBYTE ? -128 : t->k == T_SHORT ? -32768 : 0; }
+int small_max(Type* t) { return t->k == T_BYTE ? 255 : t->k == T_SBYTE ? 127 : t->k == T_SHORT ? 32767 : 65535; }
+Type* small_type_named(const char* n, int l) {
+    return namecs(n, l, "byte") ? &tByte : namecs(n, l, "sbyte") ? &tSByte : namecs(n, l, "short") ? &tShort :
+           namecs(n, l, "ushort") ? &tUShort : NULL;
+}
+void emit_narrow(C* c, Type* t) {
+    if (t->k == T_BYTE || t->k == T_USHORT) { emit_op1(c, OP_ICONST, t->k == T_BYTE ? 255 : 65535); emit_op(c, OP_IAND); return; }
+    int sh = t->k == T_SBYTE ? 24 : 16;            /* sign extension: (x << 24) >> 24 */
+    emit_op1(c, OP_ICONST, sh); emit_op(c, OP_ISHL);
+    emit_op1(c, OP_ICONST, sh); emit_op(c, OP_ISHR);
+}
 int type_isnum(Type* t) { return type_isint(t) || t->k == T_FLOAT; }
 int type_isobj(Type* t) { return t->k == T_CLASS || t->k == T_STRUCT; }     /* has fields, methods and properties */
 int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_CORO || t->k == T_NULL || t->k == T_FUNC; }
@@ -98,7 +111,9 @@ int assignable(Type* from, Type* to) {
     if (to->k == T_OBJECT) return type_isref(from) || from->k == T_STRUCT;   /* a native's 'object': the reference itself */
     if (from->k == T_INT && to->k == T_FLOAT) return 1;
     if (from->k == T_CHAR && (to->k == T_INT || to->k == T_FLOAT)) return 1;
-    if (from->k == T_BYTE && (to->k == T_INT || to->k == T_FLOAT)) return 1;
+    if (type_small(from) && (to->k == T_INT || to->k == T_FLOAT)) return 1;     /* the widenings C# makes on its own */
+    if (from->k == T_BYTE && (to->k == T_SHORT || to->k == T_USHORT)) return 1;
+    if ((from->k == T_SBYTE && to->k == T_SHORT) || (from->k == T_CHAR && to->k == T_USHORT)) return 1;
     if (from->k == T_NULL && (to->k == T_STRING || to->k == T_CLASS || to->k == T_ARRAY || to->k == T_LIST || to->k == T_DICT || to->k == T_CORO || to->k == T_FUNC)) return 1;
     if (from->k == T_CLASS && to->k == T_CLASS) return from->isa[to->cls];     /* derived -> base, class -> interface */
     return 0;
@@ -108,6 +123,7 @@ Type* code_type(C* c, int k) {
     switch (k) {
         case T_INT: return &tInt; case T_FLOAT: return &tFloat; case T_BOOL: return &tBool;
         case T_STRING: return &tString; case T_ANY: return &tAny; case T_CHAR: return &tChar; case T_OBJECT: return &tObject; case T_BYTE: return &tByte;
+        case T_SBYTE: return &tSByte; case T_SHORT: return &tShort; case T_USHORT: return &tUShort;
         case T_STRARR: return array_of(c, &tString);
         case T_BYTEARR: return array_of(c, &tByte);
         default: return &tVoid;
@@ -117,7 +133,7 @@ Type* code_type(C* c, int k) {
 /* a struct's default (a zeroed object) cannot be a constant: fields get it from OP_NEW (structf), statics from the static init */
 Value default_value(Type* t) {
     Value v; v.t = V_NULL; v.as.i = 0;
-    if (t->k == T_INT || t->k == T_ENUM || t->k == T_BYTE) v.t = V_INT;
+    if (t->k == T_INT || t->k == T_ENUM || type_small(t)) v.t = V_INT;
     else if (t->k == T_FLOAT) { v.t = V_FLOAT; v.as.f = 0; }
     else if (t->k == T_BOOL) v.t = V_BOOL;
     else if (t->k == T_CHAR) v.t = V_CHAR;
@@ -125,7 +141,7 @@ Value default_value(Type* t) {
 }
 int default_kind(Type* t) {
     if (t->k == T_STRUCT) return MS_KIND_STRUCT + t->cls;
-    return t->k == T_INT || t->k == T_ENUM || t->k == T_BYTE ? 1 : t->k == T_FLOAT ? 2 : t->k == T_BOOL ? 3 : t->k == T_CHAR ? 4 : 0;
+    return t->k == T_INT || t->k == T_ENUM || type_small(t) ? 1 : t->k == T_FLOAT ? 2 : t->k == T_BOOL ? 3 : t->k == T_CHAR ? 4 : 0;
 }
 
 /* ================= emission ================= */
@@ -213,7 +229,7 @@ int add_string(C* c, const char* s, int len) {
 
 void push_default(C* c, Type* t) {
     switch (t->k) {
-        case T_INT: case T_ENUM: case T_BYTE: emit_op1(c, OP_ICONST, 0); break;
+        case T_INT: case T_ENUM: case T_BYTE: case T_SBYTE: case T_SHORT: case T_USHORT: emit_op1(c, OP_ICONST, 0); break;
         case T_STRUCT: emit_op1(c, OP_NEW, t->cls); break;
         case T_FLOAT: emit_fconst(c, 0.0f); break;
         case T_BOOL: emit_op(c, OP_FALSE); break;
@@ -393,6 +409,8 @@ const char* class_hint(C* c, const char* n, int l) {
     }
     const char* mod = buf[0] ? NULL : ms_module_of_class(n, l);
     if (mod) snprintf(buf, sizeof buf, " (it is in module %s: add 'using %s;')", mod, mod);
+    if (!buf[0] && (namecs(n, l, "long") || namecs(n, l, "uint") || namecs(n, l, "ulong")))
+        snprintf(buf, sizeof buf, " (there are no 64-bit or unsigned 32-bit numbers yet: use int)");
     return buf;
 }
 int is_builtin_class(const char* n, int l) {
@@ -514,6 +532,9 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
         case TK_KSTRING: t = &tString; break;
         case TK_KCHAR: t = &tChar; break;
         case TK_KBYTE: t = &tByte; break;
+        case TK_KSBYTE: t = &tSByte; break;
+        case TK_KSHORT: t = &tShort; break;
+        case TK_KUSHORT: t = &tUShort; break;
         case TK_VOID: t = &tVoid; break;
         default: {
             if (namecs(tn->name, tn->nlen, "Dictionary") || namecs(tn->name, tn->nlen, "KeyValuePair")) {
