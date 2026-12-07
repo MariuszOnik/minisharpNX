@@ -268,7 +268,7 @@ Token* ms_lex(ParseCtx* c, const char* src, int* ntok) { return lex(c, src, NULL
 
 /* ================= parser ================= */
 typedef struct {
-    ParseCtx* c; Token* t; int pos, n; int sawYield, inInterface, nlambdas, nusing;
+    ParseCtx* c; Token* t; int pos, n; int sawYield, inInterface, nlambdas, nusing, fedepth;   /* fedepth: foreach (var (a, b) in ..) nesting */
     ClassDecl* pend; int npend, cappend;    /* enums declared inside a class: added after it as top-level ones */
 } P;
 
@@ -377,8 +377,35 @@ static void parse_type_suffix(P* p, TypeNode* tn) {
     parse_rect(p, tn);
 }
 
+/* (int, string) or (int x, string name): a tuple type, at its '(' (already read: t); 2 to 7 elements */
+static TypeNode* parse_tuple_type(P* p, Token* t, int suffix) {
+    TypeNode* tn = (TypeNode*)nw(p, sizeof(TypeNode));
+    tn->base = TK_LPAREN; tn->name = t->start; tn->line = t->line;
+    int cap = 0, ncap = 0, lcap = 0;
+    do {
+        tn->args = (TypeNode**)arena_grow(p->c->A, tn->args, tn->nargs, &cap, sizeof(TypeNode*));
+        tn->enames = (const char**)arena_grow(p->c->A, tn->enames, tn->nargs, &ncap, sizeof(const char*));
+        tn->enlens = (int*)arena_grow(p->c->A, tn->enlens, tn->nargs, &lcap, sizeof(int));
+        TypeNode* et = parse_type(p);
+        if (et->base == TK_VOID && !et->dims) fail(p->c, et->line, "an element of a tuple cannot be void");
+        tn->args[tn->nargs] = et;
+        tn->enames[tn->nargs] = NULL; tn->enlens[tn->nargs] = 0;
+        if (at(p, TK_IDENT)) { Token* id = next(p); tn->enames[tn->nargs] = id->start; tn->enlens[tn->nargs] = id->len; }
+        tn->nargs++;
+    } while (accept(p, TK_COMMA));
+    expect(p, TK_RPAREN);
+    if (tn->nargs < 2) fail(p->c, t->line, "a tuple type needs at least two elements: (int, string)");
+    if (tn->nargs > 7) fail(p->c, t->line, "a tuple can have at most 7 elements here; use a class or a struct");
+    tn->nlen = (int)(prev_end(p) - tn->name);
+    if (!suffix) return tn;                     /* new (int, int)[n]: the [] are the array's */
+    while (at(p, TK_LBRACK) && peekn(p, 1)->kind == TK_RBRACK) { p->pos += 2; tn->dims++; }
+    parse_rect(p, tn);
+    return tn;
+}
+
 static TypeNode* parse_type(P* p) {
     Token* t = next(p);
+    if (t->kind == TK_LPAREN) return parse_tuple_type(p, t, 1);
     if (!is_type_kw(t->kind) && t->kind != TK_IDENT)
         fail(p->c, t->line, "expected a type, found '%.*s'", t->len, t->start);
     TypeNode* tn = (TypeNode*)nw(p, sizeof(TypeNode));
@@ -396,6 +423,22 @@ static TypeNode* parse_type(P* p) {
 /* index just after a type starting at token i, or -1 if no type starts there */
 static int skip_type(P* p, int i) {
     int k = p->t[i].kind;
+    if (k == TK_LPAREN) {                       /* (int, string) / (int x, string s): a tuple type, two elements or more */
+        int n = 0;
+        i++;
+        for (;;) {
+            i = skip_type(p, i);
+            if (i < 0) return -1;
+            if (p->t[i].kind == TK_IDENT) i++;
+            n++;
+            if (p->t[i].kind != TK_COMMA) break;
+            i++;
+        }
+        if (n < 2 || p->t[i].kind != TK_RPAREN) return -1;
+        i++;
+        while (p->t[i].kind == TK_LBRACK && p->t[i + 1].kind == TK_RBRACK) i += 2;
+        return i;
+    }
     if (!is_type_kw(k) && k != TK_IDENT) return -1;
     i++;
     while (k == TK_IDENT && p->t[i].kind == TK_DOT && p->t[i + 1].kind == TK_IDENT) i += 2;
@@ -619,9 +662,15 @@ static Expr* parse_new(P* p, int line) {
         return e;
     }
     Token* t = next(p);
+    TypeNode* tn;
+    if (t->kind == TK_LPAREN) {                 /* new (int, string)[4], new (int, int)[] { (1, 2) } */
+        tn = parse_tuple_type(p, t, 0);
+        if (!at(p, TK_LBRACK)) fail(p->c, line, "a tuple is made without 'new': (1, \"a\")");
+        goto array;
+    }
     if (!is_type_kw(t->kind) && t->kind != TK_IDENT) fail(p->c, t->line, "expected a type after 'new'");
     if (t->kind == TK_VOID) fail(p->c, t->line, "cannot create 'void'");
-    TypeNode* tn = (TypeNode*)nw(p, sizeof(TypeNode));
+    tn = (TypeNode*)nw(p, sizeof(TypeNode));
     tn->base = t->kind; tn->name = t->start; tn->nlen = t->len; tn->line = t->line;
     while (t->kind == TK_IDENT && at(p, TK_DOT) && peekn(p, 1)->kind == TK_IDENT) {   /* new Lib.Item() */
         next(p);
@@ -758,6 +807,67 @@ static void parse_call_targs(P* p, Expr* e) {
     e->targs = tn.args; e->ntargs = tn.nargs;
 }
 
+/* One element of a tuple in parentheses: 'name: value', a declaration for a deconstruction ('int a', 'var a': E_OUT with
+   op = 2) or a value. *n / *l: the written name, or NULL. */
+static Expr* parse_tuple_elem(P* p, const char** n, int* l) {
+    *n = NULL; *l = 0;
+    Token* t = peek(p);
+    if (t->kind == TK_IDENT && peekn(p, 1)->kind == TK_COLON) { *n = t->start; *l = t->len; p->pos += 2; return parse_expr(p); }
+    int isVar = t->kind == TK_VAR && peekn(p, 1)->kind == TK_IDENT;
+    int te = isVar ? p->pos + 1 : skip_type(p, p->pos);
+    if (te >= 0 && p->t[te].kind == TK_IDENT && (p->t[te + 1].kind == TK_COMMA || p->t[te + 1].kind == TK_RPAREN)) {
+        int st = p->pos;
+        Expr* d = mkexpr(p, E_OUT, t->line);
+        d->op = 2; d->prefix = 1;
+        if (isVar) next(p); else d->tn = parse_type(p);
+        Token* id = expect(p, TK_IDENT);
+        d->name = id->start; d->nlen = id->len;
+        return espan(p, d, st);
+    }
+    return parse_expr(p);
+}
+/* (a, b, ...) after its first element (already parsed, with its name): the rest, up to and with ')' */
+static Expr* parse_tuple_rest(P* p, Expr* first, const char* n0, int l0, int line) {
+    Expr* e = mkexpr(p, E_TUPLE, line);
+    int cap = 0, ncap = 0, lcap = 0;
+    const char* n = n0; int l = l0;
+    Expr* x = first;
+    for (;;) {
+        e->args = (Expr**)arena_grow(p->c->A, e->args, e->nargs, &cap, sizeof(Expr*));
+        e->enames = (const char**)arena_grow(p->c->A, e->enames, e->nargs, &ncap, sizeof(const char*));
+        e->enlens = (int*)arena_grow(p->c->A, e->enlens, e->nargs, &lcap, sizeof(int));
+        e->args[e->nargs] = x; e->enames[e->nargs] = n; e->enlens[e->nargs] = l;
+        e->nargs++;
+        if (!accept(p, TK_COMMA)) break;
+        x = parse_tuple_elem(p, &n, &l);
+    }
+    expect(p, TK_RPAREN);
+    if (e->nargs < 2) fail(p->c, line, "a tuple needs at least two elements: (a, b)");
+    if (e->nargs > 7) fail(p->c, line, "a tuple can have at most 7 elements here; use a class or a struct");
+    return e;
+}
+/* 'var (a, b)' of a deconstruction 'var (a, b) = t;' (at 'var'): a tuple of 'var' declarations */
+static Expr* parse_var_tuple(P* p) {
+    Token* v = next(p);
+    expect(p, TK_LPAREN);
+    Expr* e = mkexpr(p, E_TUPLE, v->line);
+    int cap = 0, ncap = 0, lcap = 0;
+    do {
+        Token* id = expect(p, TK_IDENT);
+        Expr* d = mkexpr(p, E_OUT, id->line);
+        d->op = 2; d->prefix = 1; d->name = id->start; d->nlen = id->len;
+        d->s0 = id->start; d->s1 = id->start + id->len;
+        e->args = (Expr**)arena_grow(p->c->A, e->args, e->nargs, &cap, sizeof(Expr*));
+        e->enames = (const char**)arena_grow(p->c->A, e->enames, e->nargs, &ncap, sizeof(const char*));
+        e->enlens = (int*)arena_grow(p->c->A, e->enlens, e->nargs, &lcap, sizeof(int));
+        e->args[e->nargs] = d; e->enames[e->nargs] = NULL; e->enlens[e->nargs] = 0;
+        e->nargs++;
+    } while (accept(p, TK_COMMA));
+    expect(p, TK_RPAREN);
+    if (e->nargs < 2) fail(p->c, v->line, "'var (...)' needs at least two names: var (a, b) = t;");
+    return e;
+}
+
 static Expr* parse_primary_(P* p);
 static Expr* parse_primary(P* p) {
     int st = p->pos, paren = at(p, TK_LPAREN);
@@ -806,7 +916,15 @@ static Expr* parse_primary_(P* p) {
             e = mkexpr(p, E_DEFAULT, t->line);
             if (accept(p, TK_LPAREN)) { e->tn = parse_type(p); expect(p, TK_RPAREN); }
             return e;
-        case TK_LPAREN: e = parse_expr(p); expect(p, TK_RPAREN); return e;
+        case TK_LPAREN: {                           /* (a + b), or a tuple (a, b) / (x: 1, y: 2) / (int a, var b) = ... */
+            const char* n; int l;
+            int st = p->pos;
+            e = parse_tuple_elem(p, &n, &l);
+            if (!n && e->k != E_OUT && accept(p, TK_RPAREN)) return e;
+            e = parse_tuple_rest(p, e, n, l, t->line);
+            e->s0 = p->t[st - 1].start; e->s1 = prev_end(p);
+            return e;
+        }
         case TK_KINT: case TK_KFLOAT: case TK_KBOOL: case TK_KSTRING: case TK_KCHAR: case TK_KBYTE: case TK_KSBYTE: case TK_KSHORT: case TK_KUSHORT:
         case TK_KLONG: case TK_KDOUBLE:
             /* int.Parse(s), char.IsDigit(c), string.IsNullOrEmpty(s): the type works like a built-in class */
@@ -1280,6 +1398,17 @@ static Stmt* parse_var_decl(P* p) {
 
 static Stmt* parse_simple_(P* p) {
     /* declaration or expression, without the trailing ';' */
+    if (at(p, TK_VAR) && peekn(p, 1)->kind == TK_LPAREN) {     /* var (a, b) = t; */
+        Token* t = peek(p);
+        int st = p->pos;
+        Stmt* s = mkstmt(p, S_EXPR, t->line);
+        Expr* lhs = espan(p, parse_var_tuple(p), st);
+        Token* eq = expect(p, TK_ASSIGN);
+        Expr* e = mkexpr(p, E_ASSIGN, eq->line);
+        e->op = TK_ASSIGN; e->a = lhs; e->b = parse_expr(p);
+        s->e = espan(p, e, st);
+        return s;
+    }
     if (looks_like_decl(p)) return parse_var_decl(p);
     Token* t = peek(p);
     Stmt* s = mkstmt(p, S_EXPR, t->line);
@@ -1399,13 +1528,41 @@ static Stmt* parse_stmt_(P* p) {
             next(p);
             s = mkstmt(p, S_FOREACH, t->line);
             expect(p, TK_LPAREN);
-            if (!accept(p, TK_VAR)) s->tn = parse_type(p);
-            Token* id = expect(p, TK_IDENT);
-            s->name = id->start; s->nlen = id->len;
+            Expr* dec = NULL;                       /* foreach (var (a, b) in xs) / foreach ((int a, string b) in xs) */
+            int dst = p->pos;
+            if (at(p, TK_VAR) && peekn(p, 1)->kind == TK_LPAREN) dec = espan(p, parse_var_tuple(p), dst);
+            else if (at(p, TK_LPAREN) && !(skip_type(p, p->pos) >= 0 && p->t[skip_type(p, p->pos)].kind == TK_IDENT)) {
+                Token* lp = next(p);
+                const char* n; int l;
+                Expr* first = parse_tuple_elem(p, &n, &l);
+                dec = espan(p, parse_tuple_rest(p, first, n, l, lp->line), dst);
+            }
+            if (dec) {                              /* the loop's own variable is hidden: $fe<nesting>, the same for every parse */
+                char* hn = (char*)nw(p, 24);
+                s->nlen = snprintf(hn, 24, "$fe%d", p->fedepth);
+                s->name = hn;
+            } else {
+                if (!accept(p, TK_VAR)) s->tn = parse_type(p);
+                Token* id = expect(p, TK_IDENT);
+                s->name = id->start; s->nlen = id->len;
+            }
             expect(p, TK_IN);
             s->e = parse_expr(p);
             expect(p, TK_RPAREN);
+            p->fedepth += dec != NULL;
             s->body = parse_stmt(p);
+            p->fedepth -= dec != NULL;
+            if (dec) {
+                /* body = { (a, b) = __fe; body }; isDefault marks it (the printer writes what was written) */
+                Stmt* b = mkstmt(p, S_BLOCK, s->line);
+                Stmt* d = mkstmt(p, S_EXPR, s->line);
+                Expr* as = mkexpr(p, E_ASSIGN, s->line);
+                as->op = TK_ASSIGN; as->a = dec; as->b = name_expr(p, s->name, s->nlen, s->line);
+                d->e = as;
+                b->list = (Stmt**)nw(p, sizeof(Stmt*) * 2);
+                b->list[0] = d; b->list[1] = s->body; b->n = 2;
+                s->body = b; s->isDefault = 1;
+            }
             return s;
         }
         case TK_SWITCH: {

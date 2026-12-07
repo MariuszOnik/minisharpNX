@@ -22,7 +22,8 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
                   type_name(c, from), type_name(c, to), type_name(c, to), type_name(c, to), type_name(c, to));
         cfail(c, line, "%s: cannot convert %s to %s", what, type_name(c, from), type_name(c, to));
     }
-    if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
+    if (from->tup && to->tup) tuple_convert(c, from, to, line);
+    else if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
     else if (num_rank(from) >= 0 && num_rank(to) >= 0) emit_conv(c, num_rank(from), num_rank(to), 0);
     else if (from->k == T_CLASS && to->k == T_SEQ) emit_get_enumerator(c, from, line);   /* its items: an iterator, run anew by each foreach */
 }
@@ -239,6 +240,7 @@ static Type* bitwise(C* c, int tok, Type* lt, Type* rt, int line) {
 static int is_bitwise(int tok) { return tok == TK_AMP || tok == TK_PIPE || tok == TK_CARET || tok == TK_SHL || tok == TK_SHR; }
 
 Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line) {
+    if (lt->tup && rt->tup) return tuple_compare(c, tok, lt, rt, line);
     Type* u = user_op(c, tok, lt, rt, line);
     if (u) return u;
     if ((type_isnum(lt) && type_isnum(rt)) || (lt->k == T_ENUM && lt == rt)) {
@@ -338,7 +340,7 @@ static int is_prop_access(C* c, Expr* e) {
         if (r.k == R_BUILTIN) return 0;
     }
     Type* t = peek_type(c, e->a);
-    return type_isobj(t) && !find_field(c, t->cls, e->name, e->nlen) && find_prop(c, t->cls, e->name, e->nlen);
+    return type_isobj(t) && !t->tup && !find_field(c, t->cls, e->name, e->nlen) && find_prop(c, t->cls, e->name, e->nlen);
 }
 /* a struct value that is a copy, not a variable: changing its fields would be lost (C# does not allow it) */
 static int is_temp_struct(C* c, Expr* e) {
@@ -415,6 +417,12 @@ static LV lvalue(C* c, Expr* e) {
         if (t->k == T_STRUCT && (e->a->k == E_CALL || is_temp_struct(c, e->a)))
             cfail(c, e->line, "cannot change '%.*s' of a copy: this %s is a value given back by a method, property or List; "
                   "put it in a variable, change it there and store it back", e->nlen, e->name, type_name(c, t));
+        if (t->tup) {                               /* t.Item1 = 5; p.x = 5; */
+            int slot;
+            Type* ft = tuple_member(c, t, e->name, e->nlen, &slot);
+            if (!ft) tuple_no_member(c, t, e->name, e->nlen, e->line);
+            lv.kind = LV_FIELD; lv.idx = slot; lv.type = ft; return lv;
+        }
         if (type_isobj(t)) {
             CField* f = use_field(c, find_field(c, t->cls, e->name, e->nlen), e->line);
             CProp* pp = f ? NULL : find_prop(c, t->cls, e->name, e->nlen);
@@ -546,7 +554,51 @@ static void lv_store(C* c, LV* lv) { lv_store_(c, lv, 0); }
    places do not share one object. 'new S()', a method's result (methods return copies) and ?: (its branches copy)
    are new values already. */
 void copy_struct(C* c, Expr* e, Type* t) {
-    if (t->k == T_STRUCT && e->k != E_NEW && e->k != E_CALL && e->k != E_COND && e->k != E_BINARY && e->k != E_UNARY) emit_op(c, OP_COPY);   /* a + b of structs: an operator's result */
+    if (t->k == T_STRUCT && e->k != E_NEW && e->k != E_CALL && e->k != E_COND && e->k != E_BINARY && e->k != E_UNARY && e->k != E_TUPLE) emit_op(c, OP_COPY);   /* a + b of structs: an operator's result */
+}
+
+/* (a, b) = t; var (x, y) = t; (int i, string s) = t: the tuple t (type rt) is on the stack and stays there (the value
+   of the assignment). Each element goes to its variable, field or array element; 'int a' / 'var a' declare a new
+   variable; '_' drops the element; (a, (b, c)) takes a nested tuple apart. The whole tuple is made first, so
+   (a, b) = (b, a) swaps. */
+static void deconstruct(C* c, Expr* L, Type* rt) {
+    if (!rt->tup) cfail(c, L->line, "only a tuple can be taken apart this way, not %s", type_name(c, rt));
+    if (rt->np != L->nargs) cfail(c, L->line, "the tuple has %d elements, but the left side has %d", rt->np, L->nargs);
+    int tmp = alloc_temp(c);
+    emit_op1(c, OP_STORE, tmp);
+    for (int j = 0; j < L->nargs; j++) {
+        Expr* x = L->args[j];
+        Type* et = rt->params[j];
+        c->line = x->line;
+        int discard = (x->k == E_NAME || (x->k == E_OUT && x->op == 2)) && x->nlen == 1 && x->name[0] == '_';
+        if (discard && (x->k == E_OUT || resolve_name(c, "_", 1).k == R_NONE)) continue;      /* _: not wanted */
+        if (L->enames && L->enames[j]) cfail(c, x->line, "'%.*s:' cannot be written on the left of '='", L->enlens[j], L->enames[j]);
+        if (x->k == E_TUPLE) {
+            emit_op1(c, OP_LOAD, tmp); emit_op1(c, OP_GETFIELD, j);
+            deconstruct(c, x, et);
+            emit_pop(c);
+            continue;
+        }
+        if (x->k == E_OUT && x->op == 2) {          /* int a / var a: a new variable */
+            Type* t = x->tn ? resolve_typenode(c, x->tn, 0) : plain_type(et);
+            emit_op1(c, OP_LOAD, tmp); emit_op1(c, OP_GETFIELD, j);
+            coerce(c, et, t, x->line, "tuple element");
+            if (t->k == T_STRUCT) emit_op(c, OP_COPY);
+            c->line = x->line;
+            int slot = declare_local(c, x->name, x->nlen, t, x->line);
+            init_local(c, slot, c->lastBoxed);
+            continue;
+        }
+        if (x->k == E_OUT) cfail(c, x->line, "'%s' cannot be used here", x->op ? "ref" : "out");
+        LV lv = lvalue(c, x);
+        emit_op1(c, OP_LOAD, tmp); emit_op1(c, OP_GETFIELD, j);
+        coerce(c, et, lv.type, x->line, "tuple element");
+        if (lv.type->k == T_STRUCT) emit_op(c, OP_COPY);
+        c->line = x->line;
+        if (lv_store_(c, &lv, 1)) emit_pop(c);
+    }
+    if (c->nextSlot == tmp + 1) c->nextSlot--;      /* no variable was declared after it */
+    c->line = L->line;
 }
 
 /* ---------- main expression switch ---------- */
@@ -752,6 +804,13 @@ Type* compile_expr(C* c, Expr* e) {
             if (t->k == T_DICT && namecs(e->name, e->nlen, "Values")) { emit_op1(c, OP_DICT, D_VALUES); return list_of(c, t->elem); }
             if (t->k == T_LIST && namecs(e->name, e->nlen, "Length")) cfail(c, e->line, "a List has 'Count', not 'Length'");
             if (t->k == T_ARRAY && namecs(e->name, e->nlen, "Count")) cfail(c, e->line, "an array has 'Length', not 'Count'");
+            if (t->tup) {                               /* t.Item1, p.x */
+                int slot;
+                Type* ft = tuple_member(c, t, e->name, e->nlen, &slot);
+                if (!ft) tuple_no_member(c, t, e->name, e->nlen, e->line);
+                emit_op1(c, OP_GETFIELD, slot);
+                return ft;
+            }
             if (type_isobj(t)) {
                 CField* f = use_field(c, find_field(c, t->cls, e->name, e->nlen), e->line);
                 CProp* pp = f ? NULL : find_prop(c, t->cls, e->name, e->nlen);
@@ -1092,9 +1151,17 @@ Type* compile_expr(C* c, Expr* e) {
             return t;
         }
 
+        case E_TUPLE: return compile_tuple(c, e, NULL);
         case E_ASSIGN: {
             int unused = c->assignUnused;       /* a statement 'X = v;': a property's setter need not keep the value */
             c->assignUnused = 0;
+            if (e->a->k == E_TUPLE) {           /* (a, b) = t; var (x, y) = t; (int i, string s) = t; */
+                if (e->op != TK_ASSIGN) cfail(c, e->line, "only '=' can take a tuple apart: (a, b) = t;");
+                Type* rt = e->b->k == E_TUPLE ? compile_tuple(c, e->b, NULL) : compile_expr(c, e->b);
+                c->line = e->line;
+                deconstruct(c, e->a, rt);
+                return rt;
+            }
             LV lv = lvalue(c, e->a);
             if (e->op == TK_ASSIGN) {
                 expr_to(c, e->b, lv.type, e->line, "assignment");

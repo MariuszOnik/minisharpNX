@@ -1,0 +1,1 @@
+compile error: line 1: the type of null in a tuple is not known; write the tuple's type, e.g. (string, int) t = (null, 0);

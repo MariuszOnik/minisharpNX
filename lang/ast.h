@@ -49,6 +49,9 @@ typedef struct TypeNode {
     int rect;                           /* the (only) array level is rectangular: T[,] (then dims == 1) */
     struct TypeNode *arg, *arg2;        /* List<arg>, Dictionary<arg, arg2> */
     struct TypeNode** args; int nargs;  /* all type arguments: Func<int, int, bool> */
+    /* a tuple type (int x, string): base = TK_LPAREN, args = the element types, enames[i] / enlens[i] = the element's
+       name (NULL / 0 when not written) */
+    const char** enames; int* enlens;
 } TypeNode;
 
 enum {
@@ -70,7 +73,10 @@ enum {
     E_PAT,                          /* a pattern (op = PK_*), after 'is', 'case' and in a switch expression's arm; c = its 'when' */
     E_SWITCH,                       /* a switch { pattern => value, ... }: args = E_PAIR arms (a = pattern, b = value) */
     E_LONG,                         /* a long literal: lval */
-    E_OBJINIT                       /* new X(...) { A = 1, B = 2 }: a = the E_NEW, args = E_ASSIGN items (a = E_NAME of the member) */
+    E_OBJINIT,                      /* new X(...) { A = 1, B = 2 }: a = the E_NEW, args = E_ASSIGN items (a = E_NAME of the member) */
+    E_TUPLE                         /* (a, b) or (x: 1, y: 2): args = the elements, enames[i] / enlens[i] = a written name (or
+                                       NULL). On the left of '=' (deconstruction) an element can also declare a variable:
+                                       E_OUT with op = 2, prefix = 1, tn (NULL: var) and name, as in (int a, var b) = t; */
 };
 /* E_FLOAT: op = the suffix: 0 none (a double that may also go into a float: float x = 0.5;), 'f' float, 'd' double */
 /* patterns: PK_CONST a = the value; PK_REL ival = TK_LT / TK_LE / TK_GT / TK_GE, a = the value; PK_TYPE tn [name];
@@ -90,6 +96,7 @@ struct Expr {
     struct Param* params; int nparams; struct Stmt* body;      /* E_LAMBDA */
     const char *s0, *s1;            /* source text [s0, s1) this node was parsed from (NULL: made up by the parser) */
     TypeNode** targs; int ntargs;   /* E_NAME / E_MEMBER called as a generic method with its type arguments: Max<int>(...) */
+    const char** enames; int* enlens;   /* E_TUPLE: element names (see E_TUPLE) */
 };
 
 enum { S_BLOCK, S_VAR, S_EXPR, S_IF, S_WHILE, S_DO, S_FOR, S_RETURN, S_BREAK, S_CONTINUE,

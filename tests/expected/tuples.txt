@@ -1,0 +1,31 @@
+1 jeden
+(1, jeden)
+25
+7
+200
+5 pięć
+min -2, max 9
+(abc, 3)
+3..7
+krotka 6
+2 1
+100
+(1, 2) (50, 2)
+True
+True
+True
+3
+(0, 0)
+(7, 9)
+nikt 0
+(0, )
+(Zielony, Wrog Ork, (1.5, True))
+3
+Ala ma 30
+Olek ma 7
+(0, 0) (5, 6)
+(1, 1) (2, 4) (3, 9)
+1^2=1 2^2=4 3^2=9 
+Ala:30 Olek:7 
+2
+Olek

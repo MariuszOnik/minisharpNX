@@ -113,7 +113,9 @@ const char* type_name(C* c, Type* t) {
         case T_ITER: snprintf(b, 96, "IEnumerator<%s>", type_name(c, t->elem)); return b;
         case T_DICT: snprintf(b, 96, "Dictionary<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
         case T_KVP: snprintf(b, 96, "KeyValuePair<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
-        case T_CLASS: case T_ENUM: case T_STRUCT: snprintf(b, 96, "%.*s", c->classes[t->cls].nlen, c->classes[t->cls].name); return b;
+        case T_STRUCT: if (t->tup) return tuple_type_name(c, t, b, 96);
+            /* fall through */
+        case T_CLASS: case T_ENUM: snprintf(b, 96, "%.*s", c->classes[t->cls].nlen, c->classes[t->cls].name); return b;
         case T_ARRAY: snprintf(b, 96, t->rank == 2 ? "%s[,]" : "%s[]", type_name(c, t->elem)); return b;
         case T_FUNC: {
             int isAction = t->elem->k == T_VOID, n = snprintf(b, 96, isAction ? "Action" : "Func");
@@ -161,6 +163,11 @@ int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == 
 
 int assignable(Type* from, Type* to) {
     if (from == to) return 1;
+    if (from->tup && to->tup) {                     /* element by element; names do not matter (as in C#) */
+        if (from->np != to->np) return 0;
+        for (int i = 0; i < from->np; i++) if (!assignable(from->params[i], to->params[i])) return 0;
+        return 1;
+    }
     if (to->k == T_ANY) return from->k != T_VOID;
     if (to->k == T_OBJECT) return type_isref(from) || from->k == T_STRUCT;   /* a native's 'object': the reference itself */
     if (from->k == T_DOUBLE && to->k == T_DOUBLE) return 1;                     /* tDoubleLit */
@@ -683,6 +690,7 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
         case TK_KSHORT: t = &tShort; break;
         case TK_KUSHORT: t = &tUShort; break;
         case TK_VOID: t = &tVoid; break;
+        case TK_LPAREN: t = resolve_tuple(c, tn); break;       /* (int, string) */
         default: {
             Type* tp = type_param(c, tn);
             if (tp) {

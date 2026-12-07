@@ -33,6 +33,16 @@ static void indent(MsBuf* b, int level) { for (int i = 0; i < level; i++) puts_(
 
 /* ---------- types ---------- */
 static void print_type_base(MsBuf* b, TypeNode* tn) {    /* name and <args>, without [] */
+    if (tn->base == TK_LPAREN) {                            /* (int x, string) */
+        putc_(b, '(');
+        for (int i = 0; i < tn->nargs; i++) {
+            if (i) puts_(b, ", ");
+            ms_print_type(b, tn->args[i]);
+            if (tn->enames[i]) { putc_(b, ' '); put(b, tn->enames[i], tn->enlens[i]); }
+        }
+        putc_(b, ')');
+        return;
+    }
     put(b, tn->name, tn->nlen);
     if (tn->nargs) {
         putc_(b, '<');
@@ -348,8 +358,17 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
             if (e->prefix) { putc_(b, '['); expr(b, e->a, P_ASSIGN, level); puts_(b, "] = "); expr(b, e->b, P_ASSIGN, level); }
             else { puts_(b, "{ "); expr(b, e->a, P_ASSIGN, level); puts_(b, ", "); expr(b, e->b, P_ASSIGN, level); puts_(b, " }"); }
             break;
+        case E_TUPLE:
+            putc_(b, '(');
+            for (int i = 0; i < e->nargs; i++) {
+                if (i) puts_(b, ", ");
+                if (e->enames[i]) { put(b, e->enames[i], e->enlens[i]); puts_(b, ": "); }
+                expr(b, e->args[i], P_ASSIGN, level);
+            }
+            putc_(b, ')');
+            break;
         case E_OUT:
-            puts_(b, e->op ? "ref " : "out ");
+            if (e->op != 2) puts_(b, e->op ? "ref " : "out ");     /* op 2: a declaration in a deconstruction (int a, var b) */
             if (e->prefix) {
                 if (e->tn) ms_print_type(b, e->tn); else puts_(b, "var");
                 putc_(b, ' '); put(b, e->name, e->nlen);
@@ -443,6 +462,12 @@ static void stmt(MsBuf* b, Stmt* s, int level) {
             break;
         case S_FOREACH:
             puts_(b, "foreach (");
+            if (s->isDefault) {         /* foreach ((var a, var b) in xs): the parser made body = { (a, b) = __fe; body } */
+                expr(b, s->body->list[0]->e->a, P_ASSIGN, level); puts_(b, " in ");
+                expr(b, s->e, P_ASSIGN, level); putc_(b, ')');
+                body(b, s->body->list[1], level);
+                break;
+            }
             if (s->tn) ms_print_type(b, s->tn); else puts_(b, "var");
             putc_(b, ' '); put(b, s->name, s->nlen); puts_(b, " in ");
             expr(b, s->e, P_ASSIGN, level); putc_(b, ')');

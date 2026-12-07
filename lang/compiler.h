@@ -19,6 +19,10 @@ struct Type {
     Type** params; int np;          /* Func / Action: parameter types; elem = return type (void for Action) */
     Type* seq; Type* iter;          /* cached IEnumerable<T> and IEnumerator<T> (T_SEQ / T_ITER: elem = T) */
     Type* seqElem;                  /* a class that implements IEnumerable<X>: X (its GetEnumerator gives the items) */
+    /* a tuple (int x, string): k = T_STRUCT, cls = a struct made by the compiler for these element types (fields Item1..,
+       see comp_tuple.c), params / np = the element types, enames[i] / enlens[i] = element names (NULL: none) */
+    int tup;
+    const char** enames; int* enlens;
 };
 
 extern Type tInfer;        /* the result type of a lambda whose result type is being inferred (peek_lambda) */
@@ -124,7 +128,12 @@ typedef struct {
     CMethod** ginst; int ngi, gicap;
     CMethod* gm;                                /* the generic method instance whose T is being resolved (NULL: none) */
     Type* inferRet;                             /* the result type of a lambda being inferred (see peek_lambda), NULL: none yet */
+    /* tuples (comp_tuple.c): every tuple type made so far (named ones too); the structs made for them are classes
+       nclasses .. nclasses + ntupcls - 1 (c->classes has room for TUPLE_CLASSES more; P->classes gets them at the end) */
+    Type** tuples; int ntup, tupcap;
+    int ntupcls;
 } C;
+#define TUPLE_CLASSES 256
 
 /* what a name resolves to (resolve_name) */
 enum { R_NONE, R_LOCAL, R_FIELD, R_STATIC, R_CLASS, R_BUILTIN, R_METHOD, R_CELL /* boxed local */, R_UPVAL /* captured by this lambda */,
@@ -214,6 +223,16 @@ void compile_generic_methods(C* c);                 /* compiles the queued insta
 void check_class_constraints(C* c);                 /* 'where' of every generic class instance (after collect) */
 TpCons* tp_cons(C* c, TypeNode* tn);                /* the constraints of type parameter tn here, or NULL */
 int is_tparam(C* c, TypeNode* tn);                  /* tn is a type parameter here */
+/* tuples (comp_tuple.c) */
+Type* tuple_of(C* c, Type** el, int n, const char** names, const int* nlens, int line);
+Type* resolve_tuple(C* c, TypeNode* tn);
+const char* tuple_type_name(C* c, Type* t, char* b, int n);
+Type* tuple_member(C* c, Type* t, const char* n, int l, int* slot);   /* element by name or ItemN; NULL: none */
+void tuple_no_member(C* c, Type* t, const char* n, int l, int line) __attribute__((noreturn));
+void tuple_convert(C* c, Type* from, Type* to, int line);             /* (int, int) -> (long, double) */
+Type* compile_tuple(C* c, Expr* e, Type* target);                      /* (a, b); target: its type, or NULL */
+Type* tuple_compare(C* c, int tok, Type* lt, Type* rt, int line);     /* == / != of two tuples on the stack */
+void finish_tuples(C* c);                                              /* run-time classes and ToString, at the end */
 /* compiler.c */
 int new_func(C* c, int line);                       /* a new function slot in P->funcs (grows it) */
 uint32_t ro_params(C* c, MethodDecl* md);

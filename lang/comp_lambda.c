@@ -200,6 +200,7 @@ void expr_to(C* c, Expr* e, Type* t, int line, const char* what) {
         c->line = e->line; push_default(c, t); return;
     }
     if (t->k == T_FUNC && method_group(c, e, t, line)) return;
+    if (e->k == E_TUPLE && t->tup == e->nargs) { compile_tuple(c, e, t); return; }     /* (string, int) t = (null, 0); */
     if (e->k == E_LAMBDA) cfail(c, line, "%s: a lambda cannot become %s", what, type_name(c, t));
     if (small_const(t, e)) { c->line = e->line; emit_op1(c, OP_ICONST, e->ival); return; }
     if (type_small(t) && e->k == E_INT)

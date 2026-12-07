@@ -376,7 +376,7 @@ static void collect(C* c, ProgramAST* ast) {
     Program* P = c->P;
     int nc = ast->nclasses;
     c->nclasses = nc;
-    c->classes = (CClass*)arena_alloc(&c->A, sizeof(CClass) * (nc ? nc : 1));
+    c->classes = (CClass*)arena_alloc(&c->A, sizeof(CClass) * (size_t)(nc + TUPLE_CLASSES));     /* + room for tuples */
     for (int i = 0; i < nc; i++) {
         ClassDecl* d = &ast->classes[i];
         CClass* k = &c->classes[i];
@@ -1001,6 +1001,7 @@ static Program* compile(const char* src, char* err, int errlen, char* replDecls,
     }
     compile_static_init(c, c->P->staticInit);
     compile_generic_methods(c);
+    finish_tuples(c);
     c->P->entryMain = entry_point(c, "Main");
     for (int h = 0; h < ms_nhooks; h++) {           /* copied: hooks registered later do not change this program */
         memcpy(c->P->hookNames[h], ms_hook_names[h], MS_HOOK_NAME);    /* same size; memcpy, not snprintf: ARM gcc */

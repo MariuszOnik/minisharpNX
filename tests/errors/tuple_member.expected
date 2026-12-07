@@ -1,0 +1,1 @@
+compile error: line 1: (int, int) has no element 'x'; its elements are Item1..Item2 (name them in the type: (int x, int y))

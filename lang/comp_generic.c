@@ -108,6 +108,10 @@ static void canon(G* g, Buf* b, TypeNode* tn) {
         case TK_KSHORT: bputs(g, b, "short", tn->line); break;
         case TK_KUSHORT: bputs(g, b, "ushort", tn->line); break;
         case TK_VOID: cfail(g->c, tn->line, "void cannot be a type argument");
+        case TK_LPAREN:                                 /* (int,string): a tuple (element names do not matter) */
+            for (int i = 0; i < tn->nargs; i++) { bputs(g, b, i ? "," : "(", tn->line); canon(g, b, tn->args[i]); }
+            bputs(g, b, ")", tn->line);
+            break;
         default: {
             int bl; const char* bn = last_part(tn->name, tn->nlen, &bl);
             if (bl == 9 && !memcmp(bn, "Predicate", 9) && tn->nargs == 1) {
@@ -159,7 +163,7 @@ static void need_instance(G* g, ClassDecl* t, TypeNode* tn, int site) {
 static void visit_tn(G* g, TypeNode* tn, int site) {
     if (!tn || !tn->nargs) return;
     for (int i = 0; i < tn->nargs; i++) visit_tn(g, tn->args[i], site);
-    if (mentions_mtp(g, tn)) return;
+    if (tn->base == TK_LPAREN || mentions_mtp(g, tn)) return;      /* a tuple type is not Name<args> */
     ClassDecl* t = find_tmpl(g, tn);
     if (t) need_instance(g, t, subst(g, tn), site);
 }
@@ -281,6 +285,11 @@ static int unify(C* c, MethodDecl* d, TypeNode* tn, Type* at, Type** b) {
     } else for (int i = 0; i < tn->dims; i++) {
         if (at->k != T_ARRAY || at->rank == 2) return 1;
         at = at->elem;
+    }
+    if (tn->base == TK_LPAREN) {                        /* (T, int): a tuple, element by element */
+        if (!at->tup || at->np != tn->nargs) return 1;
+        for (int i = 0; i < tn->nargs; i++) if (!unify(c, d, tn->args[i], at->params[i], b)) return 0;
+        return 1;
     }
     if (tn->base != TK_IDENT) return 1;
     if (!tn->nargs) { int i = tp_index(d, tn); return i < 0 ? 1 : bind_tp(&b[i], at); }
