@@ -292,6 +292,38 @@ class Program
 
 `Pole` nie ma `set`, więc `p.Pole = 5` to błąd kompilacji – pola prostokąta nie da się ustawić, tylko policzyć.
 
+## Inicjalizator obiektu: new X { A = 1 }
+
+Zamiast ustawiać pola po kolei, można je podać od razu w klamrach po `new`:
+
+```cs
+class Wrog
+{
+    public string Nazwa = "?";
+    public int Zycie = 10;
+    public float Predkosc { get; set; } = 1;
+}
+
+class Program
+{
+    static void Main()
+    {
+        var w = new Wrog { Nazwa = "Ork", Predkosc = 2.5f };
+        Console.WriteLine(w.Nazwa + " " + w.Zycie + " " + w.Predkosc);
+        var lista = new List<Wrog> { new Wrog { Nazwa = "Gobl" }, new Wrog { Nazwa = "Smok", Zycie = 500 } };
+        Console.WriteLine(lista[1].Nazwa + " " + lista[1].Zycie);
+    }
+}
+```
+
+```wynik
+Ork 10 2.5
+Smok 500
+```
+
+Najpierw działa konstruktor (tu bez nawiasów `()` – można je dopisać, też z argumentami), potem przypisania
+z klamer, po kolei. Pola, których nie wymienisz, zostają takie, jak ustawiła klasa.
+
 ## private: tylko dla swojej klasy
 
 Słowo `private` przed polem albo metodą znaczy: „tego używa tylko ta klasa”. Inne klasy go nie widzą. Dzięki temu

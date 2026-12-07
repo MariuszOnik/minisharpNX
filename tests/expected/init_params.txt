@@ -1,0 +1,11 @@
+Ala 5 0 []
+? 3 2.5 [miecz, tarcza]
+? 3 0 []
+7,9
+xy
+Ola3
+Ela1
+0 1 6 9
+a-b-c 
+dwa inty / params 3 / params 1
+g Zycie Main Console

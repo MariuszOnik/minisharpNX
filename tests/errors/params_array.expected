@@ -1,0 +1,1 @@
+compile error: line 2: a 'params' parameter must be an array, e.g. params int[] numbers

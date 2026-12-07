@@ -54,7 +54,37 @@ static void ref_arg(C* c, Expr* a, int i, Type* pt, int mode, const char* what) 
 
 /* arguments of a call to method or constructor m; the ones left out get the default values of their parameters */
 static int nreq(CMethod* m) { return m->defs ? m->nreq : m->np; }
+/* 'params T[] xs' as the last parameter */
+static int has_params(CMethod* m) { return m->decl && m->np > 0 && m->np <= m->decl->nparams && m->decl->params[m->np - 1].isParams; }
+/* is call e of m in the expanded form f(1, 2, 3) (the arguments go into a new array), not f(array)? */
+static int params_expanded(C* c, CMethod* m, Expr* e, Type* last) {
+    if (!has_params(m)) return 0;
+    if (e->nargs != m->np) return e->nargs >= m->np - 1;
+    if (!last) last = e->args[e->nargs - 1]->k == E_LAMBDA ? NULL : peek_type(c, e->args[e->nargs - 1]);
+    return last && last->k != T_NULL && !assignable(last, m->params[m->np - 1]);
+}
 void args_for_m(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro) {
+    if (params_expanded(c, m, e, NULL)) {
+        int fixed = m->np - 1;
+        for (int i = 0; i < fixed; i++) {
+            int mode = pmode(m, i);
+            if (mode) { ref_arg(c, e->args[i], i, m->params[i], mode, what); c->line = e->line; continue; }
+            one_arg(c, e, i, m->params[i], what, ro);
+        }
+        Type* el = m->params[fixed]->elem;
+        c->line = e->line;
+        emit_op1(c, OP_ICONST, e->nargs - fixed);
+        emit_op1(c, OP_NEWARR, el->k == T_BYTE ? MS_KIND_BYTES : default_kind(el));
+        for (int i = fixed; i < e->nargs; i++) {
+            emit_op(c, OP_DUP);
+            emit_op1(c, OP_ICONST, i - fixed);
+            expr_to(c, e->args[i], el, e->args[i]->line, what);
+            c->line = e->line;
+            emit_op(c, OP_SETELEM);
+            emit_op(c, OP_POP);
+        }
+        return;
+    }
     int req = nreq(m);
     if (req == m->np && e->nargs != m->np)
         cfail(c, e->line, "%s takes %d argument%s, but %d were given", what, m->np, m->np == 1 ? "" : "s", e->nargs);
@@ -142,7 +172,9 @@ int is_method_group(C* c, Expr* e) {
 CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
     if (n == 1) return cand[0];
     CMethod* m[64]; int nc = 0;
-    for (int i = 0; i < n; i++) if (nreq(cand[i]) <= e->nargs && e->nargs <= cand[i]->np && nc < 64) m[nc++] = cand[i];
+    for (int i = 0; i < n; i++)
+        if (((nreq(cand[i]) <= e->nargs && e->nargs <= cand[i]->np) || (has_params(cand[i]) && e->nargs >= cand[i]->np - 1)) && nc < 64)
+            m[nc++] = cand[i];
     if (nc == 1) return m[0];
     const char* vof = strncmp(what, "constructor", 11) ? "version of " : "";
     if (nc == 0) cfail(c, e->line, "no %s%s takes %d argument%s", vof, what, e->nargs, e->nargs == 1 ? "" : "s");
@@ -154,12 +186,13 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
         at[i] = special[i] == 3 ? (a->prefix ? (a->tn ? resolve_typenode(c, a->tn, 0) : NULL) : peek_type(c, a->a))
               : special[i] ? NULL : peek_type(c, a);
     }
-    int best = -1, bestScore = -1;      /* equal score: the one with fewer default values used wins (as in C#) */
+    int best = -1, bestScore = -2;      /* equal score: the one with fewer default values used wins (as in C#) */
     for (int k = 0; k < nc; k++) {
         int ok = 1, score = 0;
+        int ex = params_expanded(c, m[k], e, e->nargs ? at[e->nargs - 1 < 32 ? e->nargs - 1 : 31] : NULL);
         for (int i = 0; i < e->nargs && i < 32 && ok; i++) {
-            Type* pt = m[k]->params[i];
-            int mode = pmode(m[k], i);
+            Type* pt = ex && i >= m[k]->np - 1 ? m[k]->params[m[k]->np - 1]->elem : m[k]->params[i];
+            int mode = ex && i >= m[k]->np - 1 ? PM_NONE : pmode(m[k], i);
             if (special[i] == 3) {           /* ref / out: the same kind and exactly the same type */
                 ok = mode && (e->args[i]->op == 1) == (mode == PM_REF) && (!at[i] || at[i] == pt);
                 score++;
@@ -181,6 +214,7 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
             else ok = assignable(at[i], pt) || small_const(pt, e->args[i]);
         }
         /* equal score: a method that is not generic wins over a generic one (as in C#), then fewer default values */
+        score = score * 2 - (ex ? 1 : 0);   /* f(int a, int b) wins over f(params int[] xs) for f(1, 2), as in C# */
         if (ok && (score > bestScore || (score == bestScore && ((m[best]->gen && !m[k]->gen) ||
                                                                 (!m[best]->gen == !m[k]->gen && m[k]->np < m[best]->np))))) { best = k; bestScore = score; }
     }
@@ -622,6 +656,13 @@ static Type* invoke(C* c, Expr* e, Type* ft) {
 
 Type* compile_call(C* c, Expr* e) {
     Expr* f = e->a;
+    if (f->k == E_NAME && namecs(f->name, f->nlen, "nameof") && !find_method(c, c->cur, f->name, f->nlen)) {   /* nameof(x.Name) = "Name" */
+        if (e->nargs != 1) cfail(c, e->line, "nameof takes one name, e.g. nameof(Score)");
+        Expr* a = e->args[0];
+        if (a->k != E_NAME && a->k != E_MEMBER) cfail(c, e->line, "nameof needs a name (a variable, field, method or class)");
+        emit_op1(c, OP_SCONST, add_string(c, a->name, a->nlen));
+        return &tString;
+    }
     if (f->k == E_MEMBER && f->prefix) {        /* a?.M(): nothing is called when a is null */
         Type* t = compile_expr(c, f->a);
         c->line = e->line;

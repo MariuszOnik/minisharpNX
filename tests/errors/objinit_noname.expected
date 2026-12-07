@@ -1,0 +1,1 @@
+compile error: line 3: expected 'Name = value' in an object initializer, e.g. new Point { X = 1, Y = 2 }

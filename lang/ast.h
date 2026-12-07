@@ -69,7 +69,8 @@ enum {
     E_DEFAULT,                      /* default(T) (tn = T), or 'default' alone (tn NULL: the type comes from where it goes) */
     E_PAT,                          /* a pattern (op = PK_*), after 'is', 'case' and in a switch expression's arm; c = its 'when' */
     E_SWITCH,                       /* a switch { pattern => value, ... }: args = E_PAIR arms (a = pattern, b = value) */
-    E_LONG                          /* a long literal: lval */
+    E_LONG,                         /* a long literal: lval */
+    E_OBJINIT                       /* new X(...) { A = 1, B = 2 }: a = the E_NEW, args = E_ASSIGN items (a = E_NAME of the member) */
 };
 /* E_FLOAT: op = the suffix: 0 none (a double that may also go into a float: float x = 0.5;), 'f' float, 'd' double */
 /* patterns: PK_CONST a = the value; PK_REL ival = TK_LT / TK_LE / TK_GT / TK_GE, a = the value; PK_TYPE tn [name];
@@ -114,7 +115,7 @@ struct Stmt {
 
 /* def: 'int b = 10' (or NULL); mode: PM_REF 'ref int x', PM_OUT 'out int x' */
 enum { PM_NONE, PM_REF, PM_OUT };
-typedef struct Param { TypeNode* tn; const char* name; int nlen; struct Expr* def; int mode; } Param;
+typedef struct Param { TypeNode* tn; const char* name; int nlen; struct Expr* def; int mode; int isParams; } Param;   /* isParams: 'params T[] xs' */
 enum { MK_NONE, MK_VIRTUAL, MK_OVERRIDE, MK_ABSTRACT };
 /* 'where T : class, IFoo, new()': the constraints of one type parameter (checked for each set of type arguments) */
 enum { TC_CLASS = 1, TC_STRUCT = 2, TC_NEW = 4, TC_UNMANAGED = 8, TC_NOTNULL = 16 };

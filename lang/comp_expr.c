@@ -734,6 +734,26 @@ Type* compile_expr(C* c, Expr* e) {
 
         case E_CALL: return compile_call(c, e);
 
+        case E_OBJINIT: {                       /* new X { A = 1 }: each item is 'stack.A = 1;' on a copy of the reference */
+            Type* t = compile_expr(c, e->a);
+            if (!type_isobj(t)) cfail(c, e->line, "an object initializer { ... } needs a class or struct, not %s", type_name(c, t));
+            for (int i = 0; i < e->nargs; i++) {
+                Expr* as = e->args[i];
+                for (int j = 0; j < i; j++)
+                    if (nameeq(e->args[j]->a->name, e->args[j]->a->nlen, as->a->name, as->a->nlen))
+                        cfail(c, as->line, "'%.*s' is set twice in this initializer", as->a->nlen, as->a->name);
+                Expr st; memset(&st, 0, sizeof st); st.k = E_STACK; st.line = as->line;
+                Expr mem = *as->a; mem.k = E_MEMBER; mem.a = &st;
+                Expr asg = *as; asg.a = &mem;
+                c->line = as->line;
+                emit_op(c, OP_DUP);
+                c->stackType = t;
+                expr_stmt(c, &asg);
+            }
+            c->line = e->line;
+            return t;
+        }
+
         case E_NEW: {
             if (e->tn->base != TK_IDENT) cfail(c, e->line, "cannot use 'new' with a built-in type like that");
             if (namecs(e->tn->name, e->tn->nlen, "WaitForSeconds") || namecs(e->tn->name, e->tn->nlen, "WaitForSecondsRealtime") ||

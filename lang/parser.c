@@ -550,6 +550,33 @@ static Expr* parse_interp(P* p, Token* t) {
 }
 
 static void parse_rect_rows(P* p, Expr* e);
+/* { A = 1, B = x } after new X(...): an object initializer */
+static Expr* parse_obj_init(P* p, Expr* ne) {
+    if (!at(p, TK_LBRACE)) return ne;
+    int st = p->pos;
+    Token* lb = next(p);
+    Expr* e = mkexpr(p, E_OBJINIT, lb->line);
+    e->a = ne;
+    Expr** items = NULL; int n = 0, cap = 0;
+    while (!at(p, TK_RBRACE)) {
+        Token* nt = next(p);
+        if (nt->kind != TK_IDENT || !at(p, TK_ASSIGN))
+            fail(p->c, nt->line, "expected 'Name = value' in an object initializer, e.g. new Point { X = 1, Y = 2 }");
+        next(p);
+        Expr* as = mkexpr(p, E_ASSIGN, nt->line);
+        as->op = TK_ASSIGN;
+        as->a = mkexpr(p, E_NAME, nt->line); as->a->name = nt->start; as->a->nlen = nt->len;
+        as->b = parse_expr(p);
+        items = (Expr**)arena_grow(p->c->A, items, n, &cap, sizeof(Expr*));
+        items[n++] = as;
+        if (!accept(p, TK_COMMA)) break;
+    }
+    expect(p, TK_RBRACE);
+    e->args = items; e->nargs = n;
+    (void)st;
+    return e;
+}
+
 static Expr* parse_new(P* p, int line) {
     if (at(p, TK_LBRACK) && peekn(p, 1)->kind == TK_RBRACK) {          /* new[] { 1, 2, 3 }: the type comes from the items */
         p->pos += 2;
@@ -587,11 +614,11 @@ static Expr* parse_new(P* p, int line) {
         const char* bn = tn->name + last; int bl = tn->nlen - last;
         if (!((bl == 4 && !memcmp(bn, "List", 4)) || (bl == 10 && !memcmp(bn, "Dictionary", 10)))) {
             /* new Stack<int>(...): a generic class of the program */
-            if (!at(p, TK_LPAREN)) fail(p->c, line, "expected '(' after 'new %.*s<...>'", t->len, t->start);
+            if (!at(p, TK_LPAREN) && !at(p, TK_LBRACE)) fail(p->c, line, "expected '(' after 'new %.*s<...>'", t->len, t->start);
             Expr* e = mkexpr(p, E_NEW, line);
             e->tn = tn;
-            e->args = parse_args(p, &e->nargs);
-            return e;
+            if (at(p, TK_LPAREN)) e->args = parse_args(p, &e->nargs);
+            return parse_obj_init(p, e);
         }
         Expr* e = mkexpr(p, E_NEWLIST, line);
         e->tn = tn;
@@ -624,12 +651,12 @@ static Expr* parse_new(P* p, int line) {
         }
         return e;
     }
-    if (at(p, TK_LPAREN)) {
+    if (at(p, TK_LPAREN) || (at(p, TK_LBRACE) && t->kind == TK_IDENT)) {
         if (t->kind != TK_IDENT) fail(p->c, line, "cannot use 'new' with a built-in type like that");
         Expr* e = mkexpr(p, E_NEW, line);
         e->tn = tn;
-        e->args = parse_args(p, &e->nargs);
-        return e;
+        if (at(p, TK_LPAREN)) e->args = parse_args(p, &e->nargs);
+        return parse_obj_init(p, e);
     }
     if (!at(p, TK_LBRACK)) fail(p->c, line, "expected '(' or '[' after 'new %.*s'", t->len, t->start);
 array:;
@@ -1570,7 +1597,13 @@ static void parse_method_rest(P* p, MethodDecl* m) {
                 m->isExt = 1;
             }
             pa->mode = accept(p, TK_REF) ? PM_REF : accept(p, TK_OUT) ? PM_OUT : PM_NONE;
+            if (!pa->mode && at(p, TK_IDENT) && peek(p)->len == 6 && !memcmp(peek(p)->start, "params", 6) &&
+                (peekn(p, 1)->kind == TK_IDENT || is_type_kw(peekn(p, 1)->kind))) {   /* params int[] xs */
+                next(p);
+                pa->isParams = 1;
+            }
             pa->tn = parse_type(p);
+            if (pa->isParams && (pa->tn->dims != 1 || pa->tn->rect)) fail(p->c, pa->tn->line, "a 'params' parameter must be an array, e.g. params int[] numbers");
             if (pa->tn->base == TK_VOID && pa->tn->dims == 0) fail(p->c, pa->tn->line, "a parameter cannot be 'void'");
             Token* pn = expect(p, TK_IDENT);
             pa->name = pn->start; pa->nlen = pn->len;
@@ -1581,6 +1614,8 @@ static void parse_method_rest(P* p, MethodDecl* m) {
             else if (m->nparams > 1 && m->params[m->nparams - 2].def)
                 fail(p->c, pn->line, "parameter '%.*s' needs a default value too: the parameters with one must come last", pn->len, pn->start);
         } while (accept(p, TK_COMMA));
+        for (int i = 0; i < m->nparams - 1; i++)
+            if (m->params[i].isParams) fail(p->c, m->params[i].tn->line, "the 'params' parameter must be the last one");
     }
     expect(p, TK_RPAREN);
     if (m->isCtor && accept(p, TK_COLON)) {

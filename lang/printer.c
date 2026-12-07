@@ -294,6 +294,15 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
             expr(b, e->b, P_ASSIGN, level);
             break;
         case E_NEW: puts_(b, "new "); ms_print_type(b, e->tn); putc_(b, '('); args(b, e->args, e->nargs, level); putc_(b, ')'); break;
+        case E_OBJINIT:
+            expr(b, e->a, P_POSTFIX, level);
+            puts_(b, " { ");
+            for (int i = 0; i < e->nargs; i++) {
+                if (i) puts_(b, ", ");
+                expr(b, e->args[i], P_ASSIGN, level);
+            }
+            puts_(b, " }");
+            break;
         case E_NEWLIST:
             puts_(b, "new "); ms_print_type(b, e->tn);
             if (e->a || !e->args) { putc_(b, '('); if (e->a) expr(b, e->a, P_ASSIGN, level); putc_(b, ')'); }
@@ -519,6 +528,7 @@ static void params(MsBuf* b, Param* p, int n, int ext) {
         if (i) puts_(b, ", ");
         if (!i && ext) puts_(b, "this ");
         if (p[i].mode) puts_(b, p[i].mode == PM_REF ? "ref " : "out ");
+        if (p[i].isParams) puts_(b, "params ");
         ms_print_type(b, p[i].tn); putc_(b, ' '); put(b, p[i].name, p[i].nlen);
         if (p[i].def) { puts_(b, " = "); expr(b, p[i].def, P_ASSIGN, 0); }
     }

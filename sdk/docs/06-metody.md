@@ -265,6 +265,39 @@ Wartość domyślna musi być stałą: liczbą, znakiem, napisem, `true` / `fals
 enuma (`Kolor k = Kolor.Zielony`). Działa też w konstruktorach. Gdy pasują dwie wersje przeciążonej metody, wygrywa
 ta, w której nic nie trzeba uzupełniać.
 
+## params – dowolna liczba argumentów
+
+```cs
+class Program
+{
+    static int Suma(params int[] liczby)
+    {
+        int s = 0;
+        foreach (int x in liczby) s += x;
+        return s;
+    }
+
+    static void Main()
+    {
+        Console.WriteLine(Suma(1, 2, 3));
+        Console.WriteLine(Suma(5));
+        Console.WriteLine(Suma());
+        Console.WriteLine(nameof(Suma));
+    }
+}
+```
+
+```wynik
+6
+5
+0
+Suma
+```
+
+Parametr `params` musi być tablicą i stać na końcu. Wołający podaje po prostu kolejne wartości (albo nic), a metoda
+dostaje je jako tablicę. Można też podać gotową tablicę: `Suma(new int[] { 1, 2 })`.
+`nameof(x)` to nazwa zmiennej, pola albo metody jako tekst – przydaje się w komunikatach o błędach.
+
 ## Metoda woła samą siebie
 
 Metoda może wywołać samą siebie. Taka metoda jest **rekurencyjna**. Musi mieć warunek, przy którym przestaje
