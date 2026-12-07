@@ -237,6 +237,57 @@ class Program
 
 Struktura nie może dziedziczyć z klasy (zob. rozdział 11). `new Punkt()` bez argumentów daje punkt z samymi zerami.
 
+## Własne operatory
+
+Wektory dodaje się jak liczby: `a + b`. Żeby `+` działał z Twoją strukturą (albo klasą), zapisz **operator** –
+metodę `public static`, która zamiast nazwy ma słowo `operator` i znak:
+
+```cs
+struct Wektor
+{
+    public float X, Y;
+    public Wektor(float x, float y) { X = x; Y = y; }
+
+    public static Wektor operator +(Wektor a, Wektor b) => new Wektor(a.X + b.X, a.Y + b.Y);
+    public static Wektor operator -(Wektor a) => new Wektor(-a.X, -a.Y);
+    public static Wektor operator *(Wektor a, float k) => new Wektor(a.X * k, a.Y * k);
+    public static bool operator ==(Wektor a, Wektor b) => a.X == b.X && a.Y == b.Y;
+    public static bool operator !=(Wektor a, Wektor b) => !(a == b);
+
+    public override string ToString() => $"({X}, {Y})";
+}
+
+class Program
+{
+    static void Main()
+    {
+        Wektor poz = new Wektor(1, 2);
+        Wektor ruch = new Wektor(0.5f, 0);
+        poz += ruch * 4;
+        Console.WriteLine(poz);
+        Console.WriteLine(-poz);
+        Console.WriteLine(poz == new Wektor(3, 2));
+    }
+}
+```
+
+```wynik
+(3, 2)
+(-3, -2)
+True
+```
+
+Co warto wiedzieć:
+
+- Można przeciążać `+ - * / %`, porównania `== != < > <= >=`, `& | ^ << >>` oraz jednoargumentowe `-`, `!` i `~`.
+  `-` z jednym parametrem to minus przed wartością (`-poz`), z dwoma – odejmowanie.
+- Co najmniej jeden parametr musi być typu, w którym operator jest zapisany. Typy mogą się różnić:
+  `operator *(Wektor a, float k)` pozwala pisać `ruch * 4`, ale `4 * ruch` potrzebuje drugiego operatora
+  `operator *(float k, Wektor a)`.
+- Porównania idą parami, jak w C#: kto zapisze `==`, musi zapisać też `!=` (i `<` z `>`, `<=` z `>=`).
+- `+=`, `-=`, `*=`… działają same, gdy jest odpowiedni operator: `poz += ruch` to `poz = poz + ruch`.
+- Operator dostaje kopie struktur jak każda metoda – zmiana parametru w środku nie zmienia wartości u wywołującego.
+
 > **Dla zaawansowanych:** enum to w VM zwykły `int`, więc jest tak samo szybki jak liczba; nazwy wartości są
 > w programie tylko do wypisywania. Enum może mieć jawne wartości z wyrażeń (`Duzy = Maly * 10`) i atrybut `[Flags]`
 > do łączenia wartości przez `|`. Struktura w VM to obiekt kopiowany przy zapisie do zmiennej, pola, elementu tablicy

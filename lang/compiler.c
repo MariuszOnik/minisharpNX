@@ -565,6 +565,18 @@ static void collect(C* c, ProgramAST* ast) {
                     cfail(c, md->line, "method '%.*s' is defined twice with the same parameters", md->nlen, md->name);
             k->nm++;
             m->ret = resolve_typenode(c, md->ret, 0);
+            if (md->opTok) {                    /* C# rules: one parameter is the type itself; == != < > <= >= come in pairs */
+                int own = 0;
+                for (int q = 0; q < m->np; q++) own |= params[q] == k->type;
+                if (!own) cfail(c, md->line, "'%.*s' must have a parameter of type %.*s (an operator works on its own type)",
+                                md->nlen, md->name, k->nlen, k->name);
+                int pair = md->opTok == TK_EQ ? TK_NE : md->opTok == TK_NE ? TK_EQ : md->opTok == TK_LT ? TK_GT : md->opTok == TK_GT ? TK_LT :
+                           md->opTok == TK_LE ? TK_GE : md->opTok == TK_GE ? TK_LE : 0;
+                int found = !pair;
+                for (int q = 0; q < d->nmethods && !found; q++) found = d->methods[q].opTok == pair;
+                if (!found) cfail(c, md->line, "'%.*s' needs its pair: declare '%s' in %.*s too", md->nlen, md->name,
+                                  operator_method_name(pair), k->nlen, k->name);
+            }
             m->isIter = md->isIter;
             if (m->isIter && m->ret->k != T_CORO)
                 cfail(c, md->line, "'%.*s' uses 'yield', so it must return IEnumerator", md->nlen, md->name);

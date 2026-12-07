@@ -1,0 +1,1 @@
+compile error: line 1: 'operator +' must have a parameter of type V (an operator works on its own type)

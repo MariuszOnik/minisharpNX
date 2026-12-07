@@ -108,6 +108,7 @@ typedef struct {
     Expr* baseCall;                         /* constructor: ': base(args)' (or ': this(args)', see thisCall) as an E_CALL, or NULL */
     int thisCall;                           /* baseCall is ': this(args)': another constructor of the same class */
     int exprBody;                           /* written as '=> expr;' (body is a made-up block with one statement) */
+    int opTok;                              /* 'operator +': its token (TK_PLUS...); name is then "operator +" */
     const char *s0, *s1;                    /* source text from the first modifier to the closing '}' or ';' */
 } MethodDecl;
 enum { FA_IN = 1, FA_OUT = 2, FA_ORDER = 4, FA_FLAGS = 8 };   /* attributes: [In] / [Out] on a field, [Order(n)] on a class, [Flags] on an enum */
@@ -154,5 +155,7 @@ typedef struct {
 /* Both functions longjmp to ctx->jb on error, after writing ctx->err. */
 Token* ms_lex(ParseCtx* ctx, const char* src, int* ntok);
 ProgramAST* ms_parse(ParseCtx* ctx, Token* toks, int ntok);
+/* name of the static method that 'operator <tok>' becomes ("operator +"; code cannot call it by name), or NULL */
+const char* operator_method_name(int tok);
 
 #endif

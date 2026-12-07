@@ -412,6 +412,19 @@ static int looks_like_decl(P* p) {
     return i >= 0 && p->t[i].kind == TK_IDENT;
 }
 
+const char* operator_method_name(int tok) {
+    switch (tok) {
+        case TK_PLUS: return "operator +"; case TK_MINUS: return "operator -"; case TK_STAR: return "operator *";
+        case TK_SLASH: return "operator /"; case TK_PERCENT: return "operator %";
+        case TK_EQ: return "operator =="; case TK_NE: return "operator !="; case TK_LT: return "operator <";
+        case TK_GT: return "operator >"; case TK_LE: return "operator <="; case TK_GE: return "operator >=";
+        case TK_AMP: return "operator &"; case TK_PIPE: return "operator |"; case TK_CARET: return "operator ^";
+        case TK_SHL: return "operator <<"; case TK_SHR: return "operator >>";
+        case TK_BANG: return "operator !"; case TK_TILDE: return "operator ~";
+    }
+    return NULL;
+}
+
 /* Current operator; '>' '>' written together is a shift, '>' '>=' together is '>>='. *ntok = tokens it uses */
 static int optok(P* p, int* ntok) {
     Token* t = peek(p);
@@ -1382,7 +1395,37 @@ static void parse_class(P* p, ClassDecl* cd) {
             continue;
         }
         if (t->kind == TK_CLASS || t->kind == TK_INTERFACE || t->kind == TK_STRUCT) fail(p->c, t->line, "nested classes are not supported (only enums can be declared inside a class)");
+        if (t->kind == TK_IDENT && peekn(p, 1)->kind == TK_IDENT && peekn(p, 1)->len == 8 && !memcmp(peekn(p, 1)->start, "operator", 8) &&
+            ((t->len == 8 && !memcmp(t->start, "implicit", 8)) || (t->len == 8 && !memcmp(t->start, "explicit", 8))))
+            fail(p->c, t->line, "conversion operators ('%.*s operator') are not supported; write a method or a constructor instead", t->len, t->start);
         TypeNode* tn = parse_type(p);
+        Token* opw = peek(p);
+        if (opw->kind == TK_IDENT && opw->len == 8 && !memcmp(opw->start, "operator", 8)) {     /* public static V2 operator +(V2 a, V2 b) */
+            next(p);
+            int ntok, op = optok(p, &ntok);
+            Token* ot = peek(p);
+            const char* mname = operator_method_name(op);
+            if (!mname) fail(p->c, ot->line, "operator '%.*s' cannot be overloaded here (only + - * / %% == != < > <= >= & | ^ << >> ! ~)", ot->len, ot->start);
+            p->pos += ntok;
+            if (cd->isInterface) fail(p->c, opw->line, "an interface cannot declare operators");
+            if (!isStatic || access != AC_PUBLIC) fail(p->c, opw->line, "an operator must be declared 'public static'");
+            if (kind != MK_NONE) fail(p->c, opw->line, "an operator cannot be virtual, override or abstract");
+            if (mattrs) fail(p->c, opw->line, "[In] and [Out] go before a field (a port of a node), not before an operator");
+            if (tn->base == TK_VOID && tn->dims == 0) fail(p->c, opw->line, "an operator must return a value, not void");
+            cd->methods = (MethodDecl*)arena_grow(p->c->A, cd->methods, cd->nmethods, &mcap, sizeof(MethodDecl));
+            MethodDecl* m = &cd->methods[cd->nmethods++];
+            memset(m, 0, sizeof *m);
+            m->line = opw->line; m->isStatic = 1; m->ret = tn; m->name = mname; m->nlen = (int)strlen(mname); m->access = access; m->opTok = op;
+            parse_method_rest(p, m);
+            int unary = op == TK_BANG || op == TK_TILDE, either = op == TK_MINUS;
+            if (either ? (m->nparams != 1 && m->nparams != 2) : m->nparams != (unary ? 1 : 2))
+                fail(p->c, m->line, "operator '%s' takes %s", mname + 9, either ? "one parameter (-x) or two (a - b)" : unary ? "one parameter" : "two parameters");
+            for (int q = 0; q < m->nparams; q++)
+                if (m->params[q].mode || m->params[q].def) fail(p->c, m->line, "parameters of an operator cannot be 'ref', 'out' or have a default value");
+            if (m->isIter) fail(p->c, m->line, "an operator cannot use 'yield'");
+            m->s0 = p->t[mst].start; m->s1 = prev_end(p);
+            continue;
+        }
         Token* name = expect(p, TK_IDENT);
         if (cd->isStatic && !isStatic)
             fail(p->c, name->line, "'%.*s' must be static: '%.*s' is a static class (write 'static' before it, or remove 'static' from the class)",

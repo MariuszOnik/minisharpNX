@@ -1,0 +1,1 @@
+compile error: line 4: 'operator ==' needs its pair: declare 'operator !=' in V too

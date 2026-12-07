@@ -240,4 +240,7 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 
 - 2026-12-07: nowe repo `minisharpNx` z MiniSharp2 `50d20ec` (bez 3DS/web/Android); gcc z MSYS2, testy PC 449 ok.
   Host Switcha na konsoli libnx (`platform/switch`), `.nro` w yuzu EA: 253 testy języka zgodne z PC, 6 testów hosta
-  pominiętych. Rekomendacja GUI: Dear ImGui (edytor kodu i węzłów gotowe), borealis odrzucony do edytora.
+  pominiętych. Rekomendacja GUI: Dear ImGui (edytor kodu i węzłów gotowe), borealis odrzucony do edytora.- 2026-12-07: N1.1 przeciążanie operatorów: `public static T operator +(T a, T b)` (też `- * / % == != < > <= >= & | ^
+  << >>`, jednoargumentowe `- ! ~`) jako statyczna metoda `"operator +"`; kandydaci z obu typów operandów, działa też
+  `+=`, struktury kopiowane jak w zwykłym wywołaniu (bez kopii, gdy operator nie zmienia parametru). Reguły C#: pary
+  `==`/`!=`, parametr własnego typu, `public static`. Testy PC 460 ok, yuzu 262 ok; rozdział 14 „Własne operatory”.

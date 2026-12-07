@@ -54,8 +54,60 @@ static const char* opname(int tok) {
     return "?";
 }
 
+static int is_user_type(Type* t) { return t && (t->k == T_CLASS || t->k == T_STRUCT); }
+
+/* A user-defined operator (public static T operator +(T a, T b)) for operands of types lt and rt (rt NULL: unary),
+   already on the stack. As in C#, the operators of both operand types (and their base classes) are candidates.
+   NULL: no candidate fits, so the built-in operators decide (and give the error). */
+static Type* user_op(C* c, int tok, Type* lt, Type* rt, int line) {
+    if (!is_user_type(lt) && !is_user_type(rt)) return NULL;
+    const char* n = operator_method_name(tok);
+    if (!n) return NULL;
+    int nl = (int)strlen(n), np = rt ? 2 : 1, k = 0;
+    CMethod* cand[64];
+    if (is_user_type(lt)) k = method_cands(c, lt->cls, n, nl, cand, k, 64);
+    if (is_user_type(rt) && !(is_user_type(lt) && rt->cls == lt->cls)) k = method_cands(c, rt->cls, n, nl, cand, k, 64);
+    CMethod* best = NULL; int bestScore = -1, ties = 0;
+    for (int i = 0; i < k; i++) {
+        CMethod* m = cand[i];
+        if (m->np != np || !m->decl || !m->decl->opTok) continue;
+        if (!assignable(lt, m->params[0]) || (rt && !assignable(rt, m->params[1]))) continue;
+        int score = (lt == m->params[0]) + (rt && rt == m->params[1]);
+        if (score > bestScore) { best = m; bestScore = score; ties = 0; }
+        else if (score == bestScore) ties++;
+    }
+    if (!best) return NULL;
+    if (ties) {
+        if (rt) cfail(c, line, "'%s' with %s and %s fits more than one operator; cast one side", n, type_name(c, lt), type_name(c, rt));
+        cfail(c, line, "'%s' with %s fits more than one operator", n, type_name(c, lt));
+    }
+    Type* p0 = best->params[0];
+    if (rt) {
+        Type* p1 = best->params[1];
+        coerce(c, rt, p1, line, "right side of an operator");
+        if (p1->k == T_STRUCT && !(best->roParams >> 1 & 1)) emit_op(c, OP_COPY);     /* the operator may change its copy */
+        if ((lt->k == T_INT || lt->k == T_CHAR) && p0->k == T_FLOAT) emit_op1(c, OP_I2F, 1);
+        else if (lt->k == T_CHAR && p0->k == T_INT) emit_op1(c, OP_C2I, 1);
+        if (p0->k == T_STRUCT && !(best->roParams & 1)) {   /* copy the left one under the right one */
+            int tmp = alloc_temp(c);
+            emit_op1(c, OP_STORE, tmp);
+            emit_pop(c);
+            emit_op(c, OP_COPY);
+            emit_op1(c, OP_LOAD, tmp);
+            c->nextSlot--;
+        }
+    } else {
+        coerce(c, lt, p0, line, "operand of an operator");
+        if (p0->k == T_STRUCT && !(best->roParams & 1)) emit_op(c, OP_COPY);
+    }
+    emit_op2(c, OP_CALL, best->func, np);
+    return best->ret;
+}
+
 /* both operands already on the stack */
 static Type* arith(C* c, int tok, Type* lt, Type* rt, int line) {
+    Type* u = user_op(c, tok, lt, rt, line);
+    if (u) return u;
     if (tok == TK_PLUS && (lt->k == T_STRING || rt->k == T_STRING)) {
         if (lt->k != T_STRING) emit_tostr(c, lt, 1, line);
         if (rt->k != T_STRING) emit_tostr(c, rt, 0, line);
@@ -89,6 +141,8 @@ static Type* arith(C* c, int tok, Type* lt, Type* rt, int line) {
 
 /* & | ^ on ints or bools, << >> on ints; both operands already on the stack */
 static Type* bitwise(C* c, int tok, Type* lt, Type* rt, int line) {
+    Type* u = user_op(c, tok, lt, rt, line);
+    if (u) return u;
     if (lt->k == T_BOOL && rt->k == T_BOOL && tok != TK_SHL && tok != TK_SHR) {
         emit_op(c, tok == TK_AMP ? OP_IAND : tok == TK_PIPE ? OP_IOR : OP_IXOR);
         return &tBool;
@@ -113,6 +167,8 @@ static Type* bitwise(C* c, int tok, Type* lt, Type* rt, int line) {
 static int is_bitwise(int tok) { return tok == TK_AMP || tok == TK_PIPE || tok == TK_CARET || tok == TK_SHL || tok == TK_SHR; }
 
 Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line) {
+    Type* u = user_op(c, tok, lt, rt, line);
+    if (u) return u;
     if ((type_isnum(lt) && type_isnum(rt)) || (lt->k == T_ENUM && lt == rt)) {
         int f = lt->k == T_FLOAT || rt->k == T_FLOAT;
         if (f) { if (lt->k != T_FLOAT) emit_op1(c, OP_I2F, 1); if (rt->k != T_FLOAT) emit_op1(c, OP_I2F, 0); }
@@ -366,7 +422,7 @@ static void lv_store(C* c, LV* lv) { lv_store_(c, lv, 0); }
    places do not share one object. 'new S()', a method's result (methods return copies) and ?: (its branches copy)
    are new values already. */
 void copy_struct(C* c, Expr* e, Type* t) {
-    if (t->k == T_STRUCT && e->k != E_NEW && e->k != E_CALL && e->k != E_COND) emit_op(c, OP_COPY);
+    if (t->k == T_STRUCT && e->k != E_NEW && e->k != E_CALL && e->k != E_COND && e->k != E_BINARY && e->k != E_UNARY) emit_op(c, OP_COPY);   /* a + b of structs: an operator's result */
 }
 
 /* ---------- main expression switch ---------- */
@@ -721,6 +777,8 @@ Type* compile_expr(C* c, Expr* e) {
         case E_UNARY: {
             Type* t = compile_expr(c, e->a);
             c->line = e->line;
+            Type* u = user_op(c, e->op, t, NULL, e->line);      /* -v, !x, ~x of a class or struct */
+            if (u) return u;
             if (e->op == TK_MINUS) {
                 if (type_isint(t)) { if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0); emit_op(c, OP_INEG); return &tInt; }
                 if (t->k == T_FLOAT) { emit_op(c, OP_FNEG); return t; }

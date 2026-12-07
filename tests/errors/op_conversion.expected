@@ -1,0 +1,1 @@
+compile error: line 1: conversion operators ('implicit operator') are not supported; write a method or a constructor instead

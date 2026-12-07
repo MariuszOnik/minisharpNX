@@ -64,7 +64,8 @@ ale niezależnie od niego. Istniejące `app/` (edytor rysowany przez `ui.h`) zos
 
 ### N1 – język (najpierw; zasada: poprawny C# działa i u nas)
 Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
-1. [ ] **Przeciążanie operatorów** (`public static Vector2 operator +(Vector2 a, Vector2 b)`) – potrzebne do 2.
+1. [x] **Przeciążanie operatorów** (`public static Vector2 operator +(Vector2 a, Vector2 b)`) – zrobione 2026-12-07
+       (bez operatorów konwersji `implicit`/`explicit`, `++`/`--`, `true`/`false` i jednoargumentowego `+`).
 2. [ ] **`Vector2` / `Vector3`** jako `struct` w bibliotece (decyzja z MiniSharp2), napisane w MiniSharpie
        (`ms_register_source`), operatory, `magnitude`, `normalized`, `Distance`, `Lerp`, `Dot`; rozdział dokumentacji.
 3. [ ] **Wyjątki**: `throw`, `try`/`catch`/`finally`, `Exception` z `Message`; błędy VM (indeks poza zakresem,
@@ -110,18 +111,21 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - (nic otwartego)
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
-- Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`, ostatni build CI: `build-1` (wszystko zielone).
-- Testy PC: 449 ok (`tools\test.ps1`). Switch w yuzu: 253 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
+- Testy PC: 460 ok (`tools	est.ps1`). Switch w yuzu: 262 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie
+  `"operator +"`, `operator_method_name` w `ast.h`), walidacja w `compiler.c` (pary, parametr własnego typu),
+  wybór przeciążenia `user_op` w `comp_expr.c` (wołany z `arith`/`bitwise`/`compare_op` i `E_UNARY`).
 - Host Switcha to na razie tylko konsola tekstowa libnx (`platform/switch/main_switch.c`): bez grafiki i wejścia
-  dla gier – to etap N2. Etap N0 zamknięty.
-- Środowisko: gcc doinstalowany w `C:\msys64\mingw64` (pacman); `gh` nie jest zainstalowany – stan CI przez `curl` do API.
+  dla gier – to etap N2.
+- Środowisko: gcc w `C:\msys64\mingw64` (pacman); `gh` nie jest zainstalowany – stan CI przez `curl` do API.
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
-- Tryb auto Claude Code bywał niedostępny (serwer bez werdyktu) – wtedy poprosić użytkownika o Shift+Tab.
 
 ## Następny krok
-1. **N1.1 przeciążanie operatorów** (`public static T operator +(T a, T b)`, też `- * / == != < >` i jednoargumentowy `-`)
-   w klasach i `struct`: parser (`TK_OPERATOR`), kompilator – wybór przeciążenia, gdy lewy/prawy operand to typ
-   użytkownika (`comp_expr.c`), printer, codeindex; testy `tests/operators.cs` + błędy `tests/errors/op_*`; rozdział
-   „Dla zaawansowanych” w `sdk/docs/14-enum-i-struct.md` albo nowy rozdział. Zanim zaczniesz: przeczytaj, jak
-   `comp_expr.c` kompiluje `E_BINARY` i jak `struct` jest kopiowany.
-2. N1.2 `Vector2`/`Vector3` jako `struct` w MiniSharpie (`ms_register_source` w `lib/`), z operatorami z N1.1.
+1. **N1.2 `Vector2` / `Vector3`** jako `struct` w bibliotece, napisane w MiniSharpie (`ms_register_source` w `lib/`):
+   pola `x y (z)`, konstruktor, operatory `+ - *` (z `float` z obu stron) `/`, jednoargumentowy `-`, `== !=`,
+   `magnitude`, `sqrMagnitude`, `normalized`, statyczne `Distance`, `Lerp`, `Dot` (`Cross` dla 3D), `zero`, `one`,
+   `up`…, `ToString` jak w Unity (`(1.00, 2.00)`?  – sprawdzić i zdecydować). Zanim zaczniesz: zobacz, jak
+   `ms_register_source` dodaje klasy (`fromSource`) i czy struktury z biblioteki działają w podpowiedziach (`codeindex`).
+   Testy `tests/vector.cs`, rozdział w `sdk/docs/` (może w 14 albo nowy „Wektory”).
+2. N1.3 wyjątki (`throw`, `try`/`catch`/`finally`).

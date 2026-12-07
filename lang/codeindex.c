@@ -175,6 +175,7 @@ static int member(CodeIndex* ci, int cls, const char* s, int p, int access) {
     while (is_id((unsigned char)head[i])) i++;
     int nlen = i - ns;
     if (!nlen) return q;
+    if (nlen == 8 && !strncmp(head + ns, "operator", 8)) return q;     /* 'V2 operator +(...)': not a member to suggest */
     i = skip_sp(head, i);
     char sig[100];
     if (head[i] == '(') {                       /* method: "void Hit(int dmg)" */
