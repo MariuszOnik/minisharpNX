@@ -182,7 +182,85 @@ class Program
 2 5
 ```
 
+## Metody generyczne
+
+Parametr typu może mieć też sama metoda. Piszesz go w nawiasach ostrych po nazwie metody:
+
+```cs
+class Narzedzia
+{
+    public static void Zamien<T>(ref T a, ref T b)
+    {
+        T pom = a;
+        a = b;
+        b = pom;
+    }
+
+    public static List<T> Powtorz<T>(T rzecz, int ile)
+    {
+        List<T> wynik = new List<T>();
+        for (int i = 0; i < ile; i++) wynik.Add(rzecz);
+        return wynik;
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        int a = 1, b = 2;
+        Narzedzia.Zamien(ref a, ref b);
+        Console.WriteLine(a + " " + b);
+
+        string x = "lewo", y = "prawo";
+        Narzedzia.Zamien<string>(ref x, ref y);
+        Console.WriteLine(x + " " + y);
+
+        Console.WriteLine(string.Join(" ", Narzedzia.Powtorz("hop", 3)));
+    }
+}
+```
+
+```wynik
+2 1
+prawo lewo
+hop hop hop
+```
+
+- `Zamien(ref a, ref b)`: kompilator sam **zgaduje** `T` z argumentów (tu `int`), więc nie trzeba go pisać.
+- `Zamien<string>(...)`: typ można też podać wprost. Trzeba to zrobić, gdy nie da się go zgadnąć, np. w metodzie
+  bez parametrów: `Nowy<int>()`.
+- Jeśli argumenty mają różne typy, `T` jest tym, do którego da się zamienić pozostałe: w `Max(3, 2.5f)` to `float`.
+
+Z lambdą kompilator zgaduje też typ wyniku. W `Przerob` typ `W` bierze się z tego, co zwraca lambda:
+
+```cs
+class Program
+{
+    static List<W> Przerob<T, W>(List<T> lista, Func<T, W> zmiana)
+    {
+        List<W> wynik = new List<W>();
+        foreach (T x in lista) wynik.Add(zmiana(x));
+        return wynik;
+    }
+
+    static void Main()
+    {
+        List<int> liczby = new List<int> { 1, 2, 3 };
+        List<string> napisy = Przerob(liczby, n => "#" + n);
+        List<float> polowy = Przerob(liczby, n => n / 2f);
+        Console.WriteLine(string.Join(", ", napisy) + " | " + string.Join(", ", polowy));
+    }
+}
+```
+
+```wynik
+#1, #2, #3 | 0.5, 1, 1.5
+```
+
 > **Dla zaawansowanych:** `where T : class`, `where T : new()` i podobne ograniczenia można już pisać, ale na razie
 > nie są sprawdzane. Kompilator tworzy osobną klasę dla każdego zestawu typów (`Stos<int>`, `Stos<string>`) i sprawdza
-> jej kod z tymi typami. Dlatego błąd w klasie generycznej pokaże się dopiero wtedy, gdy jej użyjesz. Metody
-> generyczne (`T Max<T>(T a, T b)`) będą w następnej wersji.
+> jej kod z tymi typami. Dlatego błąd w klasie generycznej pokaże się dopiero wtedy, gdy jej użyjesz. Tak samo
+> z metodami: `Max<int>` i `Max<string>` to dwie osobne metody, a błąd pokazuje, w której był (`(in 'Max<int>')`).
+> Na razie metoda generyczna nie może być `virtual`, `abstract` ani stać w interfejsie, a klasa generyczna z `T`
+> metody (`Stos<T>` w `Zrob<T>()`) działa tylko wtedy, gdy program używa jej z tym typem także gdzie indziej.

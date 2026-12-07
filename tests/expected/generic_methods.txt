@@ -1,0 +1,22 @@
+7
+ala
+2 1
+yx
+25
+hipopotam
+2.5
+int: 5
+T: a
+T: 5
+2
+dwa
+3 q
+0 True (0, 0)
+4
+10 20 
+(3, 4)
+Mruczek Filemon
+3 a 3
+4.5
+#3,#14
+1.5,7

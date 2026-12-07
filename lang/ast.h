@@ -78,6 +78,7 @@ struct Expr {
     int prefix;                     /* ++x vs x++ ; for E_NEWARR: 1 has initializer list, 2 written short (int[] t = { 1, 2 }); E_MEMBER: a?.name */
     struct Param* params; int nparams; struct Stmt* body;      /* E_LAMBDA */
     const char *s0, *s1;            /* source text [s0, s1) this node was parsed from (NULL: made up by the parser) */
+    TypeNode** targs; int ntargs;   /* E_NAME / E_MEMBER called as a generic method with its type arguments: Max<int>(...) */
 };
 
 enum { S_BLOCK, S_VAR, S_EXPR, S_IF, S_WHILE, S_DO, S_FOR, S_RETURN, S_BREAK, S_CONTINUE,
@@ -120,6 +121,7 @@ typedef struct {
     int exprBody;                           /* written as '=> expr;' (body is a made-up block with one statement) */
     int opTok;                              /* 'operator +': its token (TK_PLUS...); name is then "operator +" */
     const char *s0, *s1;                    /* source text from the first modifier to the closing '}' or ';' */
+    const char** tps; int* tpl; int ntp;    /* a generic method 'T Max<T>(...)': its type parameters */
 } MethodDecl;
 enum { FA_IN = 1, FA_OUT = 2, FA_ORDER = 4, FA_FLAGS = 8 };   /* attributes: [In] / [Out] on a field, [Order(n)] on a class, [Flags] on an enum */
 /* readOnly: 1 readonly, 2 const (both: cannot be assigned after the initializer). An enum member is a FieldDecl with tn = NULL (init = its value or NULL). */

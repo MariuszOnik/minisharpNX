@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 
+Type tInfer = {.k = T_ANY};
 Type tVoid = {.k = T_VOID}, tInt = {.k = T_INT}, tFloat = {.k = T_FLOAT}, tBool = {.k = T_BOOL}, tString = {.k = T_STRING},
      tNull = {.k = T_NULL}, tAny = {.k = T_ANY}, tChar = {.k = T_CHAR}, tCoro = {.k = T_CORO},
      tObject = {.k = T_OBJECT}, tByte = {.k = T_BYTE}, tSByte = {.k = T_SBYTE}, tShort = {.k = T_SHORT}, tUShort = {.k = T_USHORT};
@@ -12,7 +13,9 @@ Type tVoid = {.k = T_VOID}, tInt = {.k = T_INT}, tFloat = {.k = T_FLOAT}, tBool 
 void cfail(C* c, int line, const char* fmt, ...) {
     char msg[220];
     va_list ap; va_start(ap, fmt); vsnprintf(msg, sizeof msg, fmt, ap); va_end(ap);
-    snprintf(c->pc.err, c->pc.errlen, "line %d: %s", line, msg);
+    if (c->gm && c->gm->func >= 0)          /* in an instance of a generic method: which one (its T is known) */
+        snprintf(c->pc.err, c->pc.errlen, "line %d: %s (in '%.*s')", line, msg, c->gm->nlen, c->gm->name);
+    else snprintf(c->pc.err, c->pc.errlen, "line %d: %s", line, msg);
     longjmp(c->jb, 1);
 }
 
@@ -530,7 +533,11 @@ int alloc_temp(C* c) {
 
 /* T in an instance of a generic class: its argument (Stack<int>: T is int); NULL if tn is not a type parameter here */
 Type* type_param(C* c, TypeNode* tn) {
-    if (tn->base != TK_IDENT || tn->nargs || c->scope < 0 || c->scope >= c->nclasses) return NULL;
+    if (tn->base != TK_IDENT || tn->nargs) return NULL;
+    if (c->gm)                                          /* T of a generic method comes first (it hides T of its class) */
+        for (int i = 0; i < c->gm->decl->ntp; i++)
+            if (nameeq(c->gm->decl->tps[i], c->gm->decl->tpl[i], tn->name, tn->nlen)) return c->gm->targs[i];
+    if (c->scope < 0 || c->scope >= c->nclasses) return NULL;
     CClass* k = &c->classes[c->scope];
     if (!k->targs) return NULL;
     ClassDecl* d = k->decl;
@@ -574,6 +581,9 @@ static int instance_of(C* c, TypeNode* tn) {
         for (int q = 0; q < tn->nargs && same; q++) same = k->targs[q] == a[q];
         if (same) return i;
     }
+    if (c->gm)          /* classes are made before compiling, from the types written; T of a method is known only later */
+        cfail(c, tn->line, "'%.*s<...>' with a type parameter of generic method '%.*s' is not supported yet (only when the "
+              "program also writes this class with the same type arguments elsewhere)", tn->nlen, tn->name, c->gm->decl->nlen, c->gm->decl->name);
     cfail(c, tn->line, "internal error: generic class '%.*s<...>' was not made", tn->nlen, tn->name);
 }
 

@@ -1,0 +1,1 @@
+compile error: line 1: the type argument of 'Daj' cannot be inferred from (lambda); write it: Daj<int>(...)

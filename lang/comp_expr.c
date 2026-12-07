@@ -23,11 +23,15 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
     else if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
 }
 
-Type* peek_type(C* c, Expr* e) {
-    Func* f = c->fn;
-    int len = f->len, ll = c->lastLabel, ns = c->nextSlot, nl = c->nlocals, line = c->line, nf = c->P->nfuncs;
-    Type* t = compile_expr(c, e);
-    f->len = len; c->lastOp = c->prevOp = c->prevOp2 = -1; c->lastLabel = ll; c->nextSlot = ns; c->nlocals = nl; c->line = line;
+static Type* peek_(C* c, Expr* e, Type* ft) {
+    int fn = (int)(c->fn - c->P->funcs);               /* an index: P->funcs moves when it grows */
+    int len = c->fn->len, ll = c->lastLabel, ns = c->nextSlot, nl = c->nlocals, line = c->line, nf = c->P->nfuncs, ngi = c->ngi;
+    Type* sir = c->inferRet;
+    Type* t;
+    if (ft) { c->inferRet = NULL; expr_to(c, e, ft, e->line, "lambda"); t = c->inferRet; c->inferRet = sir; }
+    else t = compile_expr(c, e);
+    c->fn = &c->P->funcs[fn];
+    c->fn->len = len; c->ngi = ngi;                     /* generic method instances made here are made again when needed */ c->lastOp = c->prevOp = c->prevOp2 = -1; c->lastLabel = ll; c->nextSlot = ns; c->nlocals = nl; c->line = line;
     for (int i = nf; i < c->P->nfuncs; i++) {
         Func* g = &c->P->funcs[i];
         free(g->code); free(g->lines);
@@ -35,6 +39,13 @@ Type* peek_type(C* c, Expr* e) {
     }
     c->P->nfuncs = nf;
     return t;
+}
+Type* peek_type(C* c, Expr* e) { return peek_(c, e, NULL); }
+Type* peek_lambda(C* c, Expr* lam, Type** ps, int np) { return peek_(c, lam, func_of(c, ps, np, &tInfer)); }
+void infer_ret(C* c, Type* t) {
+    Type* o = c->inferRet;
+    if (!o || o == t || (assignable(o, t) && !assignable(t, o))) c->inferRet = t;
+    else if (!assignable(t, o)) c->inferRet = &tVoid;   /* int and string: nothing fits both */
 }
 
 void emit_tostr(C* c, Type* t, int depth, int line) {
@@ -433,6 +444,7 @@ void copy_struct(C* c, Expr* e, Type* t) {
 /* ---------- main expression switch ---------- */
 Type* compile_expr(C* c, Expr* e) {
     c->line = e->line;
+    if (e->ntargs) cfail(c, e->line, "'%.*s<...>' can only be called here: a generic method cannot be used as a value yet", e->nlen, e->name);
     switch (e->k) {
         case E_INT: emit_op1(c, OP_ICONST, e->ival); return &tInt;
         case E_FLOAT: emit_fconst(c, e->fval); return &tFloat;

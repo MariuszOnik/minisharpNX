@@ -1,0 +1,1 @@
+compile error: line 1: too many generic methods made (256); does 'F' call itself with ever bigger type arguments?

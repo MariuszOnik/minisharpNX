@@ -128,10 +128,9 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
     Program* P = c->P;
     if (e->nparams != ft->np)
         cfail(c, e->line, "this lambda has %d parameter%s, but %s needs %d", e->nparams, e->nparams == 1 ? "" : "s", type_name(c, ft), ft->np);
-    if (P->nfuncs >= P->capfuncs) cfail(c, e->line, "internal error: too many lambdas");
-    int fi = P->nfuncs++;
-    /* the function around it, put back at the end */
-    Func* sfn = c->fn; int sCtor = c->isCtor, sIter = c->isIter, sOp = c->lastOp, sLabel = c->lastLabel, sSlot = c->nextSlot, sLine = c->line;
+    int fi = new_func(c, e->line);
+    /* the function around it, put back at the end (by its index: P->funcs moves when it grows) */
+    int sfn = (int)(c->fn - P->funcs); int sCtor = c->isCtor, sIter = c->isIter, sOp = c->lastOp, sLabel = c->lastLabel, sSlot = c->nextSlot, sLine = c->line;
     Type* sRet = c->retType; Loop* sLoop = c->loop;
     TryCtx* sTry = c->tryc; int sCatch = c->catchSlot, sFin = c->inFinally, sNest = c->tryNest;
     c->tryc = NULL; c->catchSlot = 0; c->inFinally = 0; c->tryNest = 0;
@@ -139,8 +138,8 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
     LamCtx lc; lc.depth = c->fdepth + 1; lc.nup = 0; lc.parent = c->lam;
     c->lam = &lc; c->fdepth++;
     c->fn = &P->funcs[fi];
-    snprintf(c->fn->name, sizeof c->fn->name, "%.50s.lambda", sfn->name);
-    c->fn->fromSource = sfn->fromSource;
+    snprintf(c->fn->name, sizeof c->fn->name, "%.50s.lambda", P->funcs[sfn].name);
+    c->fn->fromSource = P->funcs[sfn].fromSource;
     c->fn->nparams = ft->np + 1; c->fn->nlocals = 1;
     c->nextSlot = 1; c->loop = NULL; c->lastOp = c->prevOp = c->prevOp2 = -1; c->lastLabel = -1;
     c->isCtor = 0; c->isIter = 0; c->retType = ft->elem;
@@ -156,9 +155,13 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
     if (e->body) {
         compile_stmt(c, e->body);
         c->line = e->line;
-        if (ft->elem->k != T_VOID && stmt_can_end(e->body))
+        if (ft->elem->k != T_VOID && ft->elem != &tInfer && stmt_can_end(e->body))
             cfail(c, e->line, "not every path of this lambda returns a value; add 'return' at its end");
         emit_op(c, ft->elem->k == T_VOID ? OP_RET : OP_NORET);
+    } else if (ft->elem == &tInfer) {                 /* x => x * 2 given to Func<int, R>: R is what it gives */
+        if (e->a->k == E_THROW) compile_throw(c, e->a->a, e->a->line);
+        else infer_ret(c, compile_expr(c, e->a));
+        emit_op(c, OP_RETV);
     } else if (ft->elem->k == T_VOID) {
         if (e->a->k == E_THROW) compile_throw(c, e->a->a, e->a->line);    /* () => throw new E() */
         else expr_stmt(c, e->a);
@@ -168,7 +171,7 @@ static void compile_lambda(C* c, Expr* e, Type* ft) {
         emit_op(c, OP_RETV);
     }
     c->nlocals = baseLocals; c->fdepth--; c->lam = lc.parent;
-    c->fn = sfn; c->isCtor = sCtor; c->isIter = sIter; c->lastOp = sOp; c->prevOp = c->prevOp2 = -1; c->lastLabel = sLabel; c->nextSlot = sSlot;
+    c->fn = &P->funcs[sfn]; c->isCtor = sCtor; c->isIter = sIter; c->lastOp = sOp; c->prevOp = c->prevOp2 = -1; c->lastLabel = sLabel; c->nextSlot = sSlot;
     c->retType = sRet; c->loop = sLoop; c->line = sLine;
     c->tryc = sTry; c->catchSlot = sCatch; c->inFinally = sFin; c->tryNest = sNest;
     /* in the function around it: self, the captured cells, then the delegate */

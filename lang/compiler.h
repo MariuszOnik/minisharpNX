@@ -19,6 +19,7 @@ struct Type {
     Type** params; int np;          /* Func / Action: parameter types; elem = return type (void for Action) */
 };
 
+extern Type tInfer;        /* the result type of a lambda whose result type is being inferred (peek_lambda) */
 extern Type tVoid, tInt, tFloat, tBool, tString,
             tNull, tAny, tChar, tCoro, tObject, tByte, tSByte, tShort, tUShort;
 
@@ -29,7 +30,11 @@ typedef struct { const char* name; int nlen; Type* type; int isStatic; int slot;
 /* roParams: bit i set = struct parameter i is never changed by the method, so callers pass it without a copy */
 typedef struct { const char* name; int nlen; int isStatic, isIter; Type* ret; Type** params; int np; int func, sel, owner; MethodDecl* decl; uint32_t roParams;
                  uint32_t refs, outs;   /* bit i: parameter i is 'ref' / 'out' (gets a cell) */
-                 int nreq; struct Expr** defs; } CMethod;   /* nreq: parameters without a default value; defs[i]: a literal or NULL */
+                 int nreq; struct Expr** defs;   /* nreq: parameters without a default value; defs[i]: a literal or NULL */
+                 int gen; Type** targs; } CMethod;   /* an instance of generic method template C.gtmpls[gen - 1] (0: not generic)
+                                                        with these type arguments (T of decl->tps[i] is targs[i]) */
+/* a generic method 'T Max<T>(...)' of class owner (a template: never compiled itself, see comp_generic.c) */
+typedef struct { MethodDecl* decl; int owner; } GTmpl;
 /* property: its get_X / set_X methods (NULL if it has none); backing: the hidden field of { get; set; } */
 typedef struct { const char* name; int nlen; Type* type; int isStatic, owner; CMethod *get, *set; CField* backing; PropDecl* decl; } CProp;
 typedef struct {
@@ -112,6 +117,11 @@ typedef struct {
     char* replDecls; int replDeclsCap;          /* "static int x; " for each of them */
     int replPrint;                              /* native Console.WriteLine(x) */
     struct ClassDecl** tmpls; int ntmpl;        /* generic classes (templates, not compiled themselves) */
+    /* generic methods: templates, the instances made so far (compiled after the other methods, in this order) */
+    GTmpl* gtmpls; int ngt, gtcap;
+    CMethod** ginst; int ngi, gicap;
+    CMethod* gm;                                /* the generic method instance whose T is being resolved (NULL: none) */
+    Type* inferRet;                             /* the result type of a lambda being inferred (see peek_lambda), NULL: none yet */
 } C;
 
 /* what a name resolves to (resolve_name) */
@@ -184,10 +194,23 @@ void args_for_m(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro);
 void make_generics(C* c, ProgramAST* ast);      /* adds a class for every Name<args> the program uses */
 int generic_class(C* c, TypeNode* tn);          /* the class of Name<args>, or of T bound to a class; -1: tn is neither */
 Type* type_param(C* c, TypeNode* tn);           /* the argument that type parameter tn means here, or NULL */
+/* generic methods (comp_generic.c) */
+void add_gmethod(C* c, int cls, MethodDecl* md);    /* collect: a template */
+int gen_cands(C* c, int cls, const char* n, int l, Expr* e, CMethod** out, int k, int max, int* why);   /* fitting templates, as instance candidates */
+void gen_fail(C* c, Expr* e, const char* cname, int clen, const char* n, int l, int why) __attribute__((noreturn));
+CMethod* gen_instance(C* c, CMethod* cand);         /* the instance for a picked candidate (made and queued if new) */
+void compile_generic_methods(C* c);                 /* compiles the queued instances (and the ones they need) */
+/* compiler.c */
+int new_func(C* c, int line);                       /* a new function slot in P->funcs (grows it) */
+uint32_t ro_params(C* c, MethodDecl* md);
+void resolve_defaults(C* c, CMethod* m);
+void compile_method(C* c, int cls, CMethod* m);
 
 /* expressions (comp_expr.c) */
 void coerce(C* c, Type* from, Type* to, int line, const char* what);
 Type* peek_type(C* c, Expr* e);
+Type* peek_lambda(C* c, Expr* lam, Type** ps, int np);   /* the result type of lambda lam with these parameter types, or NULL */
+void infer_ret(C* c, Type* t);                  /* one more result of the lambda being inferred */
 void emit_tostr(C* c, Type* t, int depth, int line);
 Type* compare_op(C* c, int tok, Type* lt, Type* rt, int line);
 void need_bool(C* c, Type* t, int line, const char* what);

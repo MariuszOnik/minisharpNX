@@ -1,0 +1,1 @@
+compile error: line 1: the type argument of 'Max' cannot be inferred from (int, string); write it: Max<int>(...)

@@ -168,7 +168,9 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
             else if (at[i] == pt) score++;
             else ok = assignable(at[i], pt) || small_const(pt, e->args[i]);
         }
-        if (ok && (score > bestScore || (score == bestScore && m[k]->np < m[best]->np))) { best = k; bestScore = score; }
+        /* equal score: a method that is not generic wins over a generic one (as in C#), then fewer default values */
+        if (ok && (score > bestScore || (score == bestScore && ((m[best]->gen && !m[k]->gen) ||
+                                                                (!m[best]->gen == !m[k]->gen && m[k]->np < m[best]->np))))) { best = k; bestScore = score; }
     }
     if (best < 0) {
         char list[160]; int len = 0; list[0] = 0;
@@ -182,12 +184,21 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
 /* the method named n of class cls that call e means, or NULL if there is no method with that name */
 static CMethod* find_call(C* c, int cls, const char* n, int l, Expr* e) {
     CMethod* cand[64];
+    int explicitT = e->a && e->a->ntargs, why;
     int k = method_cands(c, cls, n, l, cand, 0, 64);
-    if (!k) return NULL;
+    if (explicitT) k = 0;                       /* Max<int>(...): only generic methods */
+    k = gen_cands(c, cls, n, l, e, cand, k, 64, &why);
+    CClass* ck = &c->classes[cls];
+    if (!k) {
+        if (why) gen_fail(c, e, ck->name, ck->nlen, n, l, why);
+        if (explicitT && method_cands(c, cls, n, l, cand, 0, 64))
+            cfail(c, e->line, "'%.*s' is not a generic method; remove the <...> after its name", l, n);
+        return NULL;
+    }
     k = accessible_cands(c, cand, k, e->line);
     char what[100];
-    snprintf(what, sizeof what, "'%.*s.%.*s'", c->classes[cls].nlen, c->classes[cls].name, l, n);
-    return pick_overload(c, cand, k, e, what);
+    snprintf(what, sizeof what, "'%.*s.%.*s'", ck->nlen, ck->name, l, n);
+    return gen_instance(c, pick_overload(c, cand, k, e, what));
 }
 
 /* virt: call through the vtable of the object (virtual and interface methods); otherwise this exact method */

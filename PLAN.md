@@ -82,7 +82,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 5. [ ] **Własne generyki** (fundament pod LINQ), krokami:
        a. [x] klasy/struktury/interfejsy generyczne (`class Stos<T>`, `Para<K, V>`, `Stos<int>.Pole`, `default(T)`,
           `default`) – zrobione 2026-12-07 (monomorfizacja: `lang/comp_generic.c`; `where` czytane, niesprawdzane);
-       b. [ ] metody generyczne `T Max<T>(T a, T b)` z wnioskowaniem typów z argumentów (`Max(3, 5)`) i jawnie `Max<int>(...)`;
+       b. [x] metody generyczne `T Max<T>(T a, T b)` z wnioskowaniem typów z argumentów (`Max(3, 5)`) i jawnie `Max<int>(...)`
+          – zrobione 2026-12-07 (też typ wyniku lambdy: `Mapuj(x => "#" + x)` → `U = string`; bez virtual/interfejsów);
        c. [ ] ograniczenia `where T : class / struct / new() / IFoo / Baza` – sprawdzane przy użyciu, `new T()`;
           `IComparable<T>`/`CompareTo` dla `int`, `float`, `string`;
        d. [ ] `IEnumerable<T>` (List, tablice, własne klasy z `yield return`) i `Func<T, R>` jako zwykłe typy
@@ -142,7 +143,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 544 ok (`tools\test.ps1`). Switch w yuzu: 295 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 561 ok (`tools\test.ps1`). Switch w yuzu: 317 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
   dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 293 ok (2026-12-07, N1.4d); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
@@ -185,11 +186,21 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    Braki zauważone przy N1.4 (kandydaci do N1.8): `using` na klasie bez `IDisposable` kompiluje się;
    `byte/int.ToString("X2")` (formaty liczb); `Directory.GetFiles`; `long`; sumy kontrolne przy rozpakowaniu,
    gzip z kilku członów; czytanie ZIP (`.bos`) wprost – `DeflateStream` już jest, brakuje `ZipArchive`.
-1. **N1.5 własne generyki** – (a) klasy generyczne zrobione 2026-12-07. Teraz **N1.5b metody generyczne**
-   (`static T Max<T>(T a, T b)`, wnioskowanie z argumentów). Wskazówki: parser – `<T>` po nazwie metody w deklaracji
-   i `Max<int>(...)` w wywołaniu (rozpoznanie jak `Stos<int>.` w `parse_primary_`, `ParseCtx.gnames`); kompilator –
-   monomorfizacja jak dla klas, ale instancje odkrywane dopiero przy kompilacji wywołań (typy argumentów), więc
-   potrzebna kolejka metod do skompilowania po bieżącej i rezerwa w `P->funcs` (dziś liczona z góry w `collect`).
-   Znane braki N1.5a: `where` niesprawdzane; kod szablonu, którego nikt nie użył, nie jest sprawdzany; printer
-   gubi `where`; `IEnumerator.MoveNext/Current` ręcznie (to korutyna) nie działa; `new T()` dla `T = int` = błąd.
+1. **N1.5 własne generyki** – (a) klasy i (b) metody generyczne zrobione 2026-12-07. Teraz **N1.5c ograniczenia**:
+   `where T : class / struct / new() / IFoo / Baza` sprawdzane przy tworzeniu instancji (klasy: `collect`, targs;
+   metody: `gen_instance` w `lang/comp_generic.c` – dziś `skip_where` w parserze tylko je czyta, trzeba je zapisać
+   w AST: `ClassDecl`/`MethodDecl`), `new T()`, `IComparable<T>`/`CompareTo` dla `int`, `float`, `string`
+   (wtedy `Max<T>(T a, T b) where T : IComparable<T> => a.CompareTo(b) > 0 ? a : b` z dokumentacji C# zadziała).
+   Jak działają metody generyczne (N1.5b): szablon = `GTmpl` (`C.gtmpls`, poza `CClass.methods`); `find_call` →
+   `gen_cands` wnioskuje typy (`unify` po kształcie TypeNode: `T`, `T[]`, `List<T>`, `Dictionary`, `Func/Action`,
+   klasy generyczne i ich bazy; potem lambdy: `peek_lambda` z wynikiem `tInfer`), `pick_overload` (nie-generyczna
+   wygrywa remis), `gen_instance` robi instancję „Max<int>” z nowym slotem (`new_func`: `P->funcs` rośnie przez
+   realloc, stąd indeksy zamiast wskaźników w `peek_type`/`compile_lambda`), kolejka `C.ginst` kompilowana po
+   `compile_static_init`; `C.gm` = instancja, której `T` rozwiązuje `type_param` (przed `T` klasy). `peek_type`
+   cofa też instancje zrobione w podglądzie. Błąd w instancji ma dopisek `(in 'Dl<int>')`.
+   Znane braki: `where` niesprawdzane; nieużyty szablon nie jest sprawdzany; printer gubi `where`;
+   `IEnumerator.MoveNext/Current` ręcznie nie działa; `new T()` dla `T = int` = błąd; metoda generyczna nie może być
+   virtual/abstract ani w interfejsie, ani wartością (`Func<int,int> f = Id<int>;`); `Stos<T>` z `T` metody działa
+   tylko, gdy program pisze gdzieś indziej `Stos<int>` (klasy powstają przed kompilacją); edytor nie podstawia `T`
+   w typie wyniku (`Narz.Id("a").` nic nie podpowiada).
 2. N1.6 LINQ (`Where`, `Select`, `OrderBy`, `First`, `Sum`, `ToList`...) na `List<T>`, tablicach i `IEnumerable<T>`.

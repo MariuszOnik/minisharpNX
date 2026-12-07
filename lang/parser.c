@@ -676,6 +676,14 @@ static void parse_rect_rows(P* p, Expr* e) {
     e->fval = (float)rows; e->ival = cols < 0 ? 0 : cols;
 }
 
+/* Max<int, string>(...): the type arguments of a generic method call (at '<'; the caller saw '>' '(' after them) */
+static void parse_call_targs(P* p, Expr* e) {
+    TypeNode tn; memset(&tn, 0, sizeof tn);
+    expect(p, TK_LT);
+    parse_type_args(p, &tn);
+    e->targs = tn.args; e->ntargs = tn.nargs;
+}
+
 static Expr* parse_primary_(P* p);
 static Expr* parse_primary(P* p) {
     int st = p->pos, paren = at(p, TK_LPAREN);
@@ -713,7 +721,7 @@ static Expr* parse_primary_(P* p) {
                     e->tn = tn;
                     p->c->gnames = (TypeNode**)arena_grow(p->c->A, p->c->gnames, p->c->ngnames, &p->c->gcap, sizeof(TypeNode*));
                     p->c->gnames[p->c->ngnames++] = tn;
-                }
+                } else if (j > 0 && p->t[j - 1].kind == TK_GT && p->t[j].kind == TK_LPAREN) parse_call_targs(p, e);   /* Max<int>(...) */
             }
             return e;
         case TK_INTERP: return parse_interp(p, t);
@@ -751,6 +759,10 @@ static Expr* parse_postfix(P* p) {
             Expr* m = mkexpr(p, E_MEMBER, id->line);
             m->a = e; m->name = id->start; m->nlen = id->len;
             m->prefix = t->kind == TK_QDOT;
+            if (at(p, TK_LT)) {                         /* obj.Max<int>(...), Util.Max<int>(...) */
+                int j = skip_type(p, p->pos - 1);
+                if (j > 0 && p->t[j - 1].kind == TK_GT && p->t[j].kind == TK_LPAREN) parse_call_targs(p, m);
+            }
             e = m;
         } else if (t->kind == TK_LPAREN) {
             Expr* c = mkexpr(p, E_CALL, t->line);
@@ -1312,6 +1324,43 @@ static int parse_attributes(P* p, int* order) {
     return attrs;
 }
 
+/* the type parameters of a generic class or method: 'T, U>' (the '<' is already read) */
+static void type_params(P* p, const char*** tps, int** tpl, int* ntp, const char* owner, int olen, const char* what) {
+    int cap = 0, cap2 = 0;
+    do {
+        Token* tp = expect(p, TK_IDENT);
+        for (int i = 0; i < *ntp; i++)
+            if ((*tpl)[i] == tp->len && !memcmp((*tps)[i], tp->start, tp->len))
+                fail(p->c, tp->line, "type parameter '%.*s' is listed twice", tp->len, tp->start);
+        if (tp->len == olen && !memcmp(tp->start, owner, olen))
+            fail(p->c, tp->line, "a type parameter cannot have the name of its %s", what);
+        *tps = (const char**)arena_grow(p->c->A, *tps, *ntp, &cap, sizeof(const char*));
+        *tpl = (int*)arena_grow(p->c->A, *tpl, *ntp, &cap2, sizeof(int));
+        (*tps)[*ntp] = tp->start; (*tpl)[*ntp] = tp->len; (*ntp)++;
+    } while (accept(p, TK_COMMA));
+    expect(p, TK_GT);
+}
+
+/* 'where T : class, new()' after the type parameters (one 'where' for each parameter). Read and checked for
+   its form only: a class (or method) gets made for each set of type arguments, so the code is checked with them. */
+static void skip_where(P* p, const char** tps, const int* tpl, int ntp, const char* owner, int olen) {
+    for (;;) {
+        Token* w = peek(p);
+        if (!(w->kind == TK_IDENT && w->len == 5 && !memcmp(w->start, "where", 5) && peekn(p, 1)->kind == TK_IDENT)) return;
+        next(p);
+        Token* tp = expect(p, TK_IDENT);
+        int found = 0;
+        for (int i = 0; i < ntp; i++) found |= tpl[i] == tp->len && !memcmp(tps[i], tp->start, tp->len);
+        if (!found) fail(p->c, tp->line, "'%.*s' is not a type parameter of '%.*s'", tp->len, tp->start, olen, owner);
+        expect(p, TK_COLON);
+        do {
+            if (accept(p, TK_CLASS) || accept(p, TK_STRUCT)) continue;
+            if (accept(p, TK_NEW)) { expect(p, TK_LPAREN); expect(p, TK_RPAREN); continue; }
+            parse_type(p);
+        } while (accept(p, TK_COMMA));
+    }
+}
+
 static Stmt* arrow_body(P* p, int isVoid);
 static void parse_method_rest(P* p, MethodDecl* m) {
     expect(p, TK_LPAREN);
@@ -1342,6 +1391,7 @@ static void parse_method_rest(P* p, MethodDecl* m) {
         call->args = parse_args(p, &call->nargs);
         m->baseCall = call;
     }
+    if (m->ntp) skip_where(p, m->tps, m->tpl, m->ntp, m->name, m->nlen);
     if (accept(p, TK_SEMI)) {
         if (m->kind != MK_ABSTRACT) fail(p->c, m->line, "method '%.*s' needs a body { ... } (only abstract and interface methods end with ';')", m->nlen, m->name);
         return;
@@ -1473,44 +1523,10 @@ static void parse_property(P* p, PropDecl* pr) {
     }
 }
 
-/* 'where T : class, new()' after the type parameters (one 'where' for each parameter). Read and checked for
-   its form only: a class gets made for each set of type arguments, so the code is checked with them. */
-static void skip_where(P* p, ClassDecl* cd) {
-    for (;;) {
-        Token* w = peek(p);
-        if (!(w->kind == TK_IDENT && w->len == 5 && !memcmp(w->start, "where", 5) && peekn(p, 1)->kind == TK_IDENT)) return;
-        next(p);
-        Token* tp = expect(p, TK_IDENT);
-        int found = 0;
-        for (int i = 0; i < cd->ntp; i++) found |= cd->tpl[i] == tp->len && !memcmp(cd->tps[i], tp->start, tp->len);
-        if (!found) fail(p->c, tp->line, "'%.*s' is not a type parameter of '%.*s'", tp->len, tp->start, cd->nlen, cd->name);
-        expect(p, TK_COLON);
-        do {
-            if (accept(p, TK_CLASS) || accept(p, TK_STRUCT)) continue;
-            if (accept(p, TK_NEW)) { expect(p, TK_LPAREN); expect(p, TK_RPAREN); continue; }
-            parse_type(p);
-        } while (accept(p, TK_COMMA));
-    }
-}
-
 static void parse_class(P* p, ClassDecl* cd) {
     Token* id = expect(p, TK_IDENT);
     cd->name = id->start; cd->nlen = id->len; cd->line = id->line;
-    if (accept(p, TK_LT)) {                                 /* class Stack<T, U> */
-        int cap = 0, cap2 = 0;
-        do {
-            Token* tp = expect(p, TK_IDENT);
-            for (int i = 0; i < cd->ntp; i++)
-                if (cd->tpl[i] == tp->len && !memcmp(cd->tps[i], tp->start, tp->len))
-                    fail(p->c, tp->line, "type parameter '%.*s' is listed twice", tp->len, tp->start);
-            if (tp->len == cd->nlen && !memcmp(tp->start, cd->name, cd->nlen))
-                fail(p->c, tp->line, "a type parameter cannot have the name of its class");
-            cd->tps = (const char**)arena_grow(p->c->A, cd->tps, cd->ntp, &cap, sizeof(const char*));
-            cd->tpl = (int*)arena_grow(p->c->A, cd->tpl, cd->ntp, &cap2, sizeof(int));
-            cd->tps[cd->ntp] = tp->start; cd->tpl[cd->ntp] = tp->len; cd->ntp++;
-        } while (accept(p, TK_COMMA));
-        expect(p, TK_GT);
-    }
+    if (accept(p, TK_LT)) type_params(p, &cd->tps, &cd->tpl, &cd->ntp, cd->name, cd->nlen, "class");   /* class Stack<T, U> */
     if (accept(p, TK_COLON)) {
         int bcap = 0;
         do {
@@ -1520,7 +1536,7 @@ static void parse_class(P* p, ClassDecl* cd) {
             cd->bases[cd->nbases++] = b;
         } while (accept(p, TK_COMMA));
     }
-    skip_where(p, cd);
+    skip_where(p, cd->tps, cd->tpl, cd->ntp, cd->name, cd->nlen);
     const char* what = cd->isInterface ? "interface" : cd->isStruct ? "struct" : "class";
     p->inInterface = cd->isInterface;
     expect(p, TK_LBRACE);
@@ -1618,12 +1634,13 @@ static void parse_class(P* p, ClassDecl* cd) {
         if (cd->isStatic && !isStatic)
             fail(p->c, name->line, "'%.*s' must be static: '%.*s' is a static class (write 'static' before it, or remove 'static' from the class)",
                  name->len, name->start, cd->nlen, cd->name);
-        if (at(p, TK_LPAREN)) {
+        if (at(p, TK_LPAREN) || at(p, TK_LT)) {
             if (mattrs) fail(p->c, name->line, "[In] and [Out] go before a field (a port of a node), not before a method");
             cd->methods = (MethodDecl*)arena_grow(p->c->A, cd->methods, cd->nmethods, &mcap, sizeof(MethodDecl));
             MethodDecl* m = &cd->methods[cd->nmethods++];
             memset(m, 0, sizeof *m);
             m->line = name->line; m->isStatic = isStatic; m->ret = tn; m->name = name->start; m->nlen = name->len; m->kind = kind; m->access = access;
+            if (accept(p, TK_LT)) type_params(p, &m->tps, &m->tpl, &m->ntp, m->name, m->nlen, "method");    /* T Max<T>(T a, T b) */
             parse_method_rest(p, m);
             m->s0 = p->t[mst].start; m->s1 = prev_end(p);
             continue;

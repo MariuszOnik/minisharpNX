@@ -357,6 +357,10 @@ void compile_stmt(C* c, Stmt* s) {
                 if (s->e) cfail(c, s->line, "a constructor cannot return a value");
                 leave_trys(c, NULL);
                 emit_op1(c, OP_LOAD, 0); emit_op(c, OP_RETV);
+            } else if (c->retType == &tInfer) {        /* a lambda whose result type is being inferred */
+                if (s->e) infer_ret(c, compile_expr(c, s->e));
+                else infer_ret(c, &tVoid);
+                emit_op(c, OP_RETV);
             } else if (c->retType->k == T_VOID) {
                 if (s->e) cfail(c, s->line, "a void method cannot return a value");
                 leave_trys(c, NULL);

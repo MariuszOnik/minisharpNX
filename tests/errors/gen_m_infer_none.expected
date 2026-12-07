@@ -1,0 +1,1 @@
+compile error: line 1: the type argument of 'Nowy' cannot be inferred from (); write it: Nowy<int>(...)

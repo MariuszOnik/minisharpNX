@@ -293,3 +293,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   przed `collect` zbiera każde użyte `Nazwa<argumenty>` (także wewnątrz instancji) i dokłada klasę „Stos<int>”, która
   dzieli AST z szablonem; `T` rozwiązuje `resolve_typenode` przez `CClass.targs` klasy w zasięgu. Edytor podpowiada
   składowe `Stos<int>` (bez podstawiania `T` w typach zwracanych). Testy PC 544 ok; rozdział 23.
+- 2026-12-07: N1.5b – metody generyczne (`T Max<T>(T a, T b)`, `Zamien<T>(ref T a, ref T b)`, w klasach generycznych
+  też), wnioskowanie typów z argumentów (tablice, `List`, `Dictionary`, `Func`, klasy generyczne; dwa typy → ten,
+  do którego da się zamienić drugi) i z wyniku lambdy (`Mapuj(x => "#" + x)`), jawnie `Max<int>(...)`. Instancje
+  odkrywane przy kompilacji wywołań, w kolejce po zwykłych metodach; `P->funcs` rośnie dynamicznie. Testy PC 561 ok,
+  yuzu 317 ok; rozdział 23 „Metody generyczne”.

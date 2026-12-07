@@ -1,0 +1,2 @@
+Main.cs:11: Narz -> Id Ile
+Main.cs:14: string -> Length

@@ -20,7 +20,17 @@ typedef struct {
     char** keys;                        /* keys[i]: the name of the class out[i] when it is an instance, else NULL */
     int lambdas;                        /* lambdas in the instances: each instance compiles its own copy */
     ClassDecl* sub;                     /* the instance whose type parameters are being replaced (NULL: none) */
+    MethodDecl* md;                     /* the method being visited: Stack<T> with T of a generic method is made later, if at all */
 } G;
+
+/* does tn use a type parameter of the generic method being visited? */
+static int mentions_mtp(G* g, TypeNode* tn) {
+    if (!tn || !g->md || !g->md->ntp) return 0;
+    if (tn->base == TK_IDENT && !tn->nargs)
+        for (int i = 0; i < g->md->ntp; i++) if (g->md->tpl[i] == tn->nlen && !memcmp(g->md->tps[i], tn->name, tn->nlen)) return 1;
+    for (int i = 0; i < tn->nargs; i++) if (mentions_mtp(g, tn->args[i])) return 1;
+    return 0;
+}
 
 /* the name without its namespace: "Lib.Stack" -> "Stack" */
 static const char* last_part(const char* n, int l, int* ol) {
@@ -147,6 +157,7 @@ static void need_instance(G* g, ClassDecl* t, TypeNode* tn, int site) {
 static void visit_tn(G* g, TypeNode* tn, int site) {
     if (!tn || !tn->nargs) return;
     for (int i = 0; i < tn->nargs; i++) visit_tn(g, tn->args[i], site);
+    if (mentions_mtp(g, tn)) return;
     ClassDecl* t = find_tmpl(g, tn);
     if (t) need_instance(g, t, subst(g, tn), site);
 }
@@ -157,6 +168,7 @@ static void visit_expr(G* g, Expr* e, int site) {
     visit_tn(g, e->tn, site);
     visit_expr(g, e->a, site); visit_expr(g, e->b, site); visit_expr(g, e->c, site);
     for (int i = 0; i < e->nargs; i++) visit_expr(g, e->args[i], site);
+    for (int i = 0; i < e->ntargs; i++) visit_tn(g, e->targs[i], site);     /* Max<Stack<int>>(...) */
     if (e->k == E_LAMBDA) {
         if (g->sub) g->lambdas++;
         for (int i = 0; i < e->nparams; i++) { visit_tn(g, e->params[i].tn, site); visit_expr(g, e->params[i].def, site); }
@@ -179,11 +191,13 @@ static void visit_class(G* g, int ci) {
     for (int i = 0; i < d.nfields; i++) { visit_tn(g, d.fields[i].tn, ci); visit_expr(g, d.fields[i].init, ci); }
     for (int i = 0; i < d.nmethods; i++) {
         MethodDecl* m = &d.methods[i];
+        g->md = m;
         visit_tn(g, m->ret, ci);
         for (int j = 0; j < m->nparams; j++) { visit_tn(g, m->params[j].tn, ci); visit_expr(g, m->params[j].def, ci); }
         visit_expr(g, m->baseCall, ci);
         visit_stmt(g, m->body, ci);
     }
+    g->md = NULL;
     g->sub = NULL;
 }
 
@@ -211,4 +225,257 @@ void make_generics(C* c, ProgramAST* ast) {
     for (int i = 0; i < g.n; i++) visit_class(&g, i);    /* g.n grows while instances are added */
     ast->classes = g.out; ast->nclasses = g.n;
     ast->nlambdas += g.lambdas;
+}
+
+/* ================= generic methods: T Max<T>(T a, T b) =================
+ * A generic method is a template too: each set of type arguments it is called with makes its own method (an
+ * instance, like Max<int>), compiled with T meaning its argument (C.gm while resolving types). Unlike classes, the
+ * instances are found while compiling, from the types of the arguments of each call (or Max<int>(...) written), so
+ * they are queued and compiled after the other methods (compile_generic_methods). */
+
+#define MAX_GINST 256
+
+void add_gmethod(C* c, int cls, MethodDecl* md) {
+    CClass* k = &c->classes[cls];
+    if (k->isInterface) cfail(c, md->line, "generic methods in an interface are not supported yet");
+    if (md->kind != MK_NONE) cfail(c, md->line, "a generic method cannot be virtual, abstract or override yet");
+    if (md->ntp > 16) cfail(c, md->line, "too many type parameters");
+    if (find_field(c, cls, md->name, md->nlen)) cfail(c, md->line, "'%.*s' is both a field and a method", md->nlen, md->name);
+    for (int q = 0; q < md->nparams; q++) {
+        if (md->params[q].mode && md->isIter) cfail(c, md->line, "'%.*s' uses 'yield', so it cannot have 'ref' or 'out' parameters", md->nlen, md->name);
+        if (md->params[q].mode && q >= 32) cfail(c, md->line, "'ref' / 'out' can only be used on the first 32 parameters");
+        for (int r = 0; r < q; r++)
+            if (nameeq(md->params[r].name, md->params[r].nlen, md->params[q].name, md->params[q].nlen))
+                cfail(c, md->line, "parameter '%.*s' is listed twice", md->params[q].nlen, md->params[q].name);
+    }
+    c->gtmpls = (GTmpl*)arena_grow(&c->A, c->gtmpls, c->ngt, &c->gtcap, sizeof(GTmpl));
+    c->gtmpls[c->ngt].decl = md; c->gtmpls[c->ngt].owner = cls;
+    c->ngt++;
+}
+
+/* type parameter tn of method d (its index), or -1 */
+static int tp_index(MethodDecl* d, TypeNode* tn) {
+    if (tn->base != TK_IDENT || tn->nargs) return -1;
+    for (int i = 0; i < d->ntp; i++) if (nameeq(d->tps[i], d->tpl[i], tn->name, tn->nlen)) return i;
+    return -1;
+}
+
+/* one more type for T: as in C#, of two candidates the one the other converts to (int and float: float) */
+static int bind_tp(Type** slot, Type* at) {
+    if (!*slot || *slot == at) { *slot = at; return 1; }
+    if (assignable(*slot, at) && !assignable(at, *slot)) { *slot = at; return 1; }
+    return assignable(at, *slot);
+}
+
+/* Type inference: what the parameter type tn (written with the type parameters of d) says about them, given an
+   argument of type at. 0: a contradiction (T is int and string). Types that do not match the shape say nothing:
+   the call is checked with the inferred types afterwards. */
+static int unify(C* c, MethodDecl* d, TypeNode* tn, Type* at, Type** b) {
+    if (!at || at->k == T_NULL || at->k == T_VOID) return 1;
+    if (tn->rect) {
+        if (at->k != T_ARRAY || at->rank != 2) return 1;
+        at = at->elem;
+    } else for (int i = 0; i < tn->dims; i++) {
+        if (at->k != T_ARRAY || at->rank == 2) return 1;
+        at = at->elem;
+    }
+    if (tn->base != TK_IDENT) return 1;
+    if (!tn->nargs) { int i = tp_index(d, tn); return i < 0 ? 1 : bind_tp(&b[i], at); }
+    int bl; const char* bn = last_part(tn->name, tn->nlen, &bl);
+    #define IS(s) (bl == (int)strlen(s) && !memcmp(bn, s, bl))
+    if (IS("List")) return at->k != T_LIST || unify(c, d, tn->args[0], at->elem, b);
+    if (IS("Dictionary") || IS("KeyValuePair")) {
+        if (at->k != (IS("Dictionary") ? T_DICT : T_KVP) || tn->nargs != 2) return 1;
+        return unify(c, d, tn->args[0], at->key, b) && unify(c, d, tn->args[1], at->elem, b);
+    }
+    if (IS("Func") || IS("Action") || IS("Predicate") || IS("Comparison")) {
+        if (at->k != T_FUNC) return 1;
+        int np = IS("Func") ? tn->nargs - 1 : IS("Action") ? tn->nargs : IS("Predicate") ? 1 : 2;
+        if (at->np != np) return 1;
+        for (int i = 0; i < np; i++) if (!unify(c, d, tn->args[IS("Comparison") ? 0 : i], at->params[i], b)) return 0;
+        return !IS("Func") || unify(c, d, tn->args[tn->nargs - 1], at->elem, b);
+    }
+    #undef IS
+    if ((at->k != T_CLASS && at->k != T_STRUCT) || !at->isa) return 1;
+    for (int q = 0; q < c->nclasses; q++) {             /* Stack<T>: the class itself, or one of its bases or interfaces */
+        CClass* k = &c->classes[q];
+        if (!at->isa[q] || !k->targs || !k->decl->tmpl || k->decl->ntp != tn->nargs) continue;
+        if (!nameeq(k->decl->tmpl->name, k->decl->tmpl->nlen, bn, bl)) continue;
+        for (int i = 0; i < tn->nargs; i++) if (!unify(c, d, tn->args[i], k->targs[i], b)) return 0;
+        return 1;
+    }
+    return 1;
+}
+
+/* does tn use a type parameter of d that b does not know yet? */
+static int unbound(MethodDecl* d, TypeNode* tn, Type** b) {
+    int i = tp_index(d, tn);
+    if (i >= 0) return !b[i];
+    for (int q = 0; q < tn->nargs; q++) if (unbound(d, tn->args[q], b)) return 1;
+    return 0;
+}
+
+/* Lambdas given to Func<A, R>: once A is known (from the other arguments), R is the type of what the lambda gives
+   (x => "#" + x: string). Repeated while it finds something: one lambda's result may tell the next one's A. */
+static int infer_lambdas(C* c, int ti, Expr* e, Type** b) {
+    MethodDecl* d = c->gtmpls[ti].decl;
+    for (int pass = 0; pass < e->nargs; pass++) {
+        int progress = 0;
+        for (int i = 0; i < e->nargs; i++) {
+            Expr* a = e->args[i];
+            TypeNode* pt = d->params[i].tn;
+            if (a->k != E_LAMBDA || pt->base != TK_IDENT) continue;
+            int bl; const char* bn = last_part(pt->name, pt->nlen, &bl);
+            if (pt->dims || bl != 4 || memcmp(bn, "Func", 4) || pt->nargs - 1 != a->nparams || a->nparams > 16) continue;
+            TypeNode* rt = pt->args[pt->nargs - 1];
+            if (!unbound(d, rt, b)) continue;
+            int known = 1;
+            for (int q = 0; q < a->nparams && known; q++) known = !unbound(d, pt->args[q], b);
+            if (!known) continue;
+            Type* ps[16];
+            CMethod tmp; memset(&tmp, 0, sizeof tmp);
+            tmp.decl = d; tmp.targs = b;
+            CMethod* sgm = c->gm; int sscope = c->scope;
+            c->gm = &tmp; c->scope = c->gtmpls[ti].owner;
+            for (int q = 0; q < a->nparams; q++) ps[q] = resolve_typenode(c, pt->args[q], 0);
+            c->gm = sgm; c->scope = sscope;
+            Type* r = peek_lambda(c, a, ps, a->nparams);
+            if (!r || r->k == T_VOID || r->k == T_NULL) continue;
+            if (!unify(c, d, rt, r, b)) return 0;
+            progress = 1;
+        }
+        if (!progress) break;
+    }
+    return 1;
+}
+
+/* a candidate for a call: template ti with type arguments b (its types resolved; made an instance only if picked) */
+static CMethod* make_cand(C* c, int ti, Type** b) {
+    GTmpl* t = &c->gtmpls[ti];
+    MethodDecl* md = t->decl;
+    CMethod* m = (CMethod*)arena_alloc(&c->A, sizeof(CMethod));
+    memset(m, 0, sizeof *m);
+    m->targs = (Type**)arena_alloc(&c->A, sizeof(Type*) * md->ntp);
+    memcpy(m->targs, b, sizeof(Type*) * md->ntp);
+    m->gen = ti + 1; m->decl = md; m->name = md->name; m->nlen = md->nlen; m->isStatic = md->isStatic;
+    m->owner = t->owner; m->sel = -1; m->func = -1; m->isIter = md->isIter; m->np = md->nparams;
+    CMethod* sgm = c->gm; int sscope = c->scope, scur = c->cur, snl = c->nlocals;
+    c->gm = m; c->scope = c->cur = t->owner; c->nlocals = 0;   /* the method's own names, not the caller's */
+    m->params = (Type**)arena_alloc(&c->A, sizeof(Type*) * (md->nparams ? md->nparams : 1));
+    for (int q = 0; q < md->nparams; q++) {
+        m->params[q] = resolve_typenode(c, md->params[q].tn, 0);
+        if (md->params[q].mode == PM_REF) m->refs |= 1u << q;
+        else if (md->params[q].mode == PM_OUT) m->outs |= 1u << q;
+    }
+    m->ret = resolve_typenode(c, md->ret, 0);
+    resolve_defaults(c, m);
+    c->gm = sgm; c->scope = sscope; c->cur = scur; c->nlocals = snl;
+    return m;
+}
+
+static char gen_why[240];
+
+int gen_cands(C* c, int cls, const char* n, int l, Expr* e, CMethod** out, int k, int max, int* why) {
+    *why = 0;
+    if (!c->ngt) return k;
+    Expr* f = e->a;
+    int nt = f ? f->ntargs : 0, have = 0;
+    Type* at[32]; Type* ex[16];
+    if (nt > 16) cfail(c, e->line, "too many type arguments");
+    for (int i = 0; i < nt; i++) {
+        ex[i] = resolve_typenode(c, f->targs[i], 0);
+        if (ex[i]->k == T_VOID) cfail(c, f->targs[i]->line, "void cannot be a type argument");
+    }
+    for (int ci = cls; ci >= 0; ci = c->classes[ci].base)
+        for (int ti = 0; ti < c->ngt; ti++) {
+            MethodDecl* d = c->gtmpls[ti].decl;
+            if (c->gtmpls[ti].owner != ci || !nameeq(d->name, d->nlen, n, l)) continue;
+            if (!*why) *why = 1;
+            if (nt && nt != d->ntp) continue;
+            if (*why < 2) *why = 2;
+            int req = 0;
+            while (req < d->nparams && !d->params[req].def) req++;
+            if (e->nargs < req || e->nargs > d->nparams) continue;
+            if (*why < 3) *why = 3;
+            Type* b[16]; memset(b, 0, sizeof b);
+            if (nt) memcpy(b, ex, sizeof(Type*) * nt);
+            else {
+                if (e->nargs > 32) cfail(c, e->line, "too many arguments");
+                if (!have) {
+                    for (int i = 0; i < e->nargs; i++) {
+                        Expr* a = e->args[i];
+                        at[i] = a->k == E_OUT ? (a->prefix ? (a->tn ? resolve_typenode(c, a->tn, 0) : NULL) : peek_type(c, a->a))
+                              : a->k == E_LAMBDA || (a->k == E_DEFAULT && !a->tn) ? NULL : peek_type(c, a);
+                    }
+                    have = 1;
+                }
+                int ok = 1;
+                for (int i = 0; i < e->nargs && ok; i++) ok = unify(c, d, d->params[i].tn, at[i], b);
+                if (ok) ok = infer_lambdas(c, ti, e, b);
+                for (int q = 0; q < d->ntp && ok; q++) ok = b[q] != NULL;
+                if (!ok) {
+                    int len = snprintf(gen_why, sizeof gen_why, "the type argument%s of '%.*s' cannot be inferred from (",
+                                       d->ntp == 1 ? "" : "s", d->nlen, d->name);
+                    for (int i = 0; i < e->nargs && len < 160; i++)
+                        len += snprintf(gen_why + len, sizeof gen_why - len, "%s%s", i ? ", " : "", at[i] ? type_name(c, at[i]) : e->args[i]->k == E_LAMBDA ? "lambda" : "?");
+                    len += snprintf(gen_why + len, sizeof gen_why - len, "); write %s: %.*s<", d->ntp == 1 ? "it" : "them", d->nlen, d->name);
+                    for (int q = 0; q < d->ntp && len < 220; q++)
+                        len += snprintf(gen_why + len, sizeof gen_why - len, "%s%s", q ? ", " : "", b[q] ? type_name(c, b[q]) : "int");
+                    snprintf(gen_why + len, sizeof gen_why - len, ">(...)");
+                    continue;
+                }
+            }
+            if (k < max) out[k++] = make_cand(c, ti, b);
+        }
+    return k;
+}
+
+/* the error when no method fits a call and the only methods with its name are generic (why from gen_cands) */
+void gen_fail(C* c, Expr* e, const char* cname, int clen, const char* n, int l, int why) {
+    Expr* f = e->a;
+    if (why == 1) cfail(c, e->line, "no generic method '%.*s.%.*s' takes %d type argument%s", clen, cname, l, n, f->ntargs, f->ntargs == 1 ? "" : "s");
+    if (why == 2) cfail(c, e->line, "no version of '%.*s.%.*s' takes %d argument%s", clen, cname, l, n, e->nargs, e->nargs == 1 ? "" : "s");
+    cfail(c, e->line, "%s", gen_why);
+}
+
+CMethod* gen_instance(C* c, CMethod* cand) {
+    if (!cand->gen) return cand;
+    MethodDecl* md = cand->decl;
+    for (int i = 0; i < c->ngi; i++) {
+        CMethod* g = c->ginst[i];
+        if (g->gen != cand->gen) continue;
+        int same = 1;
+        for (int q = 0; q < md->ntp && same; q++) same = g->targs[q] == cand->targs[q];
+        if (same) return g;
+    }
+    if (c->ngi >= MAX_GINST) {
+        c->gm = NULL;                           /* the name of the instance it is in says nothing more */
+        cfail(c, c->line, "too many generic methods made (%d); does '%.*s' call itself with ever bigger type arguments?", MAX_GINST, md->nlen, md->name);
+    }
+    if (cand->isIter && cand->ret->k != T_CORO) cfail(c, md->line, "'%.*s' uses 'yield', so it must return IEnumerator", md->nlen, md->name);
+    char buf[160]; int len = snprintf(buf, sizeof buf, "%.*s", md->nlen, md->name);
+    for (int q = 0; q < md->ntp && len < (int)sizeof buf; q++)
+        len += snprintf(buf + len, sizeof buf - len, "%s%s", q ? ", " : "<", type_name(c, cand->targs[q]));
+    if (len < (int)sizeof buf) len += snprintf(buf + len, sizeof buf - len, ">");
+    if (len >= (int)sizeof buf) len = (int)sizeof buf - 1;
+    char* name = (char*)arena_alloc(&c->A, (size_t)len + 1);
+    memcpy(name, buf, (size_t)len + 1);
+    cand->name = name; cand->nlen = len;
+    cand->func = new_func(c, c->line);
+    c->P->funcs[cand->func].isIter = (uint8_t)cand->isIter;
+    CMethod* sgm = c->gm; int sscope = c->scope;
+    c->gm = cand; c->scope = cand->owner;
+    cand->roParams = !cand->isIter ? ro_params(c, md) : 0;
+    c->gm = sgm; c->scope = sscope;
+    c->ginst = (CMethod**)arena_grow(&c->A, c->ginst, c->ngi, &c->gicap, sizeof(CMethod*));
+    c->ginst[c->ngi++] = cand;
+    return cand;
+}
+
+void compile_generic_methods(C* c) {
+    for (int i = 0; i < c->ngi; i++) {          /* c->ngi grows while the instances need others */
+        c->gm = c->ginst[i];
+        compile_method(c, c->gm->owner, c->gm);
+        c->gm = NULL;
+    }
 }

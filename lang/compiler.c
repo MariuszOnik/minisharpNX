@@ -73,6 +73,20 @@ static void rt_methods(C* c, int i) {
 }
 
 /* ================= classes and methods ================= */
+int new_func(C* c, int line) {
+    Program* P = c->P;
+    if (P->nfuncs >= P->capfuncs) {
+        int ncap = P->capfuncs * 2 + 16;
+        int at = c->fn ? (int)(c->fn - P->funcs) : -1;
+        Func* nf = (Func*)realloc(P->funcs, sizeof(Func) * (size_t)ncap);
+        if (!nf) cfail(c, line, "out of memory");
+        memset(nf + P->capfuncs, 0, sizeof(Func) * (size_t)(ncap - P->capfuncs));
+        P->funcs = nf; P->capfuncs = ncap;
+        if (at >= 0) c->fn = &nf[at];
+    }
+    return P->nfuncs++;
+}
+
 static void begin_func(C* c, int func, int cls, const char* mname, int mlen, int isStatic) {
     c->fn = &c->P->funcs[func];
     snprintf(c->fn->name, sizeof c->fn->name, "%.*s.%.*s", c->classes[cls].nlen, c->classes[cls].name, mlen, mname);
@@ -95,7 +109,7 @@ static void ref_params(C* c, MethodDecl* d, int after) {
     }
 }
 
-static void compile_method(C* c, int cls, CMethod* m) {
+void compile_method(C* c, int cls, CMethod* m) {
     MethodDecl* d = m->decl;
     begin_func(c, m->func, cls, m->name, m->nlen, m->isStatic);
     c->fn->nparams = m->np + (m->isStatic ? 0 : 1);
@@ -335,7 +349,7 @@ static int changes(Expr* e, const char* n, int l) {
     for (int i = 0; i < e->nargs; i++) if (changes(e->args[i], n, l)) return 1;
     return 0;
 }
-static uint32_t ro_params(C* c, MethodDecl* md) {
+uint32_t ro_params(C* c, MethodDecl* md) {
     uint32_t ro = 0;
     if (!md->body) return 0;
     for (int i = 0; i < md->nparams && i < 32; i++) {
@@ -358,7 +372,6 @@ static int struct_contains(C* c, int s, int target, int depth) {
     return 0;
 }
 
-static void resolve_defaults(C* c, CMethod* m);
 static void collect(C* c, ProgramAST* ast) {
     Program* P = c->P;
     int nc = ast->nclasses;
@@ -549,6 +562,7 @@ static void collect(C* c, ProgramAST* ast) {
         k->ctors = (CMethod*)arena_alloc(&c->A, sizeof(CMethod) * (nctor ? nctor : 1));
         for (int j = 0; j < d->nmethods; j++) {
             MethodDecl* md = &d->methods[j];
+            if (md->ntp) { add_gmethod(c, i, md); continue; }       /* T Max<T>(...): made for each set of type arguments */
             Type** params = (Type**)arena_alloc(&c->A, sizeof(Type*) * (md->nparams ? md->nparams : 1));
             uint32_t refs = 0, outs = 0;
             for (int q = 0; q < md->nparams; q++) {
@@ -777,7 +791,7 @@ static Expr* default_literal(C* c, CMethod* m, int q) {
         cfail(c, e->line, "the default value of parameter '%.*s' is %s, but the parameter is %s", pa->nlen, pa->name, type_name(c, t), type_name(c, pt));
     return lit;
 }
-static void resolve_defaults(C* c, CMethod* m) {
+void resolve_defaults(C* c, CMethod* m) {
     if (!m->decl) return;
     for (int q = 0; q < m->np; q++)
         if (m->decl->params[q].def) {
@@ -871,8 +885,7 @@ static int entry_point(C* c, const char* name) {
     if (n == 0) return -1;
     if (n == 1) return fns[0];
     Program* P = c->P;
-    if (P->nfuncs >= P->capfuncs) cfail(c, 1, "internal error: no room for the '%s' dispatcher", name);
-    int fi = P->nfuncs++;
+    int fi = new_func(c, 1);
     Func* f = &P->funcs[fi];
     int len = 3 * n + 1;
     f->code = (int32_t*)malloc(sizeof(int32_t) * len);
@@ -972,6 +985,7 @@ static Program* compile(const char* src, char* err, int errlen, char* replDecls,
             if (c->classes[i].methods[j].func >= 0) compile_method(c, i, &c->classes[i].methods[j]);
     }
     compile_static_init(c, c->P->staticInit);
+    compile_generic_methods(c);
     c->P->entryMain = entry_point(c, "Main");
     for (int h = 0; h < ms_nhooks; h++) {           /* copied: hooks registered later do not change this program */
         memcpy(c->P->hookNames[h], ms_hook_names[h], MS_HOOK_NAME);    /* same size; memcpy, not snprintf: ARM gcc */

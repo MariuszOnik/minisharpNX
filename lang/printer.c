@@ -140,6 +140,12 @@ static void args(MsBuf* b, Expr** a, int n, int level) {
     for (int i = 0; i < n; i++) { if (i) puts_(b, ", "); expr(b, a[i], P_ASSIGN, level); }
 }
 
+/* <int, string> after the name of a generic method that is called: Max<int>(...) */
+static void targs(MsBuf* b, Expr* e) {
+    for (int i = 0; i < e->ntargs; i++) { puts_(b, i ? ", " : "<"); ms_print_type(b, e->targs[i]); }
+    if (e->ntargs) putc_(b, '>');
+}
+
 static void expr(MsBuf* b, Expr* e, int minprec, int level) {
     int paren = prec(e) < minprec;
     if (paren) putc_(b, '(');
@@ -151,7 +157,7 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
         case E_NULL: puts_(b, "null"); break;
         case E_THIS: puts_(b, "this"); break;
         case E_BASE: puts_(b, "base"); break;
-        case E_NAME: put(b, e->name, e->nlen); break;
+        case E_NAME: put(b, e->name, e->nlen); targs(b, e); break;
         case E_CHAR: putc_(b, '\''); print_char_escaped(b, e->ival, '\''); putc_(b, '\''); break;
         case E_STRING:
             putc_(b, '"');
@@ -176,6 +182,7 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
             expr(b, e->a, P_POSTFIX, level);
             puts_(b, e->prefix ? "?." : ".");
             put(b, e->name, e->nlen);
+            targs(b, e);
             break;
         case E_CALL: expr(b, e->a, P_POSTFIX, level); putc_(b, '('); args(b, e->args, e->nargs, level); putc_(b, ')'); break;
         case E_INDEX:
@@ -470,6 +477,8 @@ static void method(MsBuf* b, ClassDecl* cd, MethodDecl* m, int ci) {
     modifiers(b, cd, m->access, m->isStatic, m->kind);
     if (!m->isCtor) { ms_print_type(b, m->ret); putc_(b, ' '); }
     put(b, m->name, m->nlen);
+    for (int i = 0; i < m->ntp; i++) { puts_(b, i ? ", " : "<"); put(b, m->tps[i], m->tpl[i]); }
+    if (m->ntp) putc_(b, '>');
     params(b, m->params, m->nparams);
     if (m->baseCall) { puts_(b, m->thisCall ? " : this(" : " : base("); args(b, m->baseCall->args, m->baseCall->nargs, ml); putc_(b, ')'); }
     if (!m->body) puts_(b, ";");
