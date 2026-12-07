@@ -814,7 +814,7 @@ static MS_COLD int coro_resume(VM* vm, ObjCoro* co) {
     vm->curCoro = co; co->running = 1;
     int r = vm_run(vm, startFp);
     vm->curCoro = prev; co->running = 0;
-    if (r == 0) return 0;
+    if (r == 0) { co->done = 1; return 0; }     /* an error or an exception ends it (one caught outside does not resume it) */
     if (r == 1) {                       /* reached the end or 'yield break' */
         co->done = 1;
         /* like Unity, a coroutine waiting for this one continues in the same frame */
