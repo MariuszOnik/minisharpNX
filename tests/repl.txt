@@ -65,3 +65,6 @@ for (int i = 0; i < 2; i++) { Console.Write("n? "); Console.WriteLine(int.Parse(
 5
 21
 imie
+var x = 5
+x * 2
+new Vector2(x, 1)

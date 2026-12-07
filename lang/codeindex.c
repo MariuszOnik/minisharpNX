@@ -314,14 +314,46 @@ static void scan(CodeIndex* ci, int t) {
     }
 }
 
-void ci_build(CodeIndex* ci, const char** texts, int ntexts) {
-    ci->n = 0; ci->nclasses = 0; ci->nns = 0;
-    ci->texts = texts; ci->ntexts = ntexts;
-    ci->nranges = 0;
-    for (int t = 0; t < ntexts; t++) scan(ci, t);
+/* drops the library's classes (from index ncls on) that the project declares itself, with their members (from nm on);
+   the library texts' ranges (from nr on) go too: the cursor is never in them, and they would point at moved classes */
+static void drop_shadowed(CodeIndex* ci, int ncls, int nm, int nr) {
+    ci->nranges = nr;
+    int k = ncls;
+    for (int i = ncls; i < ci->nclasses; i++) {
+        int own = 0;
+        for (int j = 0; j < ncls && !own; j++) own = !strcmp(ci->cls[j].name, ci->cls[i].name);
+        if (!own) ci->cls[k++] = ci->cls[i];
+    }
+    ci->nclasses = k;
+    k = nm;
+    for (int i = nm; i < ci->n; i++) {
+        int own = 0;
+        for (int j = 0; j < ncls && !own; j++) own = !strcmp(ci->cls[j].name, ci->m[i].cls);
+        if (!own) ci->m[k++] = ci->m[i];
+    }
+    ci->n = k;
 }
 
-void ci_free(CodeIndex* ci) { free(ci->m); free(ci->cls); free(ci->ranges); memset(ci, 0, sizeof *ci); }
+void ci_build(CodeIndex* ci, const char** texts, int ntexts) {
+    ci->n = 0; ci->nclasses = 0; ci->nns = 0;
+    ci->nranges = 0;
+    int total = ntexts + ms_nsources;
+    const char** all = (const char**)realloc(ci->all, sizeof(char*) * (total > 0 ? total : 1));
+    if (!all) total = ntexts;
+    else {
+        ci->all = all;
+        for (int t = 0; t < ntexts; t++) all[t] = texts[t];
+        for (int t = ntexts; t < total; t++) all[t] = ms_sources[t - ntexts];
+        texts = all;
+    }
+    ci->texts = texts; ci->ntexts = total;
+    for (int t = 0; t < ntexts; t++) scan(ci, t);
+    int ncls = ci->nclasses, nm = ci->n, nr = ci->nranges;
+    for (int t = ntexts; t < total; t++) scan(ci, t);
+    drop_shadowed(ci, ncls, nm, nr);
+}
+
+void ci_free(CodeIndex* ci) { free(ci->m); free(ci->cls); free(ci->ranges); free(ci->all); memset(ci, 0, sizeof *ci); }
 
 const char* ci_class_at(const CodeIndex* ci, int t, int pos) {
     const char* best = NULL;

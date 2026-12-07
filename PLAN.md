@@ -66,8 +66,8 @@ ale niezależnie od niego. Istniejące `app/` (edytor rysowany przez `ui.h`) zos
 Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 1. [x] **Przeciążanie operatorów** (`public static Vector2 operator +(Vector2 a, Vector2 b)`) – zrobione 2026-12-07
        (bez operatorów konwersji `implicit`/`explicit`, `++`/`--`, `true`/`false` i jednoargumentowego `+`).
-2. [ ] **`Vector2` / `Vector3`** jako `struct` w bibliotece (decyzja z MiniSharp2), napisane w MiniSharpie
-       (`ms_register_source`), operatory, `magnitude`, `normalized`, `Distance`, `Lerp`, `Dot`; rozdział dokumentacji.
+2. [x] **`Vector2` / `Vector3`** jako `struct` w bibliotece (`lib/vector.c`, napisane w MiniSharpie) – zrobione 2026-12-07
+       (bez indeksów `v[0]`, `Equals`/`GetHashCode` i niejawnej zamiany Vector2 ↔ Vector3 – brak w języku).
 3. [ ] **Wyjątki**: `throw`, `try`/`catch`/`finally`, `Exception` z `Message`; błędy VM (indeks poza zakresem,
        `null`, dzielenie przez 0) jako wyjątki do złapania (`IndexOutOfRangeException`, `NullReferenceException`…).
 4. [ ] **Własne generyki**: `class Stos<T>`, metody `T Max<T>(...)` (bez ograniczeń `where` na start).
@@ -118,22 +118,30 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 460 ok (`tools\test.ps1`). Switch w yuzu: 262 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 469 ok (`tools\test.ps1`). Switch w yuzu: 264 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 262 ok; `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
   tylko zmienione pliki), start przez nxlink (`tools\nx_link.ps1` albo `nxlink -s -a 192.168.1.22`) z logiem na żywo – działa.
 - N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie
   `"operator +"`, `operator_method_name` w `ast.h`), walidacja w `compiler.c` (pary, parametr własnego typu),
   wybór przeciążenia `user_op` w `comp_expr.c` (wołany z `arith`/`bitwise`/`compare_op` i `E_UNARY`).
+- N1.2 wektory zrobione: `lib/vector.c` (tekst C# rejestrowany przez `ms_register_source` + ukryta natywna `Mathf.__F2`
+  do `ToString` w formacie Unity `(1.00, 2.00)`, `-0.00` → `0.00`). `ci_build` (`lang/codeindex.c`) indeksuje też
+  źródła biblioteki; klasa projektu o tej samej nazwie je zasłania (jak w kompilatorze). Testy: `tests/vector.cs`,
+  `vector_own.cs`, `ci/ci_vector`, `unit/test_service.c`; dokumentacja `sdk/docs/20-wektory.md`.
+- Poprawiony błąd REPL: `replVars` widoczne tylko w klasie `Repl` (`c->replCls`), wcześniej zasłaniały pola innych klas.
+- Braki języka zauważone przy wektorach (kandydaci do N1.8): indeksery `this[int i]`, typ `object` i `Equals(object)`,
+  operatory konwersji `implicit`/`explicit`.
 - Host Switcha to na razie tylko konsola tekstowa libnx (`platform/switch/main_switch.c`): bez grafiki i wejścia
   dla gier – to etap N2.
 - Środowisko: gcc w `C:\msys64\mingw64` (pacman); `gh` nie jest zainstalowany – stan CI przez `curl` do API.
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **N1.2 `Vector2` / `Vector3`** jako `struct` w bibliotece, napisane w MiniSharpie (`ms_register_source` w `lib/`):
-   pola `x y (z)`, konstruktor, operatory `+ - *` (z `float` z obu stron) `/`, jednoargumentowy `-`, `== !=`,
-   `magnitude`, `sqrMagnitude`, `normalized`, statyczne `Distance`, `Lerp`, `Dot` (`Cross` dla 3D), `zero`, `one`,
-   `up`…, `ToString` jak w Unity (`(1.00, 2.00)`?  – sprawdzić i zdecydować). Zanim zaczniesz: zobacz, jak
-   `ms_register_source` dodaje klasy (`fromSource`) i czy struktury z biblioteki działają w podpowiedziach (`codeindex`).
-   Testy `tests/vector.cs`, rozdział w `sdk/docs/` (może w 14 albo nowy „Wektory”).
-2. N1.3 wyjątki (`throw`, `try`/`catch`/`finally`).
+1. **N1.3 wyjątki**: `throw new Exception("...")`, `try`/`catch (Exception e)`/`finally`, `e.Message`, własne klasy
+   `class MyError : Exception`, kilka `catch` po typie, `throw;` w `catch`. Błędy VM (indeks poza zakresem, `null`,
+   dzielenie przez 0, `int.Parse`) jako `IndexOutOfRangeException`, `NullReferenceException`, `DivideByZeroException`,
+   `FormatException` do złapania; nieobsłużony wyjątek = dzisiejszy komunikat błędu z linią. Zanim zaczniesz:
+   zobacz, jak VM zgłasza błędy (`ms_vm_fail` w `lang/vm.c`) i jak działa zagnieżdżone wywołanie (ToString, lambdy
+   w Sort, korutyny) – wyjątek musi przejść przez te granice albo dać czytelny błąd. `Exception` jako klasa ze źródła
+   (`ms_register_source`). Testy `tests/exceptions.cs`, `tests/errors/`, rozdział w `sdk/docs/`.
+2. N1.4 własne generyki (`class Stos<T>`).

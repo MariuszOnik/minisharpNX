@@ -91,7 +91,8 @@ typedef struct {
     Type* stackType;                /* type of the E_STACK value (a?.b) */
     /* REPL: variables declared at the top of Repl.Main's body become static fields */
     Stmt* replBody;
-    Local replVars[64]; int nreplVars;          /* slot = static slot */
+    Local replVars[64]; int nreplVars;          /* slot = static slot; seen only in class replCls (Repl) */
+    int replCls;
     char* replDecls; int replDeclsCap;          /* "static int x; " for each of them */
     int replPrint;                              /* native Console.WriteLine(x) */
 } C;

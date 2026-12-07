@@ -9,6 +9,7 @@
 
 static int fails;
 static void check(int cond, const char* what) { if (!cond) { fails++; printf("FAIL: %s\n", what); } }
+static int has_word(char out[][SVC_WORD], int n, const char* w) { for (int i = 0; i < n; i++) if (!strcmp(out[i], w)) return 1; return 0; }
 
 /* colours of a line as letters: . plain, k keyword, t type, s string, n number, c comment */
 static void expect(const char* got, const char* want, const char* what) {
@@ -92,7 +93,15 @@ static void test_complete(void) {
 
     cur = open1(svc, "class Game { static void Main() { Conso| } }");
     n = svc_complete(svc, 0, cur, &start, out, 8);
-    check(n == 1 && !strcmp(out[0], "Console"), "a built-in class");
+    check(n == 2 && has_word(out, n, "Console") && has_word(out, n, "ConsoleColor"), "a built-in class (and the library's enum ConsoleColor)");
+
+    cur = open1(svc, "class Game { static void Main() { Vector2 v = new Vector2(1, 2); v.mag| } }");
+    n = svc_complete(svc, 0, cur, &start, out, 8);
+    check(n == 1 && !strcmp(out[0], "magnitude"), "a member of the library's struct Vector2");
+
+    cur = open1(svc, "struct Vector2 { public int px; } class Game { static void Main() { Vector2 v; v.| } }");
+    n = svc_complete(svc, 0, cur, &start, out, 8);
+    check(n == 1 && !strcmp(out[0], "px"), "the project's own Vector2 hides the library's");
 
     cur = open1(svc, "class Game { static void Main() { Console.Wr| } }");
     n = svc_complete(svc, 0, cur, &start, out, 8);

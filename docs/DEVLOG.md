@@ -252,3 +252,9 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   systemowy bsdsocket (2162-0002). Poprawka: `socketExit` zawsze, gdy nxlink nie połączył; log mówi o braku połączenia.
 - 2026-12-07: Druga próba przez nxlink po poprawce: log na żywo na PC, aplikacja i konsola zamykają się czysto,
   wyniki z konsoli przez FTP 262 ok. `nx_ftp.sh push` wysyła tylko zmienione testy (2 s zamiast 50 s).
+- 2026-12-07: N1.2 `Vector2`/`Vector3` jak w Unity: struktury napisane w MiniSharpie (`lib/vector.c`, `ms_register_source`),
+  operatory, `magnitude normalized Normalize Set Dot Distance Lerp MoveTowards ClampMagnitude Angle Min Max Scale Reflect`
+  (+ `Cross Project` w 3D, `SignedAngle Perpendicular` w 2D), `ToString` jak Unity `F2` (ukryta natywna `Mathf.__F2`).
+  Podpowiedzi edytora widzą teraz klasy ze źródeł biblioteki (własna klasa projektu o tej samej nazwie je zasłania).
+  Poprawka starego błędu: zmienne terminala (`var x`) zasłaniały pola `x` we wszystkich klasach, nie tylko w `Repl`.
+  Testy PC 469 ok, yuzu 264 ok; rozdział 20 „Wektory”.

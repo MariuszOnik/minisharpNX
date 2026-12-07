@@ -430,7 +430,7 @@ Res resolve_name(C* c, const char* n, int l) {
         r.k = R_UPVAL; r.idx = get_upvalue(c, c->lam, li);
         return r;
     }
-    for (int i = 0; i < c->nreplVars; i++)
+    for (int i = 0; c->cur == c->replCls && i < c->nreplVars; i++)
         if (nameeq(c->replVars[i].name, c->replVars[i].nlen, n, l)) { r.k = R_STATIC; r.idx = c->replVars[i].slot; r.type = c->replVars[i].type; return r; }
     CField* f = use_field(c, find_field(c, c->cur, n, l), c->line);
     if (f) { r.k = f->isStatic ? R_STATIC : R_FIELD; r.idx = f->slot; r.type = f->type; r.field = f; return r; }

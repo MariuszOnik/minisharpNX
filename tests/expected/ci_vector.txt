@@ -1,0 +1,4 @@
+Main.cs:6: Vector2 -> x y zero one up down left right
+Main.cs:7: Vector2 -> x y zero one up down left right
+Main.cs:9: Vector3 -> magnitude Max
+Main.cs:10: Vector2 -> x y zero one up down left right

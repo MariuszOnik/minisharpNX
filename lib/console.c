@@ -108,4 +108,5 @@ void lib_register_all(void) {
     lib_register_strings();
     lib_register_convert();
     lib_register_gfx();
+    lib_register_vector();
 }

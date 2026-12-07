@@ -939,6 +939,7 @@ static Program* compile(const char* src, char* err, int errlen, char* replDecls,
         int ci = find_class(c, "Repl", 4);
         CMethod* m = ci >= 0 ? find_method(c, ci, "Main", 4) : NULL;
         if (m) c->replBody = m->decl->body;
+        c->replCls = ci;
         c->replDecls = replDecls; c->replDeclsCap = replDeclsCap;
         for (int i = 0; i < ms_nnatives; i++)
             if (!strcmp(ms_natives[i].cls, "Console") && !strcmp(ms_natives[i].name, "WriteLine") && ms_natives[i].np == 1) c->replPrint = i;

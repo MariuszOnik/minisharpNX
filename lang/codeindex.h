@@ -30,10 +30,13 @@ typedef struct {
     CIClass* cls; int nclasses, capclasses;
     CIRange* ranges; int nranges, capranges;
     char nss[32][48]; int nns;          /* namespaces declared in the files, with the ones around them (A for A.B) */
-    const char** texts; int ntexts;     /* the files the index was built from (not copied: keep them while it is used) */
+    const char** texts; int ntexts;     /* the files the index was built from (not copied: keep them while it is used),
+                                           then the library's sources (ms_register_source) */
+    const char** all;                   /* owned array behind texts */
 } CodeIndex;
 
-/* ci must be zeroed before the first build; building again reuses its memory */
+/* ci must be zeroed before the first build; building again reuses its memory. Classes of the library's sources
+ * (ms_register_source, e.g. Vector2) are indexed too, unless the project declares a class of the same name. */
 void ci_build(CodeIndex* ci, const char** texts, int ntexts);
 void ci_free(CodeIndex* ci);
 
