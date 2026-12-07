@@ -79,15 +79,16 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        ZIP, w środku `.spr` – format w `D:\Programowanie\FreeFT\src\game\sprite_legacy.cpp`, część danych w gzipie),
        klatki zapisane do `.bmp`. W repo i CI tylko sztuczny plik w tym formacie (pliki gry są chronione), prawdziwe
        pliki – test ręczny u użytkownika (`C:\Program Files (x86)\Steam\steamapps\common\Fallout Tactics`).
-5. [ ] **Własne generyki** (fundament pod LINQ), krokami:
+5. [x] **Własne generyki** (fundament pod LINQ), krokami:
        a. [x] klasy/struktury/interfejsy generyczne (`class Stos<T>`, `Para<K, V>`, `Stos<int>.Pole`, `default(T)`,
           `default`) – zrobione 2026-12-07 (monomorfizacja: `lang/comp_generic.c`; `where` czytane, niesprawdzane);
        b. [x] metody generyczne `T Max<T>(T a, T b)` z wnioskowaniem typów z argumentów (`Max(3, 5)`) i jawnie `Max<int>(...)`
           – zrobione 2026-12-07 (też typ wyniku lambdy: `Mapuj(x => "#" + x)` → `U = string`; bez virtual/interfejsów);
        c. [x] ograniczenia `where T : class / struct / new() / IFoo / Baza` – sprawdzane przy użyciu, `new T()`;
           `IComparable<T>`/`CompareTo` dla `int`, `float`, `string` – zrobione 2026-12-07;
-       d. [ ] `IEnumerable<T>` (List, tablice, własne klasy z `yield return`) i `Func<T, R>` jako zwykłe typy
+       d. [x] `IEnumerable<T>` (List, tablice, własne klasy z `yield return`) i `Func<T, R>` jako zwykłe typy
           w parametrach metod generycznych – wtedy LINQ to biblioteka w MiniSharpie (`lib/`), jak strumienie.
+          Zrobione 2026-12-07 (leniwe iteratory na korutynach; bez `yield` w try i we właściwościach).
 6. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
        Sum Min Max ToList ToArray` (zachłannie, bez leniwego `IEnumerable`).
 7. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).

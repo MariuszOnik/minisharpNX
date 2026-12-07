@@ -46,8 +46,12 @@ enum {
     OP_INCL,                            /* slot, k: LOAD slot + IADDK k + STOREP slot (i++, i += 2) */
     OP_GETFIELDL,                       /* slot, field: LOAD slot + GETFIELD field (this.x, obj.x) */
     OP_JIND,                            /* slot: jump to the code position in that local (end of a finally block) */
-    OP_THROW                            /* rethrow (0 throw, 1 'throw;' keeps where it was first thrown): exception -> */
+    OP_THROW,                           /* rethrow (0 throw, 1 'throw;' keeps where it was first thrown): exception -> */
+    OP_ITER                             /* IT_* sub-op: IEnumerable<T> / IEnumerator<T> */
 };
+/* IT_BEGIN: sequence -> enumerator (GetEnumerator: a fresh copy of an iterator, an ObjIter over a list...);
+   IT_NEXT: enumerator -> bool (MoveNext); IT_CUR: enumerator -> its Current */
+enum { IT_BEGIN, IT_NEXT, IT_CUR };
 /* Default-value kinds (OP_NEWARR, default(T) in OP_DICT / OP_LISTF): 0 null, 1 int, 2 float, 3 bool, 4 char,
    MS_KIND_BYTES (byte[]), MS_KIND_STRUCT + class: a new zeroed struct. OP_TOSTR kind MS_KIND_ENUM + class: the name of an enum value. */
 #define MS_KIND_STRUCT 16
@@ -56,7 +60,7 @@ enum {
 enum { LF_FIND, LF_FINDLAST, LF_FINDALL, LF_FINDINDEX, LF_FINDLASTINDEX, LF_EXISTS, LF_TRUEFORALL, LF_REMOVEALL, LF_FOREACH, LF_SORT };
 enum { D_NEW, D_ADD, D_REMOVE, D_CONTAINS, D_CONTAINSVAL, D_CLEAR, D_TRYGET, D_KEYS, D_VALUES, D_NEXT, D_KEYAT, D_VALAT,
        D_VERSION /* dict -> its version (0 for null) */, D_CHECKVER /* dict, version -> (error if a key was added) */ };
-enum { Y_NEXT, Y_SECONDS, Y_CORO };
+enum { Y_NEXT, Y_SECONDS, Y_CORO, Y_VALUE /* yield return x in an iterator: x -> its Current */ };
 enum { C_START, C_STOP, C_STOPALL };
 enum { L_NEW, L_ADD, L_INSERT, L_REMOVEAT, L_REMOVE, L_CLEAR, L_INDEXOF, L_ADDRANGE, L_SORT, L_REVERSE,
        L_VERSION /* list -> its version (0 for null) */, L_CHECKVER /* list, version -> (error if changed) */ };

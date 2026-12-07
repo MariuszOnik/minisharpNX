@@ -817,6 +817,20 @@ static Expr* parse_unary_(P* p) {
             e->op = k; e->a = parse_unary(p);
             return e;
         }
+        /* (List<int>)x, (IEnumerable<char>)s, (int[])o: a generic or array type in parentheses before an operand */
+        int te = skip_type(p, p->pos + 1);
+        if (te > p->pos + 2 && p->t[te].kind == TK_RPAREN && (p->t[te - 1].kind == TK_GT || p->t[te - 1].kind == TK_RBRACK)) {
+            int n = p->t[te + 1].kind;
+            if (n == TK_IDENT || n == TK_THIS || n == TK_BASE || n == TK_NEW || n == TK_LPAREN || n == TK_STRING || n == TK_INTERP ||
+                n == TK_NULL || n == TK_INT || n == TK_FLOAT || n == TK_CHAR) {
+                p->pos++;
+                Expr* e = mkexpr(p, E_CAST, t->line);
+                e->tn = parse_type(p);
+                expect(p, TK_RPAREN);
+                e->a = parse_unary(p);
+                return e;
+            }
+        }
         /* (Enemy)x: a name in parentheses followed by something that starts an operand, as in C# */
         int j = 2;                                  /* (Lib.Item)x: a full name */
         while (k == TK_IDENT && peekn(p, j)->kind == TK_DOT && peekn(p, j + 1)->kind == TK_IDENT) j += 2;
@@ -1659,6 +1673,29 @@ static void parse_class(P* p, ClassDecl* cd) {
             continue;
         }
         Token* name = expect(p, TK_IDENT);
+        /* explicit interface implementation 'IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();': the one of
+           the non-generic IEnumerable / IEnumerator (which C# makes you write next to IEnumerable<T>) is not needed
+           here and is left out; any other becomes a public method with the member's name */
+        int explicitDrop = 0;
+        while (at(p, TK_DOT) && peekn(p, 1)->kind == TK_IDENT) {
+            if ((name->len == 11 && !memcmp(name->start, "IEnumerable", 11)) || (name->len == 11 && !memcmp(name->start, "IEnumerator", 11)))
+                explicitDrop = peekn(p, 2)->kind != TK_DOT;
+            next(p);
+            name = expect(p, TK_IDENT);
+            access = AC_PUBLIC;
+        }
+        if (explicitDrop) {
+            if (!at(p, TK_LPAREN)) {                    /* object IEnumerator.Current => Current; */
+                PropDecl tmp; memset(&tmp, 0, sizeof tmp);
+                tmp.line = name->line; tmp.tn = tn; tmp.name = name->start; tmp.nlen = name->len;
+                parse_property(p, &tmp);
+                continue;
+            }
+            MethodDecl tmp; memset(&tmp, 0, sizeof tmp);
+            tmp.line = name->line; tmp.ret = tn; tmp.name = name->start; tmp.nlen = name->len;
+            parse_method_rest(p, &tmp);
+            continue;
+        }
         if (cd->isStatic && !isStatic)
             fail(p->c, name->line, "'%.*s' must be static: '%.*s' is a static class (write 'static' before it, or remove 'static' from the class)",
                  name->len, name->start, cd->nlen, cd->name);

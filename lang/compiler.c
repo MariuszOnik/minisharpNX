@@ -417,6 +417,16 @@ static void collect(C* c, ProgramAST* ast) {
         if (k->isStruct && d->nbases) cfail(c, d->bases[0]->line, "a struct cannot derive from a class or implement an interface here; use a class");
         for (int j = 0; j < d->nbases; j++) {
             TypeNode* b = d->bases[j];
+            /* IEnumerable<X>: built in, not a class; the class gives its items through GetEnumerator (foreach, LINQ) */
+            int bl = b->nlen; const char* bn = b->name;
+            while (bl > 0 && memchr(bn, '.', bl)) { const char* dot = memchr(bn, '.', bl); bl -= (int)(dot + 1 - bn); bn = dot + 1; }
+            if (nameeq(bn, bl, "IEnumerable", 11) && find_class(c, b->name, b->nlen) < 0) {
+                if (b->nargs == 1) {
+                    if (k->isInterface) cfail(c, b->line, "an interface cannot extend IEnumerable<T> here");
+                    k->type->seqElem = resolve_typenode(c, b->args[0], 0);
+                } else if (b->nargs) cfail(c, b->line, "IEnumerable takes one type: IEnumerable<int>");
+                continue;           /* the non-generic IEnumerable (written next to IEnumerable<T> in C#): nothing to do */
+            }
             int bi = b->nargs || type_param(c, b) ? generic_class(c, b) : find_class(c, b->name, b->nlen);
             if (bi < 0) cfail(c, b->line, "unknown class or interface '%.*s'%s", b->nlen, b->name, class_hint(c, b->name, b->nlen));
             if (bi == i) cfail(c, b->line, "'%.*s' cannot derive from itself", d->nlen, d->name);
@@ -612,8 +622,8 @@ static void collect(C* c, ProgramAST* ast) {
                                   operator_method_name(pair), k->nlen, k->name);
             }
             m->isIter = md->isIter;
-            if (m->isIter && m->ret->k != T_CORO)
-                cfail(c, md->line, "'%.*s' uses 'yield', so it must return IEnumerator", md->nlen, md->name);
+            if (m->isIter && m->ret->k != T_CORO && m->ret->k != T_SEQ && m->ret->k != T_ITER)
+                cfail(c, md->line, "'%.*s' uses 'yield', so it must return IEnumerable<T>, IEnumerator<T> or IEnumerator", md->nlen, md->name);
             m->owner = i; m->sel = -1;
             m->func = md->body ? fi++ : -1;
             m->roParams = md->body && !md->isIter ? ro_params(c, md) : 0;
@@ -948,7 +958,7 @@ static Program* compile(const char* src, char* err, int errlen, char* replDecls,
     C* c = (C*)calloc(1, sizeof(C));
     if (!c) { snprintf(err, errlen, "out of memory"); return NULL; }
     Type* prims[] = { &tVoid, &tInt, &tFloat, &tBool, &tString, &tNull, &tAny, &tChar, &tCoro, &tByte, &tSByte, &tShort, &tUShort };
-    for (size_t i = 0; i < sizeof prims / sizeof prims[0]; i++) { prims[i]->arr = NULL; prims[i]->list = NULL; prims[i]->arr2 = NULL; }
+    for (size_t i = 0; i < sizeof prims / sizeof prims[0]; i++) { prims[i]->arr = NULL; prims[i]->list = NULL; prims[i]->arr2 = NULL; prims[i]->seq = NULL; prims[i]->iter = NULL; }
     c->toStringSel = -1;
     c->scope = -1;
     c->pc.A = &c->A; c->pc.jb = &c->jb; c->pc.err = err; c->pc.errlen = errlen;

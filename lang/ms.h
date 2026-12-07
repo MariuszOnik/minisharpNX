@@ -17,7 +17,7 @@ typedef struct {
     union { int32_t i; float f; Obj* o; } as;
 } Value;
 
-enum { O_STRING, O_ARRAY, O_INSTANCE, O_LIST, O_CORO, O_DICT, O_CELL, O_CLOSURE, O_BYTES };
+enum { O_STRING, O_ARRAY, O_INSTANCE, O_LIST, O_CORO, O_DICT, O_CELL, O_CLOSURE, O_BYTES, O_ITER };
 struct Obj { uint8_t type, marked, pinned; Obj* next; };
 /* UTF-8 text. len = bytes; ulen = characters (code points), -1 until first needed (strings never change);
  * cacheI / cacheB: the last character index looked up and its byte offset, so a loop over s[i] is not quadratic */
@@ -58,8 +58,12 @@ typedef struct {
     int32_t waitUntil, lastFrame;               /* ms for WaitForSeconds; frame of the last yield */
     Obj* waitFor;                               /* coroutine we wait for (Y_CORO) */
     Obj* owner;                                 /* started by the owner's 'yield return': stops with it */
+    Value current;                              /* an iterator (IEnumerable<T>): the value of its last 'yield return x' */
     Value locals[];
 } ObjCoro;
+/* IEnumerator<T> over a List, an array, a byte[] or a string: the next position (a byte offset in a string) and the
+   current item. (An iterator method's IEnumerator<T> is its ObjCoro.) */
+typedef struct { Obj h; Value coll; int32_t idx; Value cur; } ObjIter;
 
 /* ---------- static types (used by compiler and native signatures) ---------- */
 enum { T_VOID, T_INT, T_FLOAT, T_BOOL, T_STRING, T_NULL, T_CLASS, T_ARRAY, T_ANY, T_CHAR, T_LIST,
@@ -71,7 +75,9 @@ enum { T_VOID, T_INT, T_FLOAT, T_BOOL, T_STRING, T_NULL, T_CLASS, T_ARRAY, T_ANY
                    it is (T_ANY turns objects into their ToString text) */,
        T_BYTE /* 0..255, an int at run time; byte[] is a compact O_BYTES */,
        T_BYTEARR /* byte[], only in native signatures */,
-       T_SBYTE, T_SHORT, T_USHORT /* like T_BYTE: an int at run time, kept in range by casts and b += x */ };
+       T_SBYTE, T_SHORT, T_USHORT /* like T_BYTE: an int at run time, kept in range by casts and b += x */,
+       T_SEQ /* IEnumerable<T>: a List, an array, a string or an iterator (ObjCoro, run anew by each foreach) */,
+       T_ITER /* IEnumerator<T>: an ObjIter or a running iterator (ObjCoro) */ };
 
 /* ---------- natives ---------- */
 typedef Value (*NativeFn)(VM* vm, Value* args);

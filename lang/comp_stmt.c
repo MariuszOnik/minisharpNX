@@ -329,6 +329,13 @@ void compile_stmt(C* c, Stmt* s) {
             if (!c->isIter) cfail(c, s->line, "'yield' can only be used in a method that returns IEnumerator");
             if (c->tryNest) cfail(c, s->line, "'yield' cannot be used inside try, catch or finally (yet)");
             Expr* y = s->e;
+            if (c->retType->k == T_SEQ || c->retType->k == T_ITER) {       /* an iterator: yield return item */
+                expr_to(c, y, c->retType->elem, s->line, "'yield return'");
+                if (c->retType->elem->k == T_STRUCT) emit_op(c, OP_COPY);
+                c->line = s->line;
+                emit_op1(c, OP_YIELD, Y_VALUE);
+                return;
+            }
             if (y->k == E_NULL || y->k == E_INT) { emit_op1(c, OP_YIELD, Y_NEXT); return; }     /* yield return null / 0: next frame */
             if (y->k == E_NEW && y->tn->base == TK_IDENT) {
                 if (namecs(y->tn->name, y->tn->nlen, "WaitForSeconds") || namecs(y->tn->name, y->tn->nlen, "WaitForSecondsRealtime")) {
@@ -433,8 +440,44 @@ void compile_stmt(C* c, Stmt* s) {
                 c->nlocals = nl; c->nextSlot = ns;
                 return;
             }
+            if (ct->k == T_SEQ || (ct->k == T_CLASS && (ct->seqElem || find_method(c, ct->cls, "GetEnumerator", 13)))) {
+                /* IEnumerable<T> or a class with GetEnumerator(): it = GetEnumerator(); while (it.MoveNext()) { T x = it.Current; body } */
+                Type* el;
+                if (ct->k == T_SEQ) { el = ct->elem; emit_op1(c, OP_ITER, IT_BEGIN); }
+                else {
+                    emit_get_enumerator(c, ct, s->line);
+                    el = NULL;
+                    for (int ci = ct->cls; ci >= 0 && !el; ci = c->classes[ci].base)
+                        for (int i = 0; i < c->classes[ci].nm && !el; i++) {
+                            CMethod* gm = &c->classes[ci].methods[i];
+                            if (namecs(gm->name, gm->nlen, "GetEnumerator") && gm->np == 0 && !gm->isStatic) el = gm->ret->elem;
+                        }
+                }
+                Type* vt = s->tn ? resolve_typenode(c, s->tn, 0) : el;
+                if (!assignable(el, vt)) cfail(c, s->line, "'foreach': cannot convert %s to %s", type_name(c, el), type_name(c, vt));
+                int it = alloc_temp(c);
+                emit_op1(c, OP_STORE, it); emit_pop(c);
+                int var = declare_local(c, s->name, s->nlen, vt, s->line), varBoxed = c->lastBoxed;
+                c->locals[c->nlocals - 1].readOnly = 1;
+                int start = code_label(c);
+                emit_op1(c, OP_LOAD, it); emit_op1(c, OP_ITER, IT_NEXT);
+                int jz = emit_jump(c, OP_JZ);
+                emit_op1(c, OP_LOAD, it); emit_op1(c, OP_ITER, IT_CUR);
+                coerce(c, el, vt, s->line, "'foreach' variable");
+                if (vt->k == T_STRUCT) emit_op(c, OP_COPY);
+                init_local(c, var, varBoxed);
+                Loop l; push_loop(c, &l, start);
+                compile_stmt(c, s->body);
+                for (int i = 0; i < l.nc; i++) patch_jump(c, l.conts[i]);
+                c->line = s->line;
+                emit_jump_back(c, OP_JMP, start);
+                patch_jump(c, jz);
+                pop_loop(c);
+                c->nlocals = nl; c->nextSlot = ns;
+                return;
+            }
             Type* el = ct->k == T_ARRAY || ct->k == T_LIST ? ct->elem : ct->k == T_STRING ? &tChar : NULL;
-            if (!el) cfail(c, s->line, "'foreach' needs an array, a List, a Dictionary or a string, not %s", type_name(c, ct));
+            if (!el) cfail(c, s->line, "'foreach' needs an array, a List, a Dictionary, a string or an IEnumerable<T>, not %s", type_name(c, ct));
             Type* vt = s->tn ? resolve_typenode(c, s->tn, 0) : el;
             if (!assignable(el, vt)) cfail(c, s->line, "'foreach': cannot convert %s to %s", type_name(c, el), type_name(c, vt));
             int coll = alloc_temp(c), idx = alloc_temp(c), ver = ct->k == T_LIST ? alloc_temp(c) : -1;

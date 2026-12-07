@@ -1,1 +1,1 @@
-compile error: line 1: 'A' uses 'yield', so it must return IEnumerator
+compile error: line 1: 'A' uses 'yield', so it must return IEnumerable<T>, IEnumerator<T> or IEnumerator

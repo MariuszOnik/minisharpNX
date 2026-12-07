@@ -21,6 +21,7 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
     }
     if (type_isint(from) && to->k == T_FLOAT) emit_op1(c, OP_I2F, 0);
     else if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
+    else if (from->k == T_CLASS && to->k == T_SEQ) emit_get_enumerator(c, from, line);   /* its items: an iterator, run anew by each foreach */
 }
 
 static Type* peek_(C* c, Expr* e, Type* ft) {
@@ -647,6 +648,7 @@ Type* compile_expr(C* c, Expr* e) {
                 return &tInt;
             }
             if ((t->k == T_LIST || t->k == T_DICT) && namecs(e->name, e->nlen, "Count")) { emit_op(c, OP_ARRLEN); return &tInt; }
+            if (t->k == T_ITER && namecs(e->name, e->nlen, "Current")) { emit_op1(c, OP_ITER, IT_CUR); return t->elem; }
             if (t->k == T_DICT && namecs(e->name, e->nlen, "Keys")) { emit_op1(c, OP_DICT, D_KEYS); return list_of(c, t->key); }
             if (t->k == T_DICT && namecs(e->name, e->nlen, "Values")) { emit_op1(c, OP_DICT, D_VALUES); return list_of(c, t->elem); }
             if (t->k == T_LIST && namecs(e->name, e->nlen, "Length")) cfail(c, e->line, "a List has 'Count', not 'Length'");
@@ -850,7 +852,11 @@ Type* compile_expr(C* c, Expr* e) {
                     if (t != to) cfail(c, e->line, "cannot convert %s to %s", type_name(c, t), type_name(c, to));
                     return to;
                 }
-                if (to->k != T_CLASS) cfail(c, e->line, "cannot cast to %s this way", type_name(c, to));
+                if (to->k != T_CLASS && (assignable(t, to) || (t->k == T_NULL && type_isref(to)))) {   /* (IEnumerable<char>)"abc" */
+                    if (t->k != T_NULL) coerce(c, t, to, e->line, "cast");
+                    return to;
+                }
+                if (to->k != T_CLASS) cfail(c, e->line, "cannot cast %s to %s this way", type_name(c, t), type_name(c, to));
                 if (t->k == T_NULL || assignable(t, to)) return to;          /* up-cast: nothing to check */
                 if (t->k != T_CLASS) cfail(c, e->line, "cannot convert %s to %s", type_name(c, t), type_name(c, to));
                 if (!to->isa[t->cls] && !c->classes[t->cls].isInterface && !c->classes[to->cls].isInterface)

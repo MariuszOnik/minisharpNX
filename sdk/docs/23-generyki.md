@@ -302,6 +302,47 @@ Ola 30
 - Gdy typ nie spełnia ograniczenia, kompilator mówi to od razu: `Max(new Kot(), new Kot())` bez `IComparable<Kot>`
   w klasie `Kot` to błąd.
 
+## IEnumerable<T> i yield return
+
+`IEnumerable<T>` to „coś, po czym można przejść `foreach`”: lista, tablica, napis albo **iterator** – metoda, która
+oddaje kolejne elementy przez `yield return`. Metoda przyjmująca `IEnumerable<int>` działa z każdym z nich:
+
+```cs
+class Program
+{
+    static IEnumerable<int> Parzyste(int ile)
+    {
+        for (int i = 0; i < ile; i++) yield return i * 2;
+    }
+
+    static int Suma(IEnumerable<int> liczby)
+    {
+        int s = 0;
+        foreach (int x in liczby) s += x;
+        return s;
+    }
+
+    static void Main()
+    {
+        foreach (int x in Parzyste(4)) Console.Write(x + " ");
+        Console.WriteLine();
+        Console.WriteLine(Suma(Parzyste(4)) + " " + Suma(new List<int> { 1, 2 }) + " " + Suma(new int[] { 10, 20 }));
+    }
+}
+```
+
+```wynik
+0 2 4 6 
+12 3 30
+```
+
+- Iterator jest **leniwy**: kod metody biegnie dopiero wtedy, gdy `foreach` prosi o następny element, i tylko tyle,
+  ile trzeba (`while (true) yield return i++;` jest w porządku, jeśli pętla w końcu robi `break`).
+- Każdy `foreach` zaczyna iterator od początku. `yield break;` kończy go wcześniej.
+- Własna kolekcja: klasa `: IEnumerable<T>` z metodą `public IEnumerator<T> GetEnumerator()` (w niej `yield return`).
+  Wtedy działa na niej `foreach` i można ją podać tam, gdzie trzeba `IEnumerable<T>`.
+- Ręcznie: `var e = lista.GetEnumerator(); while (e.MoveNext()) Console.Write(e.Current);`.
+
 > **Dla zaawansowanych:** kompilator tworzy osobną klasę dla każdego zestawu typów (`Stos<int>`, `Stos<string>`) i sprawdza
 > jej kod z tymi typami. Dlatego błąd w klasie generycznej pokaże się dopiero wtedy, gdy jej użyjesz. Tak samo
 > z metodami: `Max<int>` i `Max<string>` to dwie osobne metody, a błąd pokazuje, w której był (`(in 'Max<int>')`).

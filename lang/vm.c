@@ -64,6 +64,7 @@ static size_t obj_size(Obj* o) {
         case O_DICT: return sizeof(ObjDict) + sizeof(DictEntry) * ((ObjDict*)o)->cap + sizeof(int32_t) * ((ObjDict*)o)->icap;
         case O_CELL: return sizeof(ObjCell);
         case O_CLOSURE: return sizeof(ObjClosure) + sizeof(Value) * ((ObjClosure*)o)->nup;
+        case O_ITER: return sizeof(ObjIter);
         default: return sizeof(ObjInstance) + sizeof(Value) * ((ObjInstance*)o)->nfields;
     }
 }
@@ -144,6 +145,10 @@ static MS_COLD void collect(VM* vm) {
             for (int i = 0; i < co->nlocals; i++) mark_value(vm, co->locals[i]);
             if (co->waitFor) { Value w; w.t = V_OBJ; w.as.o = co->waitFor; mark_value(vm, w); }
             if (co->owner) { Value w; w.t = V_OBJ; w.as.o = co->owner; mark_value(vm, w); }
+            mark_value(vm, co->current);
+        } else if (o->type == O_ITER) {
+            mark_value(vm, ((ObjIter*)o)->coll);
+            mark_value(vm, ((ObjIter*)o)->cur);
         } else {
             ObjInstance* in = (ObjInstance*)o;
             for (int i = 0; i < in->nfields; i++) mark_value(vm, in->fields[i]);
@@ -238,6 +243,7 @@ void ms_value_to_text(VM* vm, Value v, char* buf, int n) {
             else if (o->type == O_LIST) snprintf(buf, n, "List[%d]", (int)((ObjList*)o)->len);
             else if (o->type == O_DICT) snprintf(buf, n, "Dictionary[%d]", (int)((ObjDict*)o)->count);
             else if (o->type == O_CORO) snprintf(buf, n, "Coroutine");
+            else if (o->type == O_ITER) snprintf(buf, n, "Enumerator");
             else if (o->type == O_CLOSURE) snprintf(buf, n, "Delegate");
             else snprintf(buf, n, "%s", vm->p->classes[((ObjInstance*)o)->cls].name);
         }
@@ -771,6 +777,8 @@ int ms_set_field(VM* vm, Value obj, int i, Value v) {
         case T_DICT: ok = v.t == V_NULL || obt == O_DICT; break;
         case T_FUNC: ok = v.t == V_NULL || obt == O_CLOSURE; break;
         case T_CORO: ok = v.t == V_NULL || obt == O_CORO; break;
+        case T_SEQ: ok = v.t == V_NULL || obt == O_LIST || obt == O_ARRAY || obt == O_BYTES || obt == O_STRING || obt == O_CORO || obt == O_ITER; break;
+        case T_ITER: ok = v.t == V_NULL || obt == O_CORO || obt == O_ITER; break;
         default: ok = 0;
     }
     if (!ok) {
@@ -891,6 +899,7 @@ static MS_COLD int coro_new(VM* vm, int fidx, int argc, Value** spp) {
     co->func = fidx; co->ip = 0; co->nlocals = nl;
     co->started = co->done = co->running = 0; co->waitKind = Y_NEXT;
     co->waitUntil = 0; co->lastFrame = -1; co->waitFor = NULL; co->owner = NULL;
+    co->current.t = V_NULL; co->current.as.o = NULL;
     for (int i = 0; i < nl; i++) {
         if (i < argc) co->locals[i] = sp[i - argc];
         else { co->locals[i].t = V_NULL; co->locals[i].as.o = NULL; }
@@ -1177,7 +1186,7 @@ static int vm_run_loop(VM* vm, int startFp) {
         &&L_OP_NEWARR2, &&L_OP_IDX2, &&L_OP_ARRDIM,
         &&L_OP_JNLT, &&L_OP_JNLE, &&L_OP_JNGT, &&L_OP_JNGE, &&L_OP_JNEQ, &&L_OP_JNNE,
         &&L_OP_IADDK, &&L_OP_INCL, &&L_OP_GETFIELDL,
-        &&L_OP_JIND, &&L_OP_THROW
+        &&L_OP_JIND, &&L_OP_THROW, &&L_OP_ITER
     };
 #define CASE(x) case x: L_##x:
 #ifdef MS_PROFILE
@@ -1904,6 +1913,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                 if (!co || vm->fp - 1 != startFp) FAIL("internal error: yield outside a coroutine");
                 co->waitKind = (uint8_t)kind; co->waitFor = NULL;
                 if (kind == Y_SECONDS) { float s = (--sp)->as.f; co->waitUntil = ms_millis() + (int)(s * 1000.0f); }
+                else if (kind == Y_VALUE) { co->current = *--sp; co->waitKind = Y_NEXT; }
                 else if (kind == Y_CORO) {
                     Value w = *--sp;
                     if (w.t == V_OBJ) co->waitFor = w.as.o; else co->waitKind = Y_NEXT;
@@ -1932,6 +1942,72 @@ static int vm_run_loop(VM* vm, int startFp) {
                 NEXT;
             }
             CASE(OP_JIND) { int slot = ARG(); ip = bp[slot].as.i; NEXT; }
+            CASE(OP_ITER) {
+                int sub = ARG();
+                Value v = sp[-1];
+                if (v.t != V_OBJ) FAIL("null reference (an IEnumerable / IEnumerator that is null)");
+                Obj* ob = v.as.o;
+                if (sub == IT_BEGIN) {
+                    SYNC();
+                    if (ob->type == O_CORO) {               /* an iterator: each GetEnumerator runs it anew from its start */
+                        ObjCoro* src = (ObjCoro*)ob;
+                        size_t sz = sizeof(ObjCoro) + sizeof(Value) * (size_t)src->nlocals;
+                        ObjCoro* co = (ObjCoro*)alloc_obj(vm, sz, O_CORO);
+                        if (!co) FAIL("out of memory");
+                        src = (ObjCoro*)sp[-1].as.o;        /* (the collector does not move objects; kept for clarity) */
+                        Obj hdr = co->h;
+                        memcpy(co, src, sz);
+                        co->h = hdr;
+                        sp[-1].as.o = (Obj*)co;
+                    } else if (ob->type != O_ITER) {
+                        ObjIter* it = (ObjIter*)alloc_obj(vm, sizeof(ObjIter), O_ITER);
+                        if (!it) FAIL("out of memory");
+                        it->coll = sp[-1]; it->idx = 0; it->cur.t = V_NULL; it->cur.as.o = NULL;
+                        sp[-1].as.o = (Obj*)it;
+                    }
+                    NEXT;
+                }
+                if (sub == IT_CUR) {
+                    if (ob->type == O_CORO) sp[-1] = ((ObjCoro*)ob)->current;
+                    else if (ob->type == O_ITER) sp[-1] = ((ObjIter*)ob)->cur;
+                    else FAIL("internal error: Current of a sequence");
+                    NEXT;
+                }
+                /* IT_NEXT */
+                if (ob->type == O_CORO) {
+                    ObjCoro* co = (ObjCoro*)ob;
+                    if (!co->done) {
+                        if (co->running) FAIL("an iterator cannot move itself to its next item");
+                        SYNC();                             /* the enumerator stays on the stack: alive while it runs */
+                        if (!coro_resume(vm, co)) FAILED();
+                        sp = stack + vm->sp;
+                    }
+                    sp[-1].t = V_BOOL; sp[-1].as.i = !co->done;
+                    NEXT;
+                }
+                if (ob->type != O_ITER) FAIL("internal error: MoveNext of a sequence");
+                ObjIter* it = (ObjIter*)ob;
+                Obj* cl = it->coll.as.o;
+                int ok = 0;
+                if (cl->type == O_LIST) {
+                    ObjList* l = (ObjList*)cl;
+                    if (it->idx < l->len) { it->cur = l->items[it->idx++]; ok = 1; }
+                } else if (cl->type == O_ARRAY) {
+                    ObjArray* a = (ObjArray*)cl;
+                    if (it->idx < a->len) { it->cur = a->items[it->idx++]; ok = 1; }
+                } else if (cl->type == O_BYTES) {
+                    ObjBytes* b = (ObjBytes*)cl;
+                    if (it->idx < b->len) { it->cur.t = V_INT; it->cur.as.i = b->items[it->idx++]; ok = 1; }
+                } else if (cl->type == O_STRING) {
+                    ObjString* s = (ObjString*)cl;
+                    if (it->idx < s->len) {
+                        int adv; int cp = ms_utf8_decode(s->chars + it->idx, s->len - it->idx, &adv);
+                        it->idx += adv; it->cur.t = V_CHAR; it->cur.as.i = cp & 0xFFFF; ok = 1;
+                    }
+                }
+                sp[-1].t = V_BOOL; sp[-1].as.i = ok;
+                NEXT;
+            }
             CASE(OP_THROW) {
                 int rethrow = ARG();
                 SYNC();

@@ -339,6 +339,27 @@ static Type* call_native(C* c, Expr* e, const char* cls, int clen, int self) {
     return code_type(c, nd->ret);
 }
 
+/* obj.GetEnumerator() of a class used as IEnumerable<X> (obj is on the stack) */
+void emit_get_enumerator(C* c, Type* cls, int line) {
+    CMethod* m = NULL;
+    for (int ci = cls->cls; ci >= 0 && !m; ci = c->classes[ci].base) {
+        CClass* k = &c->classes[ci];
+        for (int i = 0; i < k->nm && !m; i++)
+            if (namecs(k->methods[i].name, k->methods[i].nlen, "GetEnumerator") && k->methods[i].np == 0 && !k->methods[i].isStatic) m = &k->methods[i];
+    }
+    if (!m || m->ret->k != T_ITER)
+        cfail(c, line, "%s needs a method 'public IEnumerator<%s> GetEnumerator()' (with 'yield return') to give its items",
+              type_name(c, cls), cls->seqElem ? type_name(c, cls->seqElem) : "T");
+    if (cls->seqElem && m->ret->elem != cls->seqElem)
+        cfail(c, line, "GetEnumerator of %s gives %s, but the class says IEnumerable<%s>", type_name(c, cls), type_name(c, m->ret), type_name(c, cls->seqElem));
+    c->line = line;
+    if (m->sel >= 0) emit_op2(c, OP_CALLV, m->sel, 1);
+    else {
+        emit_op1(c, OP_NULLCHK, 0);
+        emit_op2(c, m->isIter ? OP_CORO_NEW : OP_CALL, m->func, 1);
+    }
+}
+
 /* x.CompareTo(y) / x.Equals(y) on a number, char, bool or enum (x is already on the stack): IComparable<T> of C# */
 static Type* call_cmp(C* c, Expr* e, Type* t, int eq) {
     const char* cls = t->k == T_FLOAT ? ".float" : t->k == T_CHAR ? ".char" : t->k == T_BOOL ? ".bool" : ".int";
@@ -562,6 +583,18 @@ Type* compile_call(C* c, Expr* e) {
         if (t->k == T_STRING) {
             emit_op1(c, OP_NULLCHK, 0);
             return call_native(c, e, ".string", 7, 1);
+        }
+        if (namecs(f->name, f->nlen, "GetEnumerator") && t->k != T_CLASS && seq_elem(t)) {   /* list.GetEnumerator() */
+            args_for(c, e, NULL, 0, "'GetEnumerator'");
+            if (t->k == T_STRING) emit_op1(c, OP_NULLCHK, 0);
+            c->line = e->line;
+            emit_op1(c, OP_ITER, IT_BEGIN);
+            return iter_of(c, seq_elem(t));
+        }
+        if (t->k == T_ITER) {
+            if (namecs(f->name, f->nlen, "MoveNext")) { args_for(c, e, NULL, 0, "'MoveNext'"); c->line = e->line; emit_op1(c, OP_ITER, IT_NEXT); return &tBool; }
+            if (namecs(f->name, f->nlen, "Dispose")) { args_for(c, e, NULL, 0, "'Dispose'"); emit_op(c, OP_POP); return &tVoid; }
+            cfail(c, e->line, "%s has no method '%.*s' (there is MoveNext, Current, Dispose)", type_name(c, t), f->nlen, f->name);
         }
         if (t->k == T_LIST) return call_list(c, e, t);
         if (t->k == T_DICT) return call_dict(c, e, t);

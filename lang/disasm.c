@@ -36,7 +36,7 @@ static const struct { const char* name; int nargs; } ops[] = {
     [OP_NEWARR2] = {"NEWARR2", 1}, [OP_IDX2] = {"IDX2", 0}, [OP_ARRDIM] = {"ARRDIM", 1},
     [OP_JNLT] = {"JNLT", 1}, [OP_JNLE] = {"JNLE", 1}, [OP_JNGT] = {"JNGT", 1}, [OP_JNGE] = {"JNGE", 1}, [OP_JNEQ] = {"JNEQ", 1}, [OP_JNNE] = {"JNNE", 1},
     [OP_IADDK] = {"IADDK", 1}, [OP_INCL] = {"INCL", 2}, [OP_GETFIELDL] = {"GETFIELDL", 2},
-    [OP_JIND] = {"JIND", 1}, [OP_THROW] = {"THROW", 1},
+    [OP_JIND] = {"JIND", 1}, [OP_THROW] = {"THROW", 1}, [OP_ITER] = {"ITER", 1},
 };
 
 void ms_disassemble(Program* p) {

@@ -66,6 +66,33 @@ Type* list_of(C* c, Type* t) {
     return t->list;
 }
 
+Type* seq_of(C* c, Type* t) {
+    if (!t->seq) {
+        Type* l = (Type*)arena_alloc(&c->A, sizeof(Type));
+        l->k = T_SEQ; l->elem = t;
+        t->seq = l;
+    }
+    return t->seq;
+}
+Type* iter_of(C* c, Type* t) {
+    if (!t->iter) {
+        Type* l = (Type*)arena_alloc(&c->A, sizeof(Type));
+        l->k = T_ITER; l->elem = t;
+        t->iter = l;
+    }
+    return t->iter;
+}
+/* List<X>, X[], IEnumerable<X>, a class implementing IEnumerable<X>: X; string: char */
+Type* seq_elem(Type* t) {
+    switch (t->k) {
+        case T_SEQ: case T_LIST: return t->elem;
+        case T_ARRAY: return t->rank == 2 ? NULL : t->elem;
+        case T_STRING: return &tChar;
+        case T_CLASS: return t->seqElem;
+        default: return NULL;
+    }
+}
+
 const char* type_name(C* c, Type* t) {
     static char bufs[6][96]; static int bi = 0;
     char* b = bufs[bi = (bi + 1) % 6];
@@ -75,6 +102,8 @@ const char* type_name(C* c, Type* t) {
         case T_ANY: return "any"; case T_CHAR: return "char"; case T_CORO: return "IEnumerator"; case T_OBJECT: return "object";
         case T_BYTE: return "byte"; case T_SBYTE: return "sbyte"; case T_SHORT: return "short"; case T_USHORT: return "ushort";
         case T_LIST: snprintf(b, 96, "List<%s>", type_name(c, t->elem)); return b;
+        case T_SEQ: snprintf(b, 96, "IEnumerable<%s>", type_name(c, t->elem)); return b;
+        case T_ITER: snprintf(b, 96, "IEnumerator<%s>", type_name(c, t->elem)); return b;
         case T_DICT: snprintf(b, 96, "Dictionary<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
         case T_KVP: snprintf(b, 96, "KeyValuePair<%s, %s>", type_name(c, t->key), type_name(c, t->elem)); return b;
         case T_CLASS: case T_ENUM: case T_STRUCT: snprintf(b, 96, "%.*s", c->classes[t->cls].nlen, c->classes[t->cls].name); return b;
@@ -106,7 +135,8 @@ void emit_narrow(C* c, Type* t) {
 }
 int type_isnum(Type* t) { return type_isint(t) || t->k == T_FLOAT; }
 int type_isobj(Type* t) { return t->k == T_CLASS || t->k == T_STRUCT; }     /* has fields, methods and properties */
-int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_CORO || t->k == T_NULL || t->k == T_FUNC; }
+int type_isref(Type* t) { return t->k == T_STRING || t->k == T_CLASS || t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_CORO || t->k == T_NULL || t->k == T_FUNC ||
+                                  t->k == T_SEQ || t->k == T_ITER; }
 
 int assignable(Type* from, Type* to) {
     if (from == to) return 1;
@@ -119,6 +149,13 @@ int assignable(Type* from, Type* to) {
     if ((from->k == T_SBYTE && to->k == T_SHORT) || (from->k == T_CHAR && to->k == T_USHORT)) return 1;
     if (from->k == T_NULL && (to->k == T_STRING || to->k == T_CLASS || to->k == T_ARRAY || to->k == T_LIST || to->k == T_DICT || to->k == T_CORO || to->k == T_FUNC)) return 1;
     if (from->k == T_CLASS && to->k == T_CLASS) return from->isa[to->cls];     /* derived -> base, class -> interface */
+    if (from->k == T_NULL && (to->k == T_SEQ || to->k == T_ITER)) return 1;
+    if (to->k == T_SEQ || to->k == T_ITER) {         /* List<Cat> -> IEnumerable<Cat> (and <Animal>: covariant, as in C#) */
+        Type* fe = to->k == T_SEQ ? seq_elem(from) : from->k == T_ITER ? from->elem : NULL;
+        if (!fe) return 0;
+        return fe == to->elem || (fe->k == T_CLASS && to->elem->k == T_CLASS && fe->isa[to->elem->cls]) ||
+               ((fe->k == T_SEQ || fe->k == T_LIST || fe->k == T_ARRAY) && to->elem->k == T_SEQ && from->k != T_CLASS && assignable(fe, to->elem));
+    }
     return 0;
 }
 
@@ -660,6 +697,12 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
                 }
                 for (int i = 0; i < np; i++) if (ps[i]->k == T_VOID) cfail(c, tn->line, "a parameter cannot be void");
                 t = func_of(c, ps, np, ret);
+                break;
+            }
+            if (tn->nargs == 1 && (namecs(tn->name, tn->nlen, "IEnumerable") || namecs(tn->name, tn->nlen, "IEnumerator"))) {
+                Type* el = resolve_typenode(c, tn->args[0], 0);
+                if (el->k == T_VOID) cfail(c, tn->line, "void cannot be a type argument");
+                t = tn->name[tn->nlen - 1] == 'e' ? seq_of(c, el) : iter_of(c, el);    /* IEnumerabl[e] */
                 break;
             }
             if (tn->arg) cfail(c, tn->line, "'%.*s' is not generic", tn->nlen, tn->name);

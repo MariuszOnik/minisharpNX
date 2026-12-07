@@ -284,6 +284,8 @@ static int unify(C* c, MethodDecl* d, TypeNode* tn, Type* at, Type** b) {
     int bl; const char* bn = last_part(tn->name, tn->nlen, &bl);
     #define IS(s) (bl == (int)strlen(s) && !memcmp(bn, s, bl))
     if (IS("List")) return at->k != T_LIST || unify(c, d, tn->args[0], at->elem, b);
+    if (IS("IEnumerable") && tn->nargs == 1) { Type* el = seq_elem(at); return !el || unify(c, d, tn->args[0], el, b); }
+    if (IS("IEnumerator") && tn->nargs == 1) return at->k != T_ITER || unify(c, d, tn->args[0], at->elem, b);
     if (IS("Dictionary") || IS("KeyValuePair")) {
         if (at->k != (IS("Dictionary") ? T_DICT : T_KVP) || tn->nargs != 2) return 1;
         return unify(c, d, tn->args[0], at->key, b) && unify(c, d, tn->args[1], at->elem, b);
@@ -469,7 +471,8 @@ CMethod* gen_instance(C* c, CMethod* cand) {
         c->gm = NULL;                           /* the name of the instance it is in says nothing more */
         cfail(c, c->line, "too many generic methods made (%d); does '%.*s' call itself with ever bigger type arguments?", MAX_GINST, md->nlen, md->name);
     }
-    if (cand->isIter && cand->ret->k != T_CORO) cfail(c, md->line, "'%.*s' uses 'yield', so it must return IEnumerator", md->nlen, md->name);
+    if (cand->isIter && cand->ret->k != T_CORO && cand->ret->k != T_SEQ && cand->ret->k != T_ITER)
+        cfail(c, md->line, "'%.*s' uses 'yield', so it must return IEnumerable<T>, IEnumerator<T> or IEnumerator", md->nlen, md->name);
     char buf[160]; int len = snprintf(buf, sizeof buf, "%.*s", md->nlen, md->name);
     for (int q = 0; q < md->ntp && len < (int)sizeof buf; q++)
         len += snprintf(buf + len, sizeof buf - len, "%s%s", q ? ", " : "<", type_name(c, cand->targs[q]));

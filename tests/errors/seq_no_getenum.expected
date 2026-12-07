@@ -1,0 +1,1 @@
+compile error: line 1: Z needs a method 'public IEnumerator<int> GetEnumerator()' (with 'yield return') to give its items

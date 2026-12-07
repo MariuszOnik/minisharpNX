@@ -303,3 +303,9 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   odpada z komunikatem); `new T()` wymaga `new()` (dla `int` = 0, `List`/`Dictionary` = nowa kolekcja);
   `IComparable<T>`/`IEquatable<T>` w bibliotece, `CompareTo`/`Equals` dla `int`, `float`, `char`, `bool`, `string`,
   `string.Compare`. Printer wypisuje `where`. Testy PC 572 ok.
+- 2026-12-07: N1.5d – `IEnumerable<T>` / `IEnumerator<T>` jako typy wbudowane (`T_SEQ`/`T_ITER`): lista, tablica,
+  `byte[]`, napis i iterator (`yield return x` w metodzie zwracającej `IEnumerable<T>`) – leniwie, na istniejących
+  korutynach (`Y_VALUE`, `ObjCoro.current`); każdy `foreach` kopiuje szablon iteratora (`OP_ITER IT_BEGIN`), listy
+  i tablice przez nowy obiekt `ObjIter`. Własne kolekcje `: IEnumerable<T>` z `GetEnumerator()`, jawna implementacja
+  `IEnumerable.GetEnumerator` pomijana, kowariancja `IEnumerable<Kot>` → `IEnumerable<Zwierze>`, `MoveNext/Current`,
+  wnioskowanie `T` z `IEnumerable<T>`, rzutowanie `(List<int>)x`. Testy PC 582 ok.

@@ -17,6 +17,8 @@ struct Type {
     Type* kvp; Type* next;          /* Dictionary: its KeyValuePair type; next Dictionary type in C.dicts */
     uint8_t* isa;                   /* class / interface: isa[k] = 1 if it can be used as class k (itself, bases, interfaces) */
     Type** params; int np;          /* Func / Action: parameter types; elem = return type (void for Action) */
+    Type* seq; Type* iter;          /* cached IEnumerable<T> and IEnumerator<T> (T_SEQ / T_ITER: elem = T) */
+    Type* seqElem;                  /* a class that implements IEnumerable<X>: X (its GetEnumerator gives the items) */
 };
 
 extern Type tInfer;        /* the result type of a lambda whose result type is being inferred (peek_lambda) */
@@ -138,6 +140,9 @@ Type* array_of(C* c, Type* t);
 Type* array2_of(C* c, Type* t);                 /* T[,] (rank 2) */
 Type* func_of(C* c, Type** ps, int np, Type* ret);
 Type* list_of(C* c, Type* t);
+Type* seq_of(C* c, Type* t);                    /* IEnumerable<t> */
+Type* iter_of(C* c, Type* t);                   /* IEnumerator<t> */
+Type* seq_elem(Type* t);                        /* the item type when t can be used as an IEnumerable<X> (X), else NULL */
 const char* type_name(C* c, Type* t);
 int type_isint(Type* t);
 int type_small(Type* t);           /* byte, sbyte, short, ushort: an int at run time with a smaller range */
@@ -220,6 +225,7 @@ void need_bool(C* c, Type* t, int line, const char* what);
 void emit_get(C* c, CProp* pp, int virt, int line);
 void copy_struct(C* c, Expr* e, Type* t);
 Type* compile_expr(C* c, Expr* e);
+void emit_get_enumerator(C* c, Type* cls, int line);   /* object of a class with GetEnumerator() -> its IEnumerator<T> */
 
 /* calls and overloads (comp_call.c) */
 void args_for(C* c, Expr* e, Type** params, int np, const char* what);
