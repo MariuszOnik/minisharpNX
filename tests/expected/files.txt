@@ -1,0 +1,17 @@
+True
+5: 0 254 255
+22
+3 [zażółć] [line 2] [line 3]
+more
+a|b|
+4
+False False
+Could not find file 'no_such_file.bin'.
+Could not find a part of the path 'no_such_dir/x.txt'.
+True Could not find a part of the path 'no_such_dir/x.txt'.
+Value cannot be null. (Parameter 'path')
+False
+43
+True
+Cannot delete directory 'files_tmp_dir': it is not empty.
+False

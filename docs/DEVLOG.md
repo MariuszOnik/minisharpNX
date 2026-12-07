@@ -270,3 +270,7 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-07: N1.4a typ `byte` (w VM zwykły int; `(byte)` i `b += x`/`b++` zostawiają 8 bitów, arytmetyka daje `int`,
   literał 0..255 bez rzutowania, `byte.Parse/MaxValue/MinValue`) i zwarta tablica `byte[]` (nowy obiekt `O_BYTES`,
   1 bajt na element, do 64 MB). Rozdział 22 „Bajty i pliki” (na razie bajty).
+- 2026-12-07: N1.4b `File` (Read/WriteAllBytes, Read/Write/AppendAllText, Read/WriteAllLines, Exists, Delete) i
+  `Directory` (Exists, CreateDirectory, Delete) w `lib/file.c`; ścieżki względem folderu programu (`lib_set_dir`, wspólne
+  z `Gfx.LoadImage`, teraz ustawiane też na Switchu); błędy jako `FileNotFoundException`/`DirectoryNotFoundException`/
+  `IOException`. yuzu: Directory.Delete kasował pełny folder, więc pustość sprawdzamy sami.

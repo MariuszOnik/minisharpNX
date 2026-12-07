@@ -10,6 +10,10 @@ void lib_set_output(void (*write)(const char* s));
 struct TextGrid;
 void lib_console_set_grid(struct TextGrid* g);
 struct TextGrid* lib_console_grid(void);
+/* The folder relative paths start from (File.ReadAllBytes("x.bin"), Gfx.LoadImage("hero.png")): the program's
+ * folder (a project) or the folder of its .cs file. lib_path: name with that folder in front (absolute names as they are). */
+void lib_set_dir(const char* dir);
+void lib_path(const char* name, char* out, int cap);
 
 /* One function per class group; lib_register_all calls them in the old natives.c order. */
 void lib_register_console(void);    /* Console */
@@ -20,6 +24,7 @@ void lib_register_convert(void);    /* int/float.Parse, int.MaxValue/MinValue, c
 void lib_register_gfx(void);        /* Gfx, Color, Screen, Input, Btn, Time, App (lib/gfx.h: the platform gives a backend) */
 void lib_register_vector(void);     /* Vector2, Vector3 (Unity-like structs written in MiniSharp, lib/vector.c) */
 void lib_register_exception(void);  /* Exception, ArgumentException, NullReferenceException... (C# text, lib/exception.c) */
+void lib_register_file(void);       /* File, Directory (lib/file.c) */
 void lib_register_all(void);
 /* List<T> and Dictionary<K,V> are part of the language (lang/vm.c), not of these tables. */
 

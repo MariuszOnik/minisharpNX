@@ -300,12 +300,12 @@ int main(int argc, char** argv) {
     const GfxBackend* screens = swgfx_init();
     lib_set_gfx(screens);
     lib_gfx_reset();
-    {                                               /* Gfx.LoadImage("x.png"): next to the program (or in the project) */
+    {                                               /* Gfx.LoadImage("x.png"), File: next to the program (or in the project) */
         char imgDir[512];
         snprintf(imgDir, sizeof imgDir, "%s", isProject ? dir : argv[1]);
         char* slash = isProject ? NULL : strrchr(imgDir, '/');
         if (!isProject) { if (slash) *slash = 0; else snprintf(imgDir, sizeof imgDir, "."); }
-        lib_gfx_set_dir(imgDir);
+        lib_set_dir(imgDir);
     }
     VM* vm = vm_new(p);
     int ok = si < 0 || call(vm, si);

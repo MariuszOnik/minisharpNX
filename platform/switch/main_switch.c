@@ -169,6 +169,13 @@ static void run(const char* path, int isProject, int frames) {
     }
     g_ms = 0;
     lib_gfx_reset();                            /* no screen yet (lib_set_gfx(NULL)): Gfx draws nothing */
+    {                                           /* File.ReadAllBytes("x.bin"): in the project or next to the .cs file */
+        char dir[512];
+        snprintf(dir, sizeof dir, "%s", path);
+        char* slash = isProject ? NULL : strrchr(dir, '/');
+        if (slash) *slash = 0;
+        lib_set_dir(dir);
+    }
     VM* vm = vm_new(p);
     int ok = si < 0 || call(vm, si);
     if (ok && mi >= 0) ok = call(vm, mi);

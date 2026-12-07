@@ -73,3 +73,79 @@ MS wersja 1
 ```
 
 `(char)naglowek[0]` zamienia bajt 77 na literę `M` – tak zapisane są nazwy formatów na początku wielu plików.
+
+## Zapis i odczyt całego pliku
+
+Klasa `File` czyta i zapisuje plik za jednym razem. Nazwa pliku bez folderu oznacza plik obok programu (w projekcie:
+w jego folderze); na Switchu to folder na karcie, `sdmc:/minisharpnx/...`.
+
+```cs
+using System.IO;
+
+class Program
+{
+    static void Main()
+    {
+        File.WriteAllText("zapis.txt", "poziom 3\nzłoto 120\n");
+        string[] linie = File.ReadAllLines("zapis.txt");
+        Console.WriteLine(linie.Length + " linie, pierwsza: " + linie[0]);
+
+        byte[] dane = { 7, 0, 255 };
+        File.WriteAllBytes("dane.bin", dane);
+        byte[] wczytane = File.ReadAllBytes("dane.bin");
+        Console.WriteLine($"{wczytane.Length} bajty, ostatni {wczytane[2]}");
+
+        Console.WriteLine(File.Exists("dane.bin"));
+        File.Delete("dane.bin");
+        File.Delete("zapis.txt");
+        Console.WriteLine(File.Exists("dane.bin"));
+    }
+}
+```
+
+```wynik
+2 linie, pierwsza: poziom 3
+3 bajty, ostatni 255
+True
+False
+```
+
+- `File.ReadAllText` / `File.WriteAllText` – cały tekst; `File.AppendAllText` dopisuje na końcu.
+- `File.ReadAllLines` / `File.WriteAllLines` – tablica linii (`string[]`).
+- `File.ReadAllBytes` / `File.WriteAllBytes` – bajty (`byte[]`), np. obrazek albo plik z innej gry.
+- `File.Exists`, `File.Delete`; foldery: `Directory.Exists`, `Directory.CreateDirectory("zapisy/slot1")`,
+  `Directory.Delete` (tylko pusty folder).
+
+## Gdy pliku nie ma
+
+Plik może zniknąć albo mieć inną nazwę. Wtedy `File.Read...` rzuca wyjątek, który łatwo złapać (zob. rozdział 21):
+
+```cs
+using System.IO;
+
+class Program
+{
+    static void Main()
+    {
+        int rekord = 0;
+        try
+        {
+            rekord = int.Parse(File.ReadAllText("rekord.txt"));
+        }
+        catch (FileNotFoundException)
+        {
+            Console.WriteLine("brak rekordu, zaczynamy od zera");
+        }
+        Console.WriteLine("rekord: " + rekord);
+    }
+}
+```
+
+```wynik
+brak rekordu, zaczynamy od zera
+rekord: 0
+```
+
+- `FileNotFoundException` – nie ma takiego pliku,
+- `DirectoryNotFoundException` – nie ma folderu z jego ścieżki,
+- `IOException` – oba powyższe i inne kłopoty z plikiem (np. pełna karta).

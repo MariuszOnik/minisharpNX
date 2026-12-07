@@ -525,11 +525,12 @@ static MS_COLD void enum_text(Program* P, int ci, int32_t v, char* buf, int n) {
  * the VM or of a built-in function becomes one of them (sys_throw), chosen by the start of its message; errors not in
  * the table (out of memory, stack overflow, Stop, internal errors) cannot be caught. */
 enum { EXK_EXCEPTION, EXK_NULLREF, EXK_INDEX, EXK_ARGRANGE, EXK_ARG, EXK_ARGNULL, EXK_DIVZERO, EXK_KEY, EXK_CAST,
-       EXK_INVOP, EXK_FORMAT, EXK_OVERFLOW, EXK_COUNT };
+       EXK_INVOP, EXK_FORMAT, EXK_OVERFLOW, EXK_IO, EXK_FILENOTFOUND, EXK_DIRNOTFOUND, EXK_COUNT };
 static const char* const EX_NAMES[EXK_COUNT] = {
     "Exception", "NullReferenceException", "IndexOutOfRangeException", "ArgumentOutOfRangeException", "ArgumentException",
     "ArgumentNullException", "DivideByZeroException", "KeyNotFoundException", "InvalidCastException",
-    "InvalidOperationException", "FormatException", "OverflowException"
+    "InvalidOperationException", "FormatException", "OverflowException", "IOException", "FileNotFoundException",
+    "DirectoryNotFoundException"
 };
 static const struct { const char* pre; int k; } EX_MSGS[] = {
     {"null reference", EXK_NULLREF}, {"division by zero", EXK_DIVZERO}, {"key '", EXK_KEY}, {"invalid cast", EXK_CAST},
@@ -539,6 +540,9 @@ static const struct { const char* pre; int k; } EX_MSGS[] = {
     {"the list was changed", EXK_INVOP}, {"a key was added to the dictionary", EXK_INVOP},
     {"Random.", EXK_ARGRANGE}, {"Replace: ", EXK_ARG}, {"ForegroundColor: ", EXK_ARG}, {"BackgroundColor: ", EXK_ARG},
     {"SetCursorPosition(", EXK_ARGRANGE}, {"StartCoroutine(null)", EXK_ARGNULL}, {"StopCoroutine(null)", EXK_ARGNULL},
+    {"Could not find file ", EXK_FILENOTFOUND}, {"Could not find a part of the path ", EXK_DIRNOTFOUND},
+    {"Cannot read file ", EXK_IO}, {"Cannot write file ", EXK_IO}, {"Cannot delete file ", EXK_IO},
+    {"Cannot create directory ", EXK_IO}, {"Cannot delete directory ", EXK_IO}, {"Value cannot be null. ", EXK_ARGNULL}, {"The path is empty. ", EXK_ARG},
 };
 static int ex_kind(const char* m) {
     if (!strncmp(m, "index ", 6)) return strstr(m, "outside the list") ? EXK_ARGRANGE : EXK_INDEX;

@@ -89,9 +89,6 @@ static void d_clear(uint32_t c) {
 typedef struct { int id, w, h; char path[600]; } Img;
 static Img images[MAX_IMAGES];
 static int nimages;
-static char baseDir[300];
-
-void lib_gfx_set_dir(const char* dir) { snprintf(baseDir, sizeof baseDir, "%s", dir ? dir : ""); }
 
 static void forget_images(void) {
     if (nimages && be && be->imageFreeAll) be->imageFreeAll();
@@ -285,8 +282,7 @@ static Value n_loadimage(VM* vm, Value* a) {
     const char* name = vstr(a[0]);
     if (!*name) { ms_vm_fail(vm, "Gfx.LoadImage: no file name"); return vint(0); }
     char path[600];
-    if (name[0] == '/' || strchr(name, ':') || !baseDir[0]) snprintf(path, sizeof path, "%s", name);
-    else snprintf(path, sizeof path, "%s/%s", baseDir, name);
+    lib_path(name, path, sizeof path);
     for (int i = 0; i < nimages; i++) if (!strcmp(images[i].path, path)) return vint(i + 1);
     if (!be || !be->imageCreate) return vint(0);            /* no screen (tests of text programs): nothing to draw on */
     if (nimages == MAX_IMAGES) { ms_vm_fail(vm, "Gfx.LoadImage: at most %d pictures", MAX_IMAGES); return vint(0); }

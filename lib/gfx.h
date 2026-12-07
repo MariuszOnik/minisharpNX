@@ -61,8 +61,6 @@ void lib_draw_begin(void);
 int lib_draw_rate(void);              /* before Draw: the first logical screen, opaque (Gfx.Screen / Alpha last a frame) */
 /* a new program: no buttons, frame 0, opaque drawing, the top screen, no pictures */
 void lib_gfx_reset(void);
-/* the folder Gfx.LoadImage("hero.png") looks in: the program's folder (a project) or the folder of its .cs file */
-void lib_gfx_set_dir(const char* dir);
 
 void lib_register_gfx(void);        /* Gfx, Color, Screen, Input, Btn, Time, App (lib_register_all calls it) */
 

@@ -110,4 +110,5 @@ void lib_register_all(void) {
     lib_register_gfx();
     lib_register_vector();
     lib_register_exception();
+    lib_register_file();
 }

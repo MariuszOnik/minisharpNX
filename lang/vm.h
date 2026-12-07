@@ -143,7 +143,7 @@ struct VM {
     Value* kept; int nkept, capkept; int* freeKept; int nfreeKept;
     /* exceptions: the one being thrown (from 'throw' until a catch takes it; still set when vm_run fails because of it) */
     Value pendingEx;
-    Program* exProg; int exCls[16]; int exMsg, exErr;   /* exception classes and Exception's hidden fields in exProg */
+    Program* exProg; int exCls[24]; int exMsg, exErr;   /* exception classes and Exception's hidden fields in exProg */
 };
 #define MS_POOL_MAX 128
 
