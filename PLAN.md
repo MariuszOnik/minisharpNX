@@ -99,6 +99,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 9. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
        `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku,
        indeksery `this[int i]`, `object`/`Equals`, operatory konwersji `implicit`/`explicit`.
+       Zrobione 2026-12-07: inicjalizatory, `params`, `nameof`, formaty liczb + `string.Format` + `StringBuilder`
+       (`lib/format.c`), indeksery, sortowanie po polsku, `ReadKey`/`CursorVisible`. **Zostały: krotki, `object`/`Equals`,
+       `implicit`/`explicit`.**
 10. [ ] Biblioteka: `Directory`/`Path`, potem `Audio` (logika w `lib/`, backend platformy).
 
 ### N2 – platforma Switch (ekran, wejście, dźwięk)
