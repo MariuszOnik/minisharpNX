@@ -1,0 +1,54 @@
+# Budowanie przy każdym pushu: testy PC i MiniSharpNX.nro (Nintendo Switch).
+# Push na main tworzy wydanie "build-<nr>" z plikiem .nro, oznaczone jako najnowsze
+# (stały link: https://github.com/MariuszOnik/minisharpNX/releases/latest).
+
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-pc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testy na PC
+        run: make test
+
+  build-switch:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Buduj MiniSharpNX.nro
+        run: |
+          # numer buildu i commit w tytule (Homebrew Menu) i w menu aplikacji, żeby buildy dało się odróżnić
+          make switch BUILD_NUM=${{ github.run_number }} GIT_ID=$(echo "$GITHUB_SHA" | cut -c1-7)
+          cp build/MiniSharpNX.nro MiniSharpNX-${{ github.run_number }}.nro
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniSharpNX-nro
+          path: MiniSharpNX-*.nro
+
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test-pc, build-switch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MiniSharpNX-nro
+      - name: Wydanie build-<nr>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          n=${{ github.run_number }}
+          sha=$(echo "$GITHUB_SHA" | cut -c1-7)
+          gh release create "build-$n" "MiniSharpNX-$n.nro" --target "$GITHUB_SHA" --latest \
+            --title "MiniSharpNX – build nr $n ($sha)" \
+            --notes "Commit $sha. Skopiuj plik .nro do sdmc:/switch/ i uruchom z Homebrew Menu – w menu aplikacji widać numer buildu."

@@ -20,10 +20,11 @@ BUILD    := build/objnx
 GIT_ID     ?= $(shell git -C $(TOPDIR) rev-parse --short HEAD 2>/dev/null)$(shell git -C $(TOPDIR) diff --quiet HEAD -- 2>/dev/null || echo +)
 BUILD_TIME ?= $(shell date +"%Y-%m-%d %H:%M")
 export GIT_ID BUILD_TIME
-BUILD_ID   := $(GIT_ID), $(BUILD_TIME)
-APP_TITLE  := MiniSharpNX
+# BUILD_NUM: the number of the GitHub Actions run (make switch BUILD_NUM=57), empty for a local build
+BUILD_ID   := $(if $(BUILD_NUM),build $(BUILD_NUM) / )$(GIT_ID), $(BUILD_TIME)
+APP_TITLE  := MiniSharpNX$(if $(BUILD_NUM), nr $(BUILD_NUM))
 APP_AUTHOR := MariuszOnik
-APP_VERSION := $(GIT_ID)
+APP_VERSION := $(if $(BUILD_NUM),$(BUILD_NUM)-)$(GIT_ID)
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 CFLAGS   := -g -Wall -O2 -ffunction-sections -std=gnu11 $(ARCH)
