@@ -41,6 +41,9 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
 
 ## Pułapki (z MiniSharp2)
 - Pliki `.cs` **bez BOM** (PowerShell `Set-Content -Encoding utf8` dodaje BOM).
+- **Nie zmieniaj plików przez PowerShell `Get-Content`** – czyta UTF-8 bez BOM jako ANSI i psuje polskie znaki
+  (tak raz zepsuł PLAN.md). Zmiany w tekście: narzędzie Edit albo Python z `encoding='utf-8', newline=''`.
+- W PowerShellu `cmd` to skrypt z devkitPro (`c:\devkitPro\msys2\usr\bin\cmd`), nie Windows – pisz `cmd.exe`.
 - Zmiany w C z `\n`, `\\` rób narzędziem Edit, nie Pythonem z heredoku w Bash (heredoc zjada `\\n`).
 - `tests/run_tests.sh` ma w awk dosłowny znak CR – edytuj narzędziem Edit.
 - Wyniki testów zapisuj do plików, w czacie tylko podsumowanie.
