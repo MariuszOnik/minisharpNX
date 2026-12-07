@@ -1,0 +1,2 @@
+# czytnik formatu w podfolderze, żeby testy mogły go użyć bez Program.cs
+czytnik/

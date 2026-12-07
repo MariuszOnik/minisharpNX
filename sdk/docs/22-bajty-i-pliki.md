@@ -288,3 +288,42 @@ True
 - Strumień pakujący nie ma `Length`, `Position` ani `Seek` (`NotSupportedException`). Zepsute dane dają
   `InvalidDataException`.
 - `BinaryReader` działa na nim jak na każdym strumieniu: `new BinaryReader(new ZLibStream(plik, CompressionMode.Decompress))`.
+
+## Zapis obrazka: Png.Save
+
+Obrazek to tablica bajtów: każdy piksel to 4 bajty – czerwony, zielony, niebieski i **alfa** (0 = przezroczysty,
+255 = pełny), wiersz po wierszu od góry. `Png.Save` zapisuje ją jako plik PNG, który otworzysz na komputerze;
+przezroczystość zostaje (w JPG i BMP by jej nie było).
+
+```cs
+using System.IO;
+
+class Program
+{
+    static void Main()
+    {
+        int w = 64, h = 32;
+        byte[] piksele = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int i = (y * w + x) * 4;
+                piksele[i] = (byte)(x * 4);          // czerwony rośnie w prawo
+                piksele[i + 1] = (byte)(y * 8);      // zielony rośnie w dół
+                piksele[i + 2] = 200;                // niebieski
+                piksele[i + 3] = (byte)(x < 32 ? 255 : 128);   // prawa połowa półprzezroczysta
+            }
+        Png.Save("gradient.png", piksele, w, h);
+        Console.WriteLine("zapisano: " + File.Exists("gradient.png"));
+    }
+}
+```
+
+```wynik
+zapisano: True
+```
+
+- `Png.Encode(piksele, w, h)` daje bajty pliku PNG bez zapisu – np. do `MemoryStream` albo własnego archiwum.
+- Tablica musi mieć dokładnie `w * h * 4` bajtów, inaczej `ArgumentException`.
+- Pełny przykład: projekt `SprajtyFT` w przykładach SDK czyta sprajty z gry Fallout Tactics (`ZLibStream`,
+  `BinaryReader`, palety) i zapisuje każdą animację jako PNG.

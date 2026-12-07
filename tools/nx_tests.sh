@@ -15,6 +15,9 @@ if [ "$cmd" = prepare ]; then
     cp tests/input/*.txt "$T/input/"
     cp tests/errors/*.cs "$T/errors/"
     cp -r tests/projects/* "$T/projects/"
+    for d in sdk/examples/*/; do      # przykłady z oczekiwanym wynikiem = projekty example_<nazwa>
+        n=$(basename "$d"); [ -f "tests/expected/example_$n.txt" ] && cp -r "$d" "$T/projects/example_$n"
+    done
     [ -d tests/assets ] && cp -r tests/assets "$T/"
     : > "$T/auto"
     echo "testy skopiowane do $T"
@@ -43,6 +46,10 @@ for f in tests/*.cs; do
 done
 for d in tests/projects/*/; do
     n=$(basename "$d"); [ -f "tests/expected/$n.txt" ] || continue
+    check "$n" "$O/$n.txt" "tests/expected/$n.txt" all
+done
+for d in sdk/examples/*/; do
+    n=example_$(basename "$d"); [ -f "tests/expected/$n.txt" ] || continue
     check "$n" "$O/$n.txt" "tests/expected/$n.txt" all
 done
 for f in tests/errors/*.cs; do

@@ -1,0 +1,9 @@
+137 PNG 13 10 26 10
+IHDR 7x5 bits 8 color 6
+IHDR IDAT IEND 
+raw 145 = 145
+pixels back: True
+file True
+Value cannot be null. (Parameter 'rgba')
+Width and height must be 1..16384. (Parameter 'width')
+rgba must have width * height * 4 = 16 bytes, it has 10. (Parameter 'rgba')

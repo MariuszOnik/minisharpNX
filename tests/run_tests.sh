@@ -57,6 +57,20 @@ else
         n=$(basename "$d")
         if r=$("$BIN" "$d" --check 2>&1); then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: example/$n: $r"; fi
     done
+    # Przykłady z oczekiwanym wynikiem tests/expected/example_<nazwa>.txt: uruchomione w kopii (build/examples/,
+    # bo zapisują pliki obok siebie); PNG, które zapisały, porównane z tests/expected/example_<nazwa>_*.png
+    rm -rf build/examples; mkdir -p build/examples
+    for d in sdk/examples/*/; do
+        n=$(basename "$d")
+        [ -f "tests/expected/example_$n.txt" ] || continue
+        cp -r "$d" build/examples/
+        check "example_$n" "$("$BIN" "build/examples/$n" </dev/null 2>&1)" "tests/expected/example_$n.txt"
+        for p in tests/expected/example_"$n"_*.png; do
+            [ -f "$p" ] || continue
+            if cmp -s "$p" "build/examples/$n/${p#tests/expected/example_${n}_}"; then pass=$((pass+1))
+            else fail=$((fail+1)); echo "FAIL: example_$n: ${p#tests/expected/example_${n}_} differs from $p"; fi
+        done
+    done
     # Printer AST: program wydrukowany przez --print działa tak samo jak oryginał (print/<nazwa>; bez rt_*,
     # bo ich komunikaty mają numery linii, które po wydruku są inne)
     rm -rf build/print; mkdir -p build/print

@@ -26,7 +26,7 @@ void lib_register_vector(void);     /* Vector2, Vector3 (Unity-like structs writ
 void lib_register_exception(void);  /* Exception, ArgumentException, NullReferenceException... (C# text, lib/exception.c) */
 void lib_register_file(void);       /* File, Directory (lib/file.c) */
 void lib_register_stream(void);     /* Stream, MemoryStream, FileStream, BinaryReader/Writer, StreamReader/Writer, Encoding, Array.Copy */
-void lib_register_compress(void);   /* DeflateStream, ZLibStream, GZipStream, InvalidDataException (lib/compress.c) */
+void lib_register_compress(void);   /* DeflateStream, ZLibStream, GZipStream, InvalidDataException, Png (lib/compress.c) */
 void lib_register_all(void);
 /* List<T> and Dictionary<K,V> are part of the language (lang/vm.c), not of these tables. */
 

@@ -135,10 +135,10 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
-- Testy PC: 520 ok (`tools\test.ps1`). Switch w yuzu: 293 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Testy PC: 527 ok (`tools\test.ps1`). Switch w yuzu: 295 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
 - Sloty pól statycznych: najpierw klasy biblioteki (`fromSource`), potem programu (`compiler.c`, pętla pól) – REPL
   dokłada pola do `Repl` z każdą linią i `vm_set_program` zachowuje wcześniejsze sloty.
-- **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 262 ok; `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
+- **Prawdziwa konsola** (FW 20.3.0, Atmosphère 1.9.3): 293 ok (2026-12-07, N1.4d); `.nro` i testy przez FTP (`tools/nx_ftp.sh push|pull`,
   tylko zmienione pliki), start przez nxlink (`tools\nx_link.ps1` albo `nxlink -s -a 192.168.1.22`) z logiem na żywo – działa.
 - N1.1 operatory zrobione: parser (`lang/parser.c`, słowo kontekstowe `operator` → metoda statyczna o nazwie
   `"operator +"`, `operator_method_name` w `ast.h`), walidacja w `compiler.c` (pary, parametr własnego typu),
@@ -167,26 +167,17 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-0. N1.4c zrobione (2026-12-07): strumienie, `IDisposable`, `using`, `sbyte/short/ushort`; testy `streams.cs`,
-   `using.cs`, `smallints.cs`. Brak jeszcze: błąd kompilacji dla `using` na klasie bez `IDisposable` (dziś działa,
-   jeśli ma `Dispose()`).
-   N1.4d zrobione (2026-12-07): `lib/compress.c` – `GZipStream`, `ZLibStream`, `DeflateStream`, `CompressionMode`,
-   `CompressionLevel`, `InvalidDataException`; rozpakowanie przez stb_image (cały strumień przy pierwszym odczycie),
-   pakowanie własnym koderem (LZ77 + stałe kody Huffmana, przy `Close`). Test `compress.cs` (dane z Pythona), wyjście
-   sprawdzone Pythonem (gzip/zlib/raw, wszystkie poziomy). Braki: sumy kontrolne przy odczycie nie są sprawdzane,
-   gzip z kilku członów = tylko pierwszy, pakowanie słabsze niż zlib (ok. 1,6×).
-   **Uwaga dla (e): sprajty FT są w formacie zlib (`78 9C`), nie gzip** → `ZLibStream`; pliki `.spr` leżą w archiwach
-   ZIP `core/spr-*.bos` (np. `spr-missspec_F.bos`, `DentalScanner.spr` – blok 83 KB → 178 KB sprawdzony).
-   **Następne: (e) przykład-projekt czytnika sprajtów FT** (format: `D:\Programowanie\FreeFT\src\game\sprite_legacy.cpp`;
-   do testu sztuczny mały plik, nie z gry).
-1. **N1.4 pliki binarne** (opis w N1 wyżej; a–d zrobione). Kolejność wewnątrz: (a) typ `byte` (0..255, `(byte)` rzutowanie,
-   arytmetyka daje `int` jak w C#), `byte[]`; (b) `File.ReadAllBytes/WriteAllBytes/ReadAllText/WriteAllText/
-   Exists/Delete` (ścieżki względem folderu programu/projektu; na Switchu `sdmc:/minisharpnx/...`), błędy jako
-   `FileNotFoundException`/`IOException` (dopisać do `lib/exception.c` i `EX_MSGS`); (c) `MemoryStream`,
-   `FileStream` (`Position`, `Length`, `Seek`, `Read`), `BinaryReader`/`BinaryWriter` – najprościej jako klasy
-   w MiniSharpie nad `byte[]` + kilka natywnych pomocników (np. `__ReadInt32(byte[], int)`); `EndOfStreamException`;
-   (d) `GZipStream` – natywnie `stbi_zlib_decode_noheader_malloc` z `lib/third_party/stb_image.h` (nagłówek gzip
-   pominąć ręcznie); (e) przykład-projekt czytnika sprajtów FT + sztuczny plik testowy. Zanim zaczniesz: sprawdź,
-   jak typy są zakodowane w kompilatorze (`T_*` w `comp_types.c`, `Value` w `ms.h`) – `byte` może być `V_INT`
-   z kontrolą zakresu przy rzutowaniu.
-2. N1.5 własne generyki (`class Stos<T>`).
+0. **N1.4 pliki binarne – zamknięte (2026-12-07).** (a) `byte`, `byte[]`; (b) `File`/`Directory`; (c) strumienie,
+   `IDisposable`, `using`, `sbyte/short/ushort`; (d) `lib/compress.c`: `GZipStream`/`ZLibStream`/`DeflateStream`
+   (rozpakowanie stb_image, pakowanie własnym koderem: LZ77 + stałe kody Huffmana) i `Png.Save/Encode` (RGBA,
+   filtr wybierany dla każdego wiersza); (e) przykład `sdk/examples/SprajtyFT` – czytnik sprajtów Fallout Tactics
+   (`czytnik/FtSprite.cs` przez `uses.txt`, 4 warstwy z własnymi paletami, RLE `<zar>`), sztuczny `przyklad.spr`
+   z `tools/make_ft_sample.py` (Python, niezależnie od MiniSharpa). Sprawdzone na prawdziwych plikach z gry
+   (`MutantDog.spr`: 15 animacji × 8 kierunków, ok. 1,6 s na PC). Przykłady z `tests/expected/example_<nazwa>.txt`
+   są uruchamiane jak projekty (PC w `build/examples/`, PNG porównane bajt w bajt; Switch jako `example_<nazwa>`).
+   Braki zauważone przy N1.4 (kandydaci do N1.8): `using` na klasie bez `IDisposable` kompiluje się;
+   `byte/int.ToString("X2")` (formaty liczb); `Directory.GetFiles`; `long`; sumy kontrolne przy rozpakowaniu,
+   gzip z kilku członów; czytanie ZIP (`.bos`) wprost – `DeflateStream` już jest, brakuje `ZipArchive`.
+1. **N1.5 własne generyki** (`class Stos<T>`, metody `T Max<T>(...)`, ograniczenia `where T : ...`) –
+   fundament pod LINQ (`IEnumerable<T>`, `Func<T, R>`).
+2. N1.6 LINQ (`Where`, `Select`, `OrderBy`, `First`, `Sum`, `ToList`...) na `List<T>`, tablicach i `IEnumerable<T>`.

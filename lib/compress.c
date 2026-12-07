@@ -150,25 +150,31 @@ static int deflate_fixed(BitOut* o, const uint8_t* d, int n, int maxchain) {
     return 1;
 }
 
+/* d packed in format fmt at the level into o; 0 = out of memory */
+static int pack(BitOut* o, const uint8_t* d, int n, int fmt, int level) {
+    if (fmt == ZF_ZLIB) {
+        bo_byte(o, 0x78);
+        bo_byte(o, level == ZL_SMALLEST ? 0xDA : level == ZL_OPTIMAL ? 0x9C : 0x01);
+    } else if (fmt == ZF_GZIP) {
+        static const uint8_t hdr[8] = {0x1F, 0x8B, 8, 0, 0, 0, 0, 0};   /* deflate, no flags, no time */
+        for (int i = 0; i < 8; i++) bo_byte(o, hdr[i]);
+        bo_byte(o, level == ZL_SMALLEST ? 2 : level == ZL_FASTEST ? 4 : 0);
+        bo_byte(o, 255);                                /* OS: unknown */
+    }
+    int ok = 1;
+    if (level == ZL_NONE) deflate_stored(o, d, n);
+    else ok = deflate_fixed(o, d, n, level == ZL_FASTEST ? 8 : level == ZL_SMALLEST ? 1024 : 128);
+    if (fmt == ZF_ZLIB) bo_u32be(o, adler32_of(d, n));
+    else if (fmt == ZF_GZIP) { bo_u32le(o, crc32_of(d, n)); bo_u32le(o, (uint32_t)n); }
+    return ok && !o->fail;
+}
+
 static Value n_deflate(VM* vm, Value* a) {
     if (a[0].t != V_OBJ) { ms_vm_fail(vm, "Value cannot be null. (Parameter 'bytes')"); return vnone(); }
     const uint8_t* d = ((ObjBytes*)a[0].as.o)->items;
-    int n = ((ObjBytes*)a[0].as.o)->len, fmt = a[1].as.i, level = a[2].as.i;
+    int n = ((ObjBytes*)a[0].as.o)->len;
     BitOut o = {0};
-    if (fmt == ZF_ZLIB) {
-        bo_byte(&o, 0x78);
-        bo_byte(&o, level == ZL_SMALLEST ? 0xDA : level == ZL_OPTIMAL ? 0x9C : 0x01);
-    } else if (fmt == ZF_GZIP) {
-        static const uint8_t hdr[8] = {0x1F, 0x8B, 8, 0, 0, 0, 0, 0};   /* deflate, no flags, no time */
-        for (int i = 0; i < 8; i++) bo_byte(&o, hdr[i]);
-        bo_byte(&o, level == ZL_SMALLEST ? 2 : level == ZL_FASTEST ? 4 : 0);
-        bo_byte(&o, 255);                               /* OS: unknown */
-    }
-    int ok = 1;
-    if (level == ZL_NONE) deflate_stored(&o, d, n);
-    else ok = deflate_fixed(&o, d, n, level == ZL_FASTEST ? 8 : level == ZL_SMALLEST ? 1024 : 128);
-    if (fmt == ZF_ZLIB) bo_u32be(&o, adler32_of(d, n));
-    else if (fmt == ZF_GZIP) { bo_u32le(&o, crc32_of(d, n)); bo_u32le(&o, (uint32_t)n); }
+    int ok = pack(&o, d, n, a[1].as.i, a[2].as.i);
     Value r = vnone();
     if (ok && !o.fail && o.len <= 0x7FFFFFFF) r = vm_make_bytes(vm, o.p, (int)o.len);
     free(o.p);
@@ -217,6 +223,69 @@ static Value n_inflate(VM* vm, Value* a) {
     if (r.t == V_NULL) ms_vm_fail(vm, "out of memory");
     return r;
 }
+/* ---------- PNG (RGBA, 8 bits) ---------- */
+static int paeth(int a, int b, int c) {
+    int p = a + b - c, pa = abs(p - a), pb = abs(p - b), pc = abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+static void png_chunk(BitOut* o, const char* type, const uint8_t* data, int n) {
+    bo_u32be(o, (uint32_t)n);
+    size_t from = o->len;
+    for (int i = 0; i < 4; i++) bo_byte(o, type[i]);
+    for (int i = 0; i < n; i++) bo_byte(o, data[i]);
+    if (!o->fail) bo_u32be(o, crc32_of(o->p + from, (int)(o->len - from)));
+}
+/* __Zip.Png(rgba, w, h): the PNG file; Png.Encode checks the arguments before */
+static Value n_png(VM* vm, Value* a) {
+    const uint8_t* px = ((ObjBytes*)a[0].as.o)->items;
+    int w = a[1].as.i, h = a[2].as.i, stride = w * 4;
+    uint8_t* rows = (uint8_t*)malloc((size_t)(stride + 1) * (size_t)h);
+    if (!rows) { ms_vm_fail(vm, "out of memory"); return vnone(); }
+    /* each row: the filter (0 none, 1 sub, 2 up, 3 average, 4 paeth) with the smallest sum of |byte| */
+    for (int y = 0; y < h; y++) {
+        const uint8_t* cur = px + (size_t)y * stride;
+        const uint8_t* up = y ? cur - stride : NULL;
+        uint8_t* out = rows + (size_t)y * (stride + 1);
+        long best = -1;
+        for (int f = 0; f < 5; f++) {
+            uint8_t* t = out + 1;
+            long sum = 0;
+            for (int x = 0; x < stride; x++) {
+                int l = x >= 4 ? cur[x - 4] : 0, u = up ? up[x] : 0, ul = up && x >= 4 ? up[x - 4] : 0;
+                int pred = f == 0 ? 0 : f == 1 ? l : f == 2 ? u : f == 3 ? (l + u) / 2 : paeth(l, u, ul);
+                int v = (cur[x] - pred) & 255;
+                sum += v < 128 ? v : 256 - v;
+            }
+            if (best < 0 || sum < best) {
+                best = sum;
+                out[0] = (uint8_t)f;
+                for (int x = 0; x < stride; x++) {
+                    int l = x >= 4 ? cur[x - 4] : 0, u = up ? up[x] : 0, ul = up && x >= 4 ? up[x - 4] : 0;
+                    int pred = f == 0 ? 0 : f == 1 ? l : f == 2 ? u : f == 3 ? (l + u) / 2 : paeth(l, u, ul);
+                    t[x] = (uint8_t)(cur[x] - pred);
+                }
+            }
+        }
+    }
+    BitOut z = {0}, o = {0};
+    int ok = pack(&z, rows, (stride + 1) * h, ZF_ZLIB, ZL_OPTIMAL);
+    free(rows);
+    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    for (int i = 0; i < 8; i++) bo_byte(&o, sig[i]);
+    uint8_t ihdr[13] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w,
+                        (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h,
+                        8, 6, 0, 0, 0};                 /* 8 bits, RGBA, deflate, no interlace */
+    png_chunk(&o, "IHDR", ihdr, 13);
+    if (ok) png_chunk(&o, "IDAT", z.p, (int)z.len);
+    png_chunk(&o, "IEND", NULL, 0);
+    free(z.p);
+    Value r = vnone();
+    if (ok && !o.fail) r = vm_make_bytes(vm, o.p, (int)o.len);
+    free(o.p);
+    if (r.t == V_NULL) ms_vm_fail(vm, "out of memory");
+    return r;
+}
+
 static Value n_ziperror(VM* vm, Value* a) {
     (void)a;
     Value r = vm_make_string(vm, zip_error, (int)strlen(zip_error));
@@ -228,6 +297,7 @@ static const NativeDef compress_natives[] = {
     {"__Zip", "Inflate", 2, {BA, I}, BA, n_inflate},
     {"__Zip", "Deflate", 3, {BA, I, I}, BA, n_deflate},
     {"__Zip", "Error", 0, {0}, S, n_ziperror},
+    {"__Zip", "Png", 3, {BA, I, I}, BA, n_png},
 };
 
 /* ---------- the classes ---------- */
@@ -338,7 +408,21 @@ static const char COMPRESS_SRC[] =
 "}\n"
 ZIP_CLASS("DeflateStream", "0")
 ZIP_CLASS("ZLibStream", "1")
-ZIP_CLASS("GZipStream", "2");
+ZIP_CLASS("GZipStream", "2")
+/* a picture as a PNG file: rgba = w * h * 4 bytes (R, G, B, A), row after row from the top */
+"static class Png\n"
+"{\n"
+"    public static byte[] Encode(byte[] rgba, int width, int height)\n"
+"    {\n"
+"        if (rgba == null) throw new ArgumentNullException(\"rgba\");\n"
+"        if (width <= 0 || height <= 0 || width > 16384 || height > 16384)\n"
+"            throw new ArgumentOutOfRangeException(\"width\", \"Width and height must be 1..16384.\");\n"
+"        if (rgba.Length != width * height * 4)\n"
+"            throw new ArgumentException(\"rgba must have width * height * 4 = \" + (width * height * 4) + \" bytes, it has \" + rgba.Length + \".\", \"rgba\");\n"
+"        return __Zip.Png(rgba, width, height);\n"
+"    }\n"
+"    public static void Save(string path, byte[] rgba, int width, int height) { File.WriteAllBytes(path, Encode(rgba, width, height)); }\n"
+"}\n";
 
 void lib_register_compress(void) {
     MS_REGISTER(compress_natives);

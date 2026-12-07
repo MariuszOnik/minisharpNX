@@ -283,3 +283,8 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
   pakowanie własnym prostym koderem deflate (stałe kody Huffmana); wyjście sprawdzone Pythonem. Sprajty Fallout Tactics
   to zlib (`78 9C`), nie gzip – prawdziwy blok z gry rozpakowuje się identycznie. `MemoryStream.CanRead` po zamknięciu = false.
   Testy PC 520 ok, yuzu 293 ok.
+- 2026-12-07: N1.4e – `Png.Save/Encode` (RGBA z alfą) i przykład `sdk/examples/SprajtyFT`: czytnik sprajtów Fallout
+  Tactics w MiniSharpie (prawdziwy `MutantDog.spr` → 15 arkuszy PNG). Pułapka formatu: każda warstwa ma własną
+  paletę, a kolor cienia (RLE rodzaj 3) jest z nagłówka obrazka tylko przy jego własnej palecie, inaczej kolor 0.
+  `tools/nx_ftp.sh`: `md5sum` w Git Bashu daje `*ścieżka` – push nie wysyłał nowych testów; poprawione,
+  plus `--disable-epsv`. Prawdziwa konsola: 293 ok. Testy PC 527, yuzu 295.
