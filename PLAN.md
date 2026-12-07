@@ -1,0 +1,100 @@
+# Plan: MiniSharpNX – MiniSharp na Nintendo Switch
+
+**Ten plik jest źródłem prawdy o stanie prac – czytaj go na początku każdej sesji i aktualizuj na końcu.**
+Zlecenie użytkownika: [docs/ZLECENIE.md](docs/ZLECENIE.md). Architektura rdzenia: [docs/ARCHITEKTURA.md](docs/ARCHITEKTURA.md).
+Dev log: [docs/DEVLOG.md](docs/DEVLOG.md) (historia MiniSharp2 + wpisy NX od 2026-12-07).
+
+## Zasady pracy
+
+1. Na start sesji przeczytaj ten plik i weź **jeden** punkt z „Następny krok”.
+2. Po każdym punkcie: `tools\test.ps1` (testy PC) i `tools\nx_build.ps1` (build `.nro`) przechodzą → odhacz,
+   1–3 zdania do DEVLOG, commit (repo lokalne, bez zdalnego – dopóki użytkownik nie założy).
+3. Zasada języka bez zmian: **program poprawny w C# działa i u nas** (podzbiór C#, nie dialekt).
+4. Każda zmiana języka idzie z testami (`tests/*.cs` + `expected/`, `tests/errors/`) i – gdy jest co opisać –
+   z rozdziałem w `sdk/docs/` (przykłady z ` ```wynik ` sprawdza `make test`).
+5. Pliki `.cs` bez BOM. Rdzeń (lang/, lib/) bez nagłówków platformy – Switch to tylko `platform/switch` (+ GUI).
+
+## Porównanie: minisharp (v1) i minisharp2 – co bierzemy
+
+| | **minisharp** (`D:\Programowanie\minisharp`, 44 commity) | **minisharp2** (`D:\Programowanie\minisharp2`, 109 commitów) |
+|---|---|---|
+| Budowa | jeden `src/` (compiler.c 3000+ linii, natives.c jedna tabela) | warstwy `lang/ lib/ platform/ app/ modules/`, rejestracja tabel, kompilator w 6 plikach |
+| Język | v2/v3: klasy, dziedziczenie, lambdy, zdarzenia, korutyny, List/Dictionary | wszystko z v1 **plus**: modyfikatory dostępu, `ref`/`out`, parametry domyślne, `int[,]`, `char` = Unicode, `enum`/`struct`, właściwości, przestrzenie nazw z aliasami, `$"..."`, `string.Join`, `Console.ReadLine` (VM się wstrzymuje), Stop, refleksja w C, moduły |
+| Testy | ok. 50 grup | **449 sprawdzeń** (język, błędy, projekty, podpowiedzi, printer, terminal, przykłady z dokumentacji) |
+| Narzędzia | edytor, terminal, graf A i B, web, Help | edytor tekstu + usługa języka, terminal, menu, Help z `sdk/docs` (19 rozdziałów), `app/ui.h` – UI bez libctru („nowa konsola = nowy `platform/<konsola>`”) |
+| Biblioteka | `Audio`, `File`, `Gfx.NewImage`, graf Bolt (`fgraph.c`, `bolt.c`) | brak `Audio` i `File` (zaplanowane), graf jeszcze nieprzeniesiony |
+
+**Decyzja (propozycja, do potwierdzenia przez użytkownika): baza = minisharp2** (commit `50d20ec`) – przeniesiony do
+tego repo w całości oprócz `platform/3ds`, web i Androida. Z minisharp (v1) bierzemy później, z przeglądem:
+`Audio` (wzór `media_3ds.c`), `File.*`, przykłady (`snake`, `particles`, `loch`, `kurs`, `Kosmos`), model grafu Bolt
+(`fgraph.c`, `json.c` – logika bez UI) i treść kursu z `sdk/Help.txt`.
+
+## GUI: borealis czy Dear ImGui – rekomendacja
+
+| | **borealis** (XITRIX) | **Dear ImGui** (+ rozszerzenia) |
+|---|---|---|
+| Język | C++17, układ z XML, NanoVG | C++ (rdzeń ~5 plików), tryb natychmiastowy; z C przez `cimgui` albo cienką warstwę C++ |
+| Wygląd | jak menu systemowe Switcha (listy, karty, ustawienia) | narzędziowy (okna, panele, docking) – da się ostylować |
+| Edytor kodu | **brak** – trzeba pisać od zera | `ImGuiColorTextEdit` (kolorowanie, kursory, zaznaczanie, undo) – podpinamy naszą usługę języka |
+| Edytor grafu (Bolt) | brak | `imgui-node-editor` / `imnodes` – węzły, porty, kable, pan/zoom (lista w *Useful Extensions*) |
+| Edytor map / inspektor (PLAN-ISO) | trudny | naturalny (drzewo sceny, inspektor pól z refleksji) |
+| Dotyk / pad | pad i dotyk jak w systemie, bardzo dobrze | mysz/klawiatura natywnie; pad przez `ImGuiConfigFlags_NavEnableGamepad`, dotyk = mysz (trzeba dopracować przewijanie palcem i większe kontrolki) |
+| Na PC | działa (GLFW) | działa (SDL2/GLFW) – **ten sam edytor na Windows** do pracy i testów |
+| Na Switchu | SDL2/GLFW + OpenGL (deko3d eksperymentalnie) | backend SDL2 + OpenGL ES 3 (`switch-sdl2`, `switch-mesa` z dkp-pacman) albo deko3d |
+
+**Rekomendacja: Dear ImGui** dla edytora (kod, graf, inspektor, Help) – borealis jest świetny do „aplikacji jak z
+systemu”, ale nie ma niczego, co nam najbardziej potrzebne (edytor tekstu z kolorowaniem i edytor węzłów), a nasza
+logika (usługa języka, podpowiedzi, model grafu) i tak jest w C. Z borealisa można ewentualnie wziąć styl
+(kolory, fonty, wielkość pól pod palec). Gry rysują przez `GfxBackend` (lib/gfx.h) – ten sam backend SDL2/GL co ImGui,
+ale niezależnie od niego. Istniejące `app/` (edytor rysowany przez `ui.h`) zostaje jako zapas i do testów logiki.
+**Do decyzji użytkownika** przed etapem N3.
+
+## Etapy
+
+### N0 – start (2026-12-07)
+- [x] Przegląd minisharp i minisharp2, porównanie i rekomendacja GUI (wyżej).
+- [x] Repo `D:\Programowanie\minisharpNx` (lokalne git), import minisharp2 `50d20ec` bez 3DS/web/Android.
+- [x] gcc z MSYS2 (`mingw-w64-x86_64-gcc`) – `tools\test.ps1`: 449 ok.
+- [ ] Minimalny host Switcha `platform/switch/main_switch.c` (konsola libnx: A = `main.cs`, X = testy z karty,
+      `tests/auto` = testy przy starcie i wyjście, Stop = + i − razem, `Console.ReadLine` przez swkbd), `make switch`
+      / `tools\nx_build.ps1` → `build/MiniSharpNX.nro`; `tools/nx_tests.sh prepare|compare <sd>`.
+- [ ] Testy języka w emulatorze (yuzu EA 4176: `yuzu-cmd.exe build\MiniSharpNX.nro`) – wynik zgodny z PC.
+
+### N1 – język (najpierw; zasada: poprawny C# działa i u nas)
+Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
+1. [ ] **Przeciążanie operatorów** (`public static Vector2 operator +(Vector2 a, Vector2 b)`) – potrzebne do 2.
+2. [ ] **`Vector2` / `Vector3`** jako `struct` w bibliotece (decyzja z MiniSharp2), napisane w MiniSharpie
+       (`ms_register_source`), operatory, `magnitude`, `normalized`, `Distance`, `Lerp`, `Dot`; rozdział dokumentacji.
+3. [ ] **Wyjątki**: `throw`, `try`/`catch`/`finally`, `Exception` z `Message`; błędy VM (indeks poza zakresem,
+       `null`, dzielenie przez 0) jako wyjątki do złapania (`IndexOutOfRangeException`, `NullReferenceException`…).
+4. [ ] **Własne generyki**: `class Stos<T>`, metody `T Max<T>(...)` (bez ograniczeń `where` na start).
+5. [ ] **Mini LINQ** na `List`/tablicach: `Where Select OrderBy OrderByDescending First FirstOrDefault Any All Count
+       Sum Min Max ToList ToArray` (zachłannie, bez leniwego `IEnumerable`).
+6. [ ] **Dopasowanie wzorców**: `case Boss b:`, `case int n when n > 5:`, wyrażenie `switch` (`x switch { ... }`).
+7. [ ] Typy liczbowe na 64-bitowym Switchu: prawdziwy `double` (dziś alias `float`), `long`; `byte` (pliki binarne).
+       **Do decyzji**: `double` jako osobny typ zmienia wyniki wypisywania i testy – zgoda użytkownika potrzebna.
+8. [ ] Drobne: inicjalizatory obiektów `new X { a = 1 }`, `params`, krotki `(int, int)`, `nameof`, `StringBuilder`,
+       `string.Format` i `{x:F2}` w `$""`, `Console.ReadKey`/`CursorVisible`, sortowanie napisów po polsku.
+9. [ ] Biblioteka: `File`/`Directory`/`Path` (z `stdio`), potem `Audio` (logika w `lib/`, backend platformy).
+
+### N2 – platforma Switch (ekran, wejście, dźwięk)
+- [ ] Backend `GfxBackend` na Switchu (SDL2 + OpenGL ES przez `switch-sdl2`/`switch-mesa`, albo deko3d) –
+      `Gfx.Layout(Layout.Fill)` = 1280×720, dwa ekrany 3DS jako widoki logiczne; czcionka TTF (polskie litery).
+- [ ] `Input`: Joy-Cony / Pro Controller (mapowanie `Btn.*`, `ZL`/`ZR`, gałki), dotyk w trybie przenośnym.
+- [ ] Testy na PC dalej przez `swgfx` (hash obrazu).
+
+### N3 – edytor (po decyzji GUI)
+- [ ] Warstwa GUI (ImGui: SDL2 + GL na PC i Switchu), okno kodu z `ImGuiColorTextEdit` + usługa języka
+      (`lang/service.h`: kolory, podpowiedzi, sygnatury, błędy z linią), pliki/projekty, Run, terminal, Help z `sdk/docs`.
+- [ ] Klawiatura: USB/BT na Switchu, swkbd, ekranowa (dotyk).
+- [ ] Edytor grafu Bolt (`imgui-node-editor`), model i generator w C (`graph/`).
+
+## Do decyzji użytkownika
+- Baza minisharp2 (propozycja wyżej) – potwierdzić.
+- GUI: ImGui (rekomendacja) czy borealis.
+- `double` jako prawdziwy typ 64-bitowy (N1.7).
+- Zdalne repo (GitHub) dla minisharpNx – na razie tylko lokalne.
+
+## Następny krok
+1. Zbudować `.nro`, uruchomić w yuzu, testy przez `tools/nx_tests.sh` (dokończenie N0).
+2. N1.1 przeciążanie operatorów → N1.2 `Vector2`/`Vector3`.

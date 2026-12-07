@@ -1,0 +1,305 @@
+/* MiniSharpNX - the first Nintendo Switch host (libnx text console), like the first 3DS build of MiniSharp2:
+ *   A        run sdmc:/minisharpnx/main.cs (made on the first start); Console output on the screen and in the log,
+ *            Console.ReadLine asks with the system keyboard (swkbd)
+ *   X        the tests from sdmc:/minisharpnx/tests/ (the .cs files there and in errors/, the folders in projects/),
+ *            each result to tests/out/<name>.txt (stdout and errors together, like 2>&1 on the PC);
+ *            tools/nx_tests.sh compares them with tests/expected/ on the PC
+ *   +        quit
+ * + and - held together = the Stop button: a running loop stops with "stopped by the user".
+ * If sdmc:/minisharpnx/tests/auto exists, the tests run at start, the file is removed and the app quits (emulator runs).
+ * Graphics (Gfx) are not drawn yet: a game's Update/Draw run without a screen until + is pressed. The screen layer comes
+ * with the GUI decision (PLAN.md, stage N2). */
+#include <switch.h>
+#include "ms.h"
+#include "lib.h"
+#include "modules.h"
+#include "project.h"
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#define APP_DIR   "sdmc:/minisharpnx"
+#define MAIN_CS   APP_DIR "/main.cs"
+#define LOG_FILE  APP_DIR "/log.txt"
+#define TESTS_DIR APP_DIR "/tests"
+#define OUT_DIR   TESTS_DIR "/out"
+
+#ifndef BUILD_ID
+#define BUILD_ID "?"
+#endif
+
+static PadState g_pad;
+static FILE* g_out;            /* where Console output and errors go besides the screen (log or a test's result file) */
+static int g_screen = 1;       /* 0 while running tests: only the file */
+static int g_tests;
+static FILE* g_in;             /* answers for Console.ReadLine while running the tests (tests/input/<name>.txt) */
+
+/* the game's clock: 60 frames per second, like the PC host, so WaitForSeconds matches */
+static double g_ms;
+static int frame_millis(void) { return (int)g_ms; }
+static u64 g_boot;
+static int real_millis(void) { return (int)(armTicksToNs(armGetSystemTick() - g_boot) / 1000000); }
+
+static int stop_pressed(void) {
+    padUpdate(&g_pad);
+    u64 h = padGetButtons(&g_pad);
+    return (h & HidNpadButton_Plus) && (h & HidNpadButton_Minus);
+}
+
+static void out_write(const char* s) {
+    if (g_screen) { fputs(s, stdout); consoleUpdate(NULL); }
+    if (g_out) fputs(s, g_out);
+}
+
+static char* read_file(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    char* s = (char*)malloc(n + 1);
+    if (!s || fread(s, 1, n, f) != (size_t)n) { fclose(f); free(s); return NULL; }
+    s[n] = 0; fclose(f);
+    return s;
+}
+
+/* Console.ReadLine of a program run by the user: the system keyboard; NULL = cancelled (end of input) */
+static int ask_swkbd(char* out, size_t cap) {
+    SwkbdConfig kbd;
+    if (R_FAILED(swkbdCreate(&kbd, 0))) return 0;
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetHeaderText(&kbd, "Console.ReadLine");
+    Result rc = swkbdShow(&kbd, out, cap);
+    swkbdClose(&kbd);
+    return R_SUCCEEDED(rc);
+}
+
+/* vm_call; Console.ReadLine reads g_in (tests) or asks with the system keyboard */
+static int call(VM* vm, int func) {
+    int r = vm_call(vm, func);
+    while (r == MS_WAIT_INPUT) {
+        char line[1024];
+        if (g_screen) {
+            if (ask_swkbd(line, sizeof line)) { out_write(line); out_write("\n"); r = vm_resume_input(vm, line); }
+            else r = vm_resume_input(vm, NULL);
+        } else if (g_in && fgets(line, sizeof line, g_in)) {
+            line[strcspn(line, "\r\n")] = 0;
+            r = vm_resume_input(vm, line);
+        } else r = vm_resume_input(vm, NULL);       /* a test without answers: like stdin from /dev/null */
+    }
+    return r;
+}
+
+static void run_fail(const char* fmt, const char* a) {
+    char msg[400];
+    snprintf(msg, sizeof msg, fmt, a);
+    out_write(msg);
+    out_write("\n");
+}
+
+/* frames > 0: a fixed number of frames (tests); frames < 0: until + (a program run by the user) */
+static void run(const char* path, int isProject, int frames) {
+    char err[300];
+    Project proj;
+    memset(&proj, 0, sizeof proj);
+    char* src;
+    if (isProject) {
+        if (!project_load(path, &proj, err, sizeof err)) { run_fail("%s", err); return; }
+        src = proj.src; proj.src = NULL;
+    } else {
+        src = read_file(path);
+        if (!src) { run_fail("cannot read %s", path); return; }
+    }
+    Program* p = ms_compile(src, err, sizeof err);
+    free(src);
+    if (!p) {
+        project_map_error(&proj, err, sizeof err);
+        run_fail("compile error: %s", err);
+        project_free(&proj);
+        return;
+    }
+    int si = ms_entry(p, MS_ENTRY_STATIC_INIT), mi = ms_entry(p, MS_ENTRY_MAIN);
+    int up = ms_hook(p, "Update"), dr = ms_hook(p, "Draw");
+    if (mi < 0 && up < 0 && dr < 0) {
+        run_fail("%s", "compile error: line 1: no entry point: add 'static void Main()', 'Update()' or 'Draw()'");
+        ms_free_program(p); project_free(&proj);
+        return;
+    }
+    g_ms = 0;
+    lib_gfx_reset();                            /* no screen yet (lib_set_gfx(NULL)): Gfx draws nothing */
+    VM* vm = vm_new(p);
+    int ok = si < 0 || call(vm, si);
+    if (ok && mi >= 0) ok = call(vm, mi);
+    if (ok && (up >= 0 || dr >= 0)) {
+        if (frames < 0) out_write("(the program runs without a screen for now; + = stop)\n");
+        for (int f = 0; (frames < 0 || f < frames) && ok; f++) {
+            if (frames < 0) {
+                if (!appletMainLoop()) break;
+                padUpdate(&g_pad);
+                if (padGetButtonsDown(&g_pad) & HidNpadButton_Plus) break;
+                consoleUpdate(NULL);            /* waits for the next frame */
+            }
+            g_ms += 1000.0 / 60;
+            lib_input_frame(0, 0, 0, 0);
+            ok = up < 0 || call(vm, up);
+            if (ok) ok = vm_tick_coroutines(vm);
+            lib_time_frame(1.0f / 60);
+            int every = 60 / lib_draw_rate();
+            if (ok && dr >= 0 && f % every == every - 1) { lib_draw_begin(); ok = call(vm, dr); }
+        }
+    }
+    if (!ok && !ms_vm_quit_requested(vm)) {
+        snprintf(err, sizeof err, "%s", ms_vm_error(vm));
+        project_map_error(&proj, err, sizeof err);
+        run_fail("runtime error: %s", err);
+    }
+    vm_free(vm);
+    ms_free_program(p);
+    project_free(&proj);
+}
+
+/* "--frames N" for this test from tests/opcje.txt (copied next to the tests), else 60 like the PC host */
+static int test_frames(const char* name) {
+    int frames = 60;
+    FILE* f = fopen(TESTS_DIR "/opcje.txt", "r");
+    if (!f) return frames;
+    char line[200];
+    size_t nl = strlen(name);
+    while (fgets(line, sizeof line, f)) {
+        const char* a;
+        if (strncmp(line, name, nl) || line[nl] != ' ') continue;
+        if ((a = strstr(line, "--frames "))) frames = atoi(a + 9);
+    }
+    fclose(f);
+    return frames;
+}
+
+static int ends_with(const char* s, const char* end) {
+    size_t a = strlen(s), b = strlen(end);
+    return a >= b && !strcmp(s + a - b, end);
+}
+
+/* runs every .cs in dir (or every subfolder as a project); results go to OUT_DIR/<prefix><name>.txt */
+static int run_dir(const char* dir, const char* prefix, int projects) {
+    DIR* d = opendir(dir);
+    if (!d) return 0;
+    int n = 0;
+    struct dirent* e;
+    while ((e = readdir(d))) {
+        char path[300], name[128], outp[300], inp[300];
+        if (e->d_name[0] == '.') continue;
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(path, &st)) continue;
+        int isDir = S_ISDIR(st.st_mode);
+        if (projects ? !isDir : (isDir || !ends_with(e->d_name, ".cs"))) continue;
+        snprintf(name, sizeof name, "%s", e->d_name);
+        if (!projects) name[strlen(name) - 3] = 0;
+        snprintf(outp, sizeof outp, OUT_DIR "/%s%s.txt", prefix, name);
+        printf("\x1b[6;1H\x1b[2K test %d: %.60s", ++g_tests, name);
+        consoleUpdate(NULL);
+        g_out = fopen(outp, "w");
+        snprintf(inp, sizeof inp, TESTS_DIR "/input/%s.txt", name);
+        g_in = projects ? NULL : fopen(inp, "r");
+        run(path, projects, test_frames(name));
+        if (g_out) { fclose(g_out); g_out = NULL; }
+        if (g_in) { fclose(g_in); g_in = NULL; }
+        n++;
+    }
+    closedir(d);
+    return n;
+}
+
+static int run_tests(void) {
+    mkdir(OUT_DIR, 0777);
+    g_screen = 0;
+    g_tests = 0;
+    consoleClear();
+    printf("Running the tests from " TESTS_DIR "\n(the results are compared on the PC: tools/nx_tests.sh)\n");
+    consoleUpdate(NULL);
+    int n = run_dir(TESTS_DIR, "", 0);
+    n += run_dir(TESTS_DIR "/errors", "error_", 0);
+    n += run_dir(TESTS_DIR "/projects", "", 1);
+    g_screen = 1;
+    return n;
+}
+
+static void ensure_main(void) {
+    FILE* f = fopen(MAIN_CS, "r");
+    if (f) { fclose(f); return; }
+    f = fopen(MAIN_CS, "w");
+    if (!f) return;
+    fputs("class Program\n{\n    static void Main()\n    {\n        Console.WriteLine(\"Hello from MiniSharpNX!\");\n"
+          "        for (int i = 1; i <= 5; i++)\n            Console.WriteLine(i + \" * \" + i + \" = \" + i * i);\n    }\n}\n", f);
+    fclose(f);
+}
+
+static void menu(const char* status) {
+    consoleClear();
+    printf("MiniSharpNX  (" BUILD_ID ")\n\n");
+    printf("  A  run " MAIN_CS "\n");
+    printf("  X  run the tests from " TESTS_DIR "\n");
+    printf("  +  quit\n\n");
+    printf("  (+ and - held = Stop a running program)\n\n");
+    if (status && *status) printf("%s\n", status);
+    consoleUpdate(NULL);
+}
+
+int main(int argc, char** argv) {
+    (void)argc; (void)argv;
+    consoleInit(NULL);
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&g_pad);
+    g_boot = armGetSystemTick();
+    mkdir(APP_DIR, 0777);
+    ensure_main();
+
+    ms_set_clock(frame_millis);
+    lib_set_real_clock(real_millis);
+    ms_set_interrupt(stop_pressed);
+    lib_register_all();
+    modules_register_all();
+    lib_set_output(out_write);
+    ms_register_hook("Update");
+    ms_register_hook("Draw");
+
+    FILE* autof = fopen(TESTS_DIR "/auto", "r");
+    if (autof) {                                    /* the emulator runs: the tests at once, then quit */
+        fclose(autof);
+        remove(TESTS_DIR "/auto");
+        run_tests();
+        consoleExit(NULL);
+        return 0;
+    }
+
+    char status[200] = "";
+    menu(status);
+    while (appletMainLoop()) {
+        padUpdate(&g_pad);
+        u64 down = padGetButtonsDown(&g_pad);
+        if (down & HidNpadButton_Plus) break;
+        if (down & HidNpadButton_A) {
+            consoleClear();
+            g_out = fopen(LOG_FILE, "w");
+            run(MAIN_CS, 0, -1);
+            if (g_out) { fclose(g_out); g_out = NULL; }
+            printf("\n(A = back to the menu)\n");
+            consoleUpdate(NULL);
+            while (appletMainLoop()) {
+                padUpdate(&g_pad);
+                if (padGetButtonsDown(&g_pad) & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) break;
+                consoleUpdate(NULL);
+            }
+            status[0] = 0;
+            menu(status);
+        } else if (down & HidNpadButton_X) {
+            int n = run_tests();
+            if (n) snprintf(status, sizeof status, "%d tests run, results in " OUT_DIR, n);
+            else snprintf(status, sizeof status, "no tests in " TESTS_DIR " (sh tools/nx_tests.sh prepare <sd>)");
+            menu(status);
+        }
+        consoleUpdate(NULL);
+    }
+    consoleExit(NULL);
+    return 0;
+}

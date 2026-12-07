@@ -1,0 +1,74 @@
+#---------------------------------------------------------------------------------
+# MiniSharpNX for Nintendo Switch (devkitPro / devkitA64 + libnx). Called from the top Makefile: `make switch`
+# -> build/MiniSharpNX.nro. Needs DEVKITPRO (Windows: see CLAUDE.md).
+#---------------------------------------------------------------------------------
+.SUFFIXES:
+
+ifeq ($(strip $(DEVKITPRO)),)
+$(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
+endif
+
+TOPDIR ?= $(abspath $(CURDIR)/../..)
+include $(DEVKITPRO)/libnx/switch_rules
+
+TARGET   := MiniSharpNX
+# the core layers + this platform (file names must be unique across the folders: the objects go into one directory)
+MODDIRS  := modules $(patsubst $(TOPDIR)/%/,%,$(wildcard $(TOPDIR)/modules/*/))
+SOURCES  := lang lib graph app $(MODDIRS) platform/switch
+BUILD    := build/objnx
+
+GIT_ID     ?= $(shell git -C $(TOPDIR) rev-parse --short HEAD 2>/dev/null)$(shell git -C $(TOPDIR) diff --quiet HEAD -- 2>/dev/null || echo +)
+BUILD_TIME ?= $(shell date +"%Y-%m-%d %H:%M")
+export GIT_ID BUILD_TIME
+BUILD_ID   := $(GIT_ID), $(BUILD_TIME)
+APP_TITLE  := MiniSharpNX
+APP_AUTHOR := MariuszOnik
+APP_VERSION := $(GIT_ID)
+
+ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+CFLAGS   := -g -Wall -O2 -ffunction-sections -std=gnu11 $(ARCH)
+CFLAGS   += $(INCLUDE) -D__SWITCH__ -DBUILD_ID='"$(BUILD_ID)"'
+ASFLAGS  := -g $(ARCH)
+LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LIBS     := -lnx -lm
+LIBDIRS  := $(PORTLIBS) $(LIBNX)
+
+ifneq ($(notdir $(BUILD)),$(notdir $(CURDIR)))
+
+export OUTPUT   := $(TOPDIR)/build/$(TARGET)
+export VPATH    := $(foreach dir,$(SOURCES),$(TOPDIR)/$(dir))
+export DEPSDIR  := $(TOPDIR)/$(BUILD)
+
+CFILES          := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(TOPDIR)/$(dir)/*.c)))
+export LD       := $(CC)
+export OFILES   := $(CFILES:.c=.o)
+export INCLUDE  := $(foreach dir,$(SOURCES),-I$(TOPDIR)/$(dir)) \
+                   $(foreach dir,$(LIBDIRS),-I$(dir)/include)
+export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+
+export APP_TITLE APP_AUTHOR APP_VERSION
+export NROFLAGS += --nacp=$(OUTPUT).nacp
+ifneq ($(wildcard $(TOPDIR)/platform/switch/icon.jpg),)
+export NROFLAGS += --icon=$(TOPDIR)/platform/switch/icon.jpg
+else
+export NROFLAGS += --icon=$(LIBNX)/default_icon.jpg
+endif
+
+.PHONY: all clean
+
+all:
+	@mkdir -p $(TOPDIR)/$(BUILD)
+	@rm -f $(OUTPUT).nacp $(TOPDIR)/$(BUILD)/main_switch.o
+	@$(MAKE) --no-print-directory -C $(TOPDIR)/$(BUILD) -f $(TOPDIR)/platform/switch/Makefile TOPDIR=$(TOPDIR)
+
+clean:
+	@rm -fr $(TOPDIR)/$(BUILD) $(OUTPUT).nro $(OUTPUT).nacp $(OUTPUT).elf
+
+else
+
+$(OUTPUT).nro : $(OUTPUT).elf $(OUTPUT).nacp
+$(OUTPUT).elf : $(OFILES)
+
+-include $(DEPSDIR)/*.d
+
+endif

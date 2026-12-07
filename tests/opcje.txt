@@ -1,0 +1,15 @@
+# Dodatkowe argumenty hosta dla tests/<nazwa>.cs (jak w starym run_tests.sh). Format: nazwa argumenty...
+coroutines --frames 40
+coro_gc --frames 400
+coro_stop --frames 20
+inherit_coro --frames 8
+lambdas2 --frames 8
+kurs_snippets --frames 30
+project_hooks --frames 2
+project_order --frames 1
+console_grid --grid 20x6
+rt_setcursor --grid 10x3
+gfx_draw --frames 1 --hash
+input_frames --frames 30 --press Right@2-6 --press A@3-4 --press B@4 --touch 8-9@120,40
+gfx_image --frames 1 --hash
+gfx_layout --frames 8 --touch 2@40,60 --touch 5@40,60 --hash
