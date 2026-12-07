@@ -250,3 +250,5 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-07: Pierwszy test na prawdziwej konsoli (FW 20.3.0, Atmosphère 1.9.3) przez FTP (`tools/nx_ftp.sh`): 262 ok,
   jak w yuzu. Start przez nxlink: połączenie z PC się nie udało, a host nie zamykał wtedy gniazd – przy wyjściu padł
   systemowy bsdsocket (2162-0002). Poprawka: `socketExit` zawsze, gdy nxlink nie połączył; log mówi o braku połączenia.
+- 2026-12-07: Druga próba przez nxlink po poprawce: log na żywo na PC, aplikacja i konsola zamykają się czysto,
+  wyniki z konsoli przez FTP 262 ok. `nx_ftp.sh push` wysyła tylko zmienione testy (2 s zamiast 50 s).
