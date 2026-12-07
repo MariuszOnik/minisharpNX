@@ -1,6 +1,7 @@
 #!/bin/sh
 # Prawdziwa konsola przez FTP (ftpd na Switchu, adres w CLAUDE.md), bez wyjmowania karty.
-#   sh tools/nx_ftp.sh push   [host:port]   wgrywa build/MiniSharpNX.nro do /switch/ i testy (z plikiem auto) do /minisharpnx/tests/
+#   sh tools/nx_ftp.sh push   [host:port]   wgrywa build/MiniSharpNX.nro do /switch/, plik auto i testy zmienione od
+#                                           ostatniego push do /minisharpnx/tests/ (push-all: wszystkie testy od nowa)
 #   sh tools/nx_ftp.sh pull   [host:port]   pobiera /minisharpnx/tests/out/ i log.txt do build/nxsd/ i porównuje wyniki
 #   sh tools/nx_ftp.sh log    [host:port]   tylko log.txt z konsoli (na ekran)
 # Między push a pull: zamknij ftpd i uruchom MiniSharpNX z Homebrew Menu (testy ruszą same i aplikacja się zamknie),
@@ -11,7 +12,7 @@ U="ftp://$host"
 L=build/nxsd
 
 case $cmd in
-push)
+push|push-all)
     [ -f build/MiniSharpNX.nro ] || { echo "brak build/MiniSharpNX.nro (tools/nx_build.ps1)"; exit 1; }
     rm -rf "$L"; mkdir -p "$L"
     sh tools/nx_tests.sh prepare "$L" > /dev/null
@@ -20,10 +21,19 @@ push)
     for f in $(curl -s --list-only "$U/minisharpnx/tests/out/" 2>/dev/null | tr -d '\r' | sed 's|.*/||'); do    # ftpd podaje pełne ścieżki
         curl -s -Q "DELE /minisharpnx/tests/out/$f" "$U/" > /dev/null
     done
-    (cd "$L" && find minisharpnx -type f) | while read -r f; do
-        curl -s -S --ftp-create-dirs -T "$L/$f" "$U/$f" || echo "nie wgrano: $f"
+    # tylko pliki zmienione od ostatniego push (sumy w build/nxftp.sums; 'push-all' wysyła wszystko od nowa)
+    S=build/nxftp.sums
+    [ "$cmd" = push-all ] && rm -f "$S"
+    touch "$S"
+    (cd "$L" && find minisharpnx -type f ! -name auto | sort | xargs md5sum) > "$S.new"
+    sent=0
+    for f in $(grep -vxF -f "$S" "$S.new" | sed 's/^[0-9a-f]*  //'); do
+        if curl -s -S --ftp-create-dirs -T "$L/$f" "$U/$f"; then sent=$((sent+1))
+        else echo "nie wgrano: $f"; sed -i "\#  $f\$#d" "$S.new"; fi      # następny push spróbuje znowu
     done
-    echo "wgrano: /switch/MiniSharpNX.nro i $(cd "$L" && find minisharpnx -type f | wc -l) plikow testow"
+    mv "$S.new" "$S"
+    curl -s -S --ftp-create-dirs -T "$L/minisharpnx/tests/auto" "$U/minisharpnx/tests/auto"
+    echo "wgrano: /switch/MiniSharpNX.nro, plik auto i $sent zmienionych plikow testow (z $(wc -l < "$S"))"
     ;;
 pull)
     rm -rf "$L/minisharpnx/tests/out"; mkdir -p "$L/minisharpnx/tests/out"
@@ -35,5 +45,5 @@ pull)
     sh tools/nx_tests.sh compare "$L"
     ;;
 log) curl -s -S "$U/minisharpnx/log.txt" ;;
-*) echo "usage: $0 push|pull|log [host:port]"; exit 2 ;;
+*) echo "usage: $0 push|push-all|pull|log [host:port]"; exit 2 ;;
 esac
