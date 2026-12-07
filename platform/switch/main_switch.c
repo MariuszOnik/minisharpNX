@@ -72,18 +72,23 @@ static void log_open(void) {
     struct stat st;
     if (!stat(LOG_FILE, &st) && st.st_size > LOG_MAX) { remove(APP_DIR "/log.old.txt"); rename(LOG_FILE, APP_DIR "/log.old.txt"); }
     g_log = fopen(LOG_FILE, "a");
-    if (__nxlink_host.s_addr && R_SUCCEEDED(socketInitializeDefault())) g_nxlink = nxlinkConnectToHost(false, true) >= 0;
+    /* sockets only while nxlink is connected: left open at exit they crash the system's bsdsocket module (2162-0002) */
+    if (__nxlink_host.s_addr && R_SUCCEEDED(socketInitializeDefault())) {
+        g_nxlink = nxlinkConnectToHost(false, true) >= 0;
+        if (!g_nxlink) socketExit();
+    }
     char head[160];
     time_t now = time(NULL);
     struct tm* t = localtime(&now);
     snprintf(head, sizeof head, "\n===== MiniSharpNX %s, start %04d-%02d-%02d %02d:%02d:%02d%s =====\n", BUILD_ID,
-             t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, g_nxlink ? " (nxlink)" : "");
+             t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec,
+             g_nxlink ? " (nxlink)" : __nxlink_host.s_addr ? " (nxlink: no connection to the PC - firewall?)" : "");
     log_write(head);
 }
 static void log_close(void) {
     log_write("===== exit =====\n");
     if (g_log) { fclose(g_log); g_log = NULL; }
-    if (g_nxlink) socketExit();
+    if (g_nxlink) { fflush(stderr); socketExit(); g_nxlink = 0; }
 }
 
 static char* read_file(const char* path) {

@@ -247,3 +247,6 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-07: Decyzja: backend grafiki SDL2 (`SDL_Renderer` + ImGui `sdlrenderer2`). Host Switcha: log sesji
   `sdmc:/minisharpnx/log.txt` dopisywany i od razu zapisywany (awaryjnie po crashu), przy starcie przez `nxlink -s`
   to samo idzie na żywo na PC (stderr; ekran zostaje) – `tools\nx_link.ps1`. Yuzu 262 ok.
+- 2026-12-07: Pierwszy test na prawdziwej konsoli (FW 20.3.0, Atmosphère 1.9.3) przez FTP (`tools/nx_ftp.sh`): 262 ok,
+  jak w yuzu. Start przez nxlink: połączenie z PC się nie udało, a host nie zamykał wtedy gniazd – przy wyjściu padł
+  systemowy bsdsocket (2162-0002). Poprawka: `socketExit` zawsze, gdy nxlink nie połączył; log mówi o braku połączenia.
