@@ -97,12 +97,27 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Actions (`.github/workflows/build.yml`): testy PC, `.nro`, przy pushu na `main` wydanie `build-<nr>` jako najnowsze
   (`/releases/latest`). Po pushu sprawdź, czy build przeszedł (API: `/repos/MariuszOnik/minisharpNX/actions/runs`).
 
-## Do decyzji użytkownika
-- GUI: ImGui (rekomendacja) czy borealis.
-- `double` (N1.7) – propozycja „łagodna”: prawdziwy 64-bitowy `double`, `Math.*` zwraca `double` jak w C#, `Mathf`
+- 2026-12-07: **`double` – wariant „łagodny” zatwierdzony** (N1.7, realizacja po LINQ): prawdziwy 64-bitowy `double`, `Math.*` zwraca `double` jak w C#, `Mathf`
   zostaje `float`; literał bez `f` przypisany do `float` dalej działa (`float x = 0.5;` – ułatwienie MiniSharpa),
   `float y = Math.Sin(a);` = czytelny błąd z podpowiedzią `(float)` / `Mathf.Sin`. Wypisywanie `double` jak w .NET
-  (`0.1 + 0.2` → `0.30000000000000004`) – część testów i przykładów do poprawy. Czeka na odpowiedź użytkownika.
+  (`0.1 + 0.2` → `0.30000000000000004`) – część testów i przykładów do poprawy.
+
+## Do decyzji użytkownika
+- GUI: Dear ImGui (rekomendacja) czy borealis – użytkownik jeszcze nie odpowiedział; potrzebne dopiero w N2/N3.
+
+## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
+- Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`, ostatni build CI: `build-1` (wszystko zielone).
+- Testy PC: 449 ok (`tools\test.ps1`). Switch w yuzu: 253 ok, 6 testów hosta pominiętych (`tools/nx_tests.sh`).
+- Host Switcha to na razie tylko konsola tekstowa libnx (`platform/switch/main_switch.c`): bez grafiki i wejścia
+  dla gier – to etap N2. Etap N0 zamknięty.
+- Środowisko: gcc doinstalowany w `C:\msys64\mingw64` (pacman); `gh` nie jest zainstalowany – stan CI przez `curl` do API.
+  Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
+- Tryb auto Claude Code bywał niedostępny (serwer bez werdyktu) – wtedy poprosić użytkownika o Shift+Tab.
 
 ## Następny krok
-1. N1.1 przeciążanie operatorów → N1.2 `Vector2`/`Vector3`.
+1. **N1.1 przeciążanie operatorów** (`public static T operator +(T a, T b)`, też `- * / == != < >` i jednoargumentowy `-`)
+   w klasach i `struct`: parser (`TK_OPERATOR`), kompilator – wybór przeciążenia, gdy lewy/prawy operand to typ
+   użytkownika (`comp_expr.c`), printer, codeindex; testy `tests/operators.cs` + błędy `tests/errors/op_*`; rozdział
+   „Dla zaawansowanych” w `sdk/docs/14-enum-i-struct.md` albo nowy rozdział. Zanim zaczniesz: przeczytaj, jak
+   `comp_expr.c` kompiluje `E_BINARY` i jak `struct` jest kopiowany.
+2. N1.2 `Vector2`/`Vector3` jako `struct` w MiniSharpie (`ms_register_source` w `lib/`), z operatorami z N1.1.
