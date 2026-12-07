@@ -1,0 +1,1 @@
+compile error: line 3: {x,N} in $"..." needs a whole number N, e.g. {name,10} or {score,-5}

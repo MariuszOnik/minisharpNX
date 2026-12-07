@@ -525,14 +525,25 @@ static Expr* parse_interp(P* p, Token* t) {
         FLUSH();
         const char* hs = s + 1, *he = skip_hole(hs) - 1;          /* he: the closing '}' */
         int d = 0;                                                /* {x:F2} and {x,5}: a ':' or ',' outside brackets */
+        const char* xe = he, *alignAt = NULL, *fmtAt = NULL;
         for (const char* q = hs; q < he; q++) {
             if (*q == '"' || *q == '\'' || (*q == '$' && q[1] == '"')) break;   /* a string in the hole: keep it simple */
             if (*q == '(' || *q == '[' || *q == '{') d++;
             else if (*q == ')' || *q == ']' || *q == '}') d--;
-            else if (d == 0 && (*q == ':' || *q == ','))
-                fail(p->c, t->line, "formats like {x:F2} or {x,5} in $\"...\" are not supported yet; for a condition use parentheses: {(a ? b : c)}");
+            else if (d == 0 && *q == ',' && !alignAt) { alignAt = q + 1; xe = q; }
+            else if (d == 0 && *q == '?' && q[1] != '.' && q[1] != '?' && q[-1] != '?' && !alignAt)
+                fail(p->c, t->line, "a condition in $\"...\" needs parentheses: {(a ? b : c)} (a ':' there starts a format like {x:F2})");
+            else if (d == 0 && *q == ':') { fmtAt = q + 1; if (!alignAt) xe = q; break; }
         }
-        int nt; Token* toks = lex(p->c, hs, he, t->line, &nt);
+        int align = 0;
+        if (alignAt) {
+            char* ae;
+            align = (int)strtol(alignAt, &ae, 10);
+            while (*ae == ' ') ae++;
+            if (ae == alignAt || (ae != he && !(fmtAt && ae == fmtAt - 1)))
+                fail(p->c, t->line, "{x,N} in $\"...\" needs a whole number N, e.g. {name,10} or {score,-5}");
+        }
+        int nt; Token* toks = lex(p->c, hs, xe, t->line, &nt);
         if (nt == 1) fail(p->c, t->line, "empty {} in $\"...\"; write {{}} for the braces themselves");
         P sub; memset(&sub, 0, sizeof sub);
         sub.c = p->c; sub.t = toks; sub.n = nt; sub.inInterface = p->inInterface;
@@ -540,6 +551,19 @@ static Expr* parse_interp(P* p, Token* t) {
         if (!at(&sub, TK_EOF)) fail(p->c, t->line, "unexpected '%.*s' in {...} of $\"...\"", peek(&sub)->len, peek(&sub)->start);
         p->nlambdas += sub.nlambdas;
         p->sawYield |= sub.sawYield;
+        if (alignAt || fmtAt) {                                   /* string.__Fmt(x, "F2", align) */
+            Expr* call = mkexpr(p, E_CALL, t->line);
+            Expr* mem = mkexpr(p, E_MEMBER, t->line);
+            mem->a = mkexpr(p, E_NAME, t->line); mem->a->name = "string"; mem->a->nlen = 6;
+            mem->name = "__Fmt"; mem->nlen = 5;
+            call->a = mem;
+            Expr* fs = mkexpr(p, E_STRING, t->line);
+            fs->name = fmtAt ? fmtAt : ""; fs->nlen = fmtAt ? (int)(he - fmtAt) : 0;
+            Expr* al = mkexpr(p, E_INT, t->line); al->ival = align;
+            call->args = (Expr**)nw(p, 3 * sizeof(Expr*));
+            call->args[0] = h; call->args[1] = fs; call->args[2] = al; call->nargs = 3;
+            h = call;
+        }
         e->args = (Expr**)arena_grow(p->c->A, e->args, e->nargs, &cap, sizeof(Expr*));
         e->args[e->nargs++] = h;
         s = he + 1;

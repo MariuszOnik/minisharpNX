@@ -233,6 +233,65 @@ Wyniki: 10, 25, 7
 Separator stoi tylko **między** elementami – na końcu nie ma zbędnego przecinka. Zamiast tablicy można też podać
 kilka wartości po przecinku, jak w ostatniej linii.
 
+## Formatowanie liczb: {x:F2} i string.Format
+
+Po dwukropku w `{...}` podajesz **format**, po przecinku – **szerokość** (dodatnia: do prawej, ujemna: do lewej):
+
+```cs
+class Program
+{
+    static void Main()
+    {
+        double cena = 12.5;
+        int punkty = 255;
+        Console.WriteLine($"Cena: {cena:F2} zł");
+        Console.WriteLine($"[{punkty,5}] [{punkty,-5}] [{punkty:X2}] [{7:D3}]");
+        Console.WriteLine($"{1234567:N0} {0.256:P1}");
+        Console.WriteLine(string.Format("{0} ma {1} pkt", "Ala", punkty));
+        Console.WriteLine(cena.ToString("0.000"));
+    }
+}
+```
+
+```wynik
+Cena: 12.50 zł
+[  255] [255  ] [FF] [007]
+1,234,567 25.6 %
+Ala ma 255 pkt
+12.500
+```
+
+- `F2` – dwa miejsca po kropce (zaokrągla), `N0` – z przecinkami co trzy cyfry, `P1` – procenty.
+- `D3` – co najmniej 3 cyfry (`007`), `X2` – szesnastkowo (`FF`), `E2` – notacja naukowa.
+- Własny wzór: `0` to cyfra zawsze, `#` – cyfra, jeśli potrzebna: `"0.00"`, `"#,##0"`.
+- Warunek w `{...}` zapisz w nawiasach: `{(zycie > 0 ? "żyje" : "koniec")}` – sam dwukropek zaczyna format.
+
+## StringBuilder – długi tekst z wielu kawałków
+
+```cs
+using System.Text;
+
+class Program
+{
+    static void Main()
+    {
+        var sb = new StringBuilder();
+        for (int i = 1; i <= 5; i++) sb.Append(i).Append(' ');
+        sb.Append('!', 3);
+        Console.WriteLine(sb.ToString());
+        Console.WriteLine(sb.Length);
+    }
+}
+```
+
+```wynik
+1 2 3 4 5 !!!
+13
+```
+
+Sklejanie `s = s + x` w długiej pętli za każdym razem kopiuje cały tekst. `StringBuilder` zbiera kawałki
+i skleja je raz – w `ToString()`. Ma `Append`, `AppendLine`, `Insert`, `Clear` i `Length`.
+
 ## Pusty napis i null
 
 `""` to napis bez znaków (`Length` równe 0). `null` to brak napisu – na nim nie da się wywołać metody.

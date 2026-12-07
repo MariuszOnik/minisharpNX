@@ -1,1 +1,1 @@
-compile error: line 1: formats like {x:F2} or {x,5} in $"..." are not supported yet; for a condition use parentheses: {(a ? b : c)}
+compile error: line 1: a condition in $"..." needs parentheses: {(a ? b : c)} (a ':' there starts a format like {x:F2})

@@ -740,6 +740,15 @@ Type* compile_call(C* c, Expr* e) {
         { Type* rt; if (call_extension(c, e, &rt)) return rt; }        /* list.Where(...): an extension method */
         Type* t = compile_expr(c, f->a);
         c->line = e->line;
+        if (namecs(f->name, f->nlen, "ToString") && e->nargs == 1 && type_isnum(t)) {
+            int ni = native_index("string", "__Fmt");          /* 255.ToString("X2"), x.ToString("F2") */
+            if (ni < 0) cfail(c, e->line, "'ToString(format)' is not available here");
+            expr_to(c, e->args[0], &tString, e->args[0]->line, "format of ToString");
+            c->line = e->line;
+            emit_op1(c, OP_ICONST, 0);
+            emit_op2(c, OP_CALLN, ni, 3);
+            return &tString;
+        }
         if (namecs(f->name, f->nlen, "ToString") && e->nargs == 0 && t->k != T_VOID) {
             if (t->k == T_STRING) emit_op1(c, OP_NULLCHK, 0);
             emit_tostr(c, t, 0, e->line);
