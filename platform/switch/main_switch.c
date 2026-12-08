@@ -339,15 +339,35 @@ static void ensure_example(void) {
    but an edited one stays */
 #define STR_(x) #x
 #define STR(x) STR_(x)
-__asm__(".section .rodata\n.global ex_iso\n.balign 16\nex_iso:\n.incbin \"" STR(EX_DIR) "/IsoMiasto/Program.cs\"\n"
-        ".global ex_iso_end\nex_iso_end:\n.byte 0\n.text\n");
-extern const char ex_iso[], ex_iso_end[];
+#define EX_FILE(sym, file) \
+    __asm__(".section .rodata\n.global " #sym "\n.balign 16\n" #sym ":\n.incbin \"" STR(EX_DIR) "/" file "\"\n" \
+            ".global " #sym "_end\n" #sym "_end:\n.byte 0\n.text\n"); \
+    extern const char sym[], sym##_end[];
+EX_FILE(ex_iso, "IsoMiasto/Program.cs")
+EX_FILE(ex_isog, "IsoMiastoGrafika/Program.cs")
+EX_FILE(ex_isog_png, "IsoMiastoGrafika/miasto.png")
+EX_FILE(ex_isog_lic, "IsoMiastoGrafika/Licencja-Kenney.txt")
+static const struct { const char* folder; const char* name; const char* data; const char* end; } EXAMPLES[] = {
+    { "IsoMiasto", "Program.cs", ex_iso, ex_iso_end },
+    { "IsoMiastoGrafika", "Program.cs", ex_isog, ex_isog_end },
+    { "IsoMiastoGrafika", "miasto.png", ex_isog_png, ex_isog_png_end },
+    { "IsoMiastoGrafika", "Licencja-Kenney.txt", ex_isog_lic, ex_isog_lic_end },
+};
 static void ensure_builtin_examples(void) {
     struct stat st;
-    if (!stat(APP_DIR "/IsoMiasto", &st)) return;
-    mkdir(APP_DIR "/IsoMiasto", 0777);
-    FILE* f = fopen(APP_DIR "/IsoMiasto/Program.cs", "wb");
-    if (f) { fwrite(ex_iso, 1, (size_t)(ex_iso_end - ex_iso), f); fclose(f); }
+    char dir[256], path[512];
+    const char* fresh = "";             /* the folder made in this run: its files are written */
+    for (size_t i = 0; i < sizeof EXAMPLES / sizeof EXAMPLES[0]; i++) {
+        snprintf(dir, sizeof dir, APP_DIR "/%s", EXAMPLES[i].folder);
+        if (strcmp(fresh, EXAMPLES[i].folder)) {
+            if (!stat(dir, &st)) continue;
+            mkdir(dir, 0777);
+            fresh = EXAMPLES[i].folder;
+        }
+        snprintf(path, sizeof path, "%s/%s", dir, EXAMPLES[i].name);
+        FILE* f = fopen(path, "wb");
+        if (f) { fwrite(EXAMPLES[i].data, 1, (size_t)(EXAMPLES[i].end - EXAMPLES[i].data), f); fclose(f); }
+    }
 }
 
 /* the menu: the list of app/files.c (projects first, then programs) with the chosen one marked */

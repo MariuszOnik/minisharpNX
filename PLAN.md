@@ -116,8 +116,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
       jednym ekranie = `Layout.Fill` (`layoutKind = -1`, swgfx z dwoma ekranami bez zmian). `Gfx.Triangle`, `Gfx.Quad`
       (`GfxBackend.triangles`, swgfx wypełnia programowo). Moduł **`Iso`** (`modules/iso/iso.c`: `IsoWorld`/`IsoObject`
       w C# nad `__Iso.*`, `DrawBox` = góra + dwie ściany w odcieniach), test `tests/iso_world.cs`, rozdział 30,
-      przykład `sdk/examples/IsoMiasto` (wbudowany w `.nro`, zapisywany na kartę, gdy brak folderu). Jeszcze nie: dźwięk,
-      sprajty w iso (rysowanie po swojemu przez `Sort()` + `ToScreen` już jest).
+      przykład `sdk/examples/IsoMiasto` (wbudowany w `.nro`, zapisywany na kartę, gdy brak folderu). Jeszcze nie: dźwięk.
+- [x] Sprajty w iso (2026-12-08): przykład `sdk/examples/IsoMiastoGrafika` – arkusz `miasto.png` (7×8 komórek 132×128,
+      składa go `tools/kenney_atlas.py` z paczek Kenney CC0 w `D:\Programowanie\assets`), budynki z parteru + pięter
+      (co 36 px) + dachu, auta jeżdżą po ulicach z wyborem skrętu na skrzyżowaniach; `IsoMiasto` (klocki) zostaje jako
+      wzorzec. Wbudowane przykłady w `main_switch.c` to tabela `EXAMPLES` (makro `EX_FILE`, też pliki binarne).
 - [ ] Backend `GfxBackend` na Switchu i PC: **SDL2 + `SDL_Renderer`** (decyzja 2026-12-07) –
       **jeden ekran** 1280×720 (`Gfx.Layout(Layout.Fill)`; decyzja 2026-12-07: bez dwóch ekranów 3DS i widoków logicznych); czcionka TTF (polskie litery).
 - [ ] `Audio` (logika w `lib/`, dźwięk przez SDL2) – przeniesione z N1.10.

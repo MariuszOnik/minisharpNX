@@ -57,6 +57,12 @@ foreach (IsoObject o in swiat.Sort())       // od najdalszego do najbliższego
 
 `o.Tag` to Twoje pole na cokolwiek (np. obrazek albo obiekt postaci), `o.Color` – kolor klocka.
 
+Kafelki z gotowych paczek (np. darmowe Kenney: kafelek 132 × 66 px na wierzchu) pasują do świata
+`new IsoWorld(66, 0.5f, 45, wysokośćPiętra)`: wtedy jeden kafelek świata to dokładnie jeden obrazek. Bliższy
+(dolny) róg kafelka `x, y` to `swiat.ToScreen(x, y, 0)` – od niego liczysz, gdzie położyć obrazek, a przy
+`swiat.Zoom` mnożysz przesunięcia przez zoom i podajesz go jako skalę (`Gfx.ImagePart(..., x, y, swiat.Zoom)`).
+Wiele obrazków w jednym pliku (arkusz) i budynki składane z pięter pokazuje przykład `IsoMiastoGrafika`.
+
 ## Kamera i dotyk
 
 - `swiat.CameraX`, `swiat.CameraY` – gdzie na ekranie jest punkt (0, 0, 0) świata; zmieniaj je, żeby kamera szła za graczem.
@@ -66,7 +72,8 @@ foreach (IsoObject o in swiat.Sort())       // od najdalszego do najbliższego
   piętra w pikselach. `new IsoWorld()` to właśnie te wartości.
 
 Klocki nie mogą na siebie nachodzić: dwa obiekty w tym samym miejscu nie wiedzą, który jest z przodu. Pełny przykład
-z miastem i chodzącymi ludźmi: `IsoMiasto` w przykładach.
+z miastem i chodzącymi ludźmi: `IsoMiasto` w przykładach (kolorowe klocki), to samo z obrazkami i jeżdżącymi autami:
+`IsoMiastoGrafika`.
 
 > **Dla zaawansowanych:** `swiat.Sort()` sortuje tylko to, co widać na ekranie, a `swiat.Pairs` mówi, ile par
 > obiektów porównano w ostatnim sortowaniu – dobry licznik, gdy gra zwalnia. Sortowanie to algorytm z Isometric 2.5D
