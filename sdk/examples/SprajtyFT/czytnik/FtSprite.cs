@@ -22,6 +22,7 @@ class FtCollection
     public int Frames, Dirs;
     public bool Packed;             // typ '2' – dane były spakowane
     public FtImage[] Images;        // Frames * Dirs * 4, null = pusty obrazek
+    public int MinX, MinY, CellW, CellH;    // po Sheet(): komórka arkusza i gdzie w niej jest punkt (0, 0) klatki
 
     public FtImage Get(int frame, int dir, int layer)
     {
@@ -42,6 +43,7 @@ class FtCollection
             if (im.Y + im.H > maxY) maxY = im.Y + im.H;
         }
         int cw = Math.Max(maxX - minX, 1), ch = Math.Max(maxY - minY, 1);
+        MinX = minX; MinY = minY; CellW = cw; CellH = ch;
         width = cw * Frames;
         height = ch * Dirs;
         byte[] sheet = new byte[width * height * 4];
@@ -78,6 +80,11 @@ class FtSprite
 {
     public List<string> Animations = new List<string>();
     public List<FtCollection> Collections = new List<FtCollection>();
+    // Pudełko sortowania zapisane w pliku (jednostki świata FT: 6 px w bok, 3 px w dół, 7 px w górę na jednostkę;
+    // w MiniSharpie to rzut new IsoWorld(6, 0.5f, 45, 7)). Y FT idzie w górę. Obiekt stoi w rogu (0, 0, 0) pudełka,
+    // a obrazek klatki rysuje się w: ekran(róg) + (im.X, im.Y) - (OffsetX, OffsetY). Zob. Pomoc, rozdział 32.
+    public int BoxX, BoxY, BoxZ;
+    public int OffsetX, OffsetY;
 
     public static FtSprite Load(string path)
     {
@@ -91,8 +98,10 @@ class FtSprite
     {
         Expect(r, "<sprite>\0");
         r.ReadInt16();
-        r.ReadBytes(3);                                  // rozmiar obiektu w świecie gry
-        r.ReadInt32(); r.ReadInt32();                    // przesunięcie
+        BoxZ = r.ReadByte(); BoxY = r.ReadByte(); BoxX = r.ReadByte();   // pudełko obiektu w świecie FT (y = w górę)
+        // przesunięcie obrazka; FreeFT odejmuje od niego worldToScreen(BoxX, 0, BoxZ) = (6 (x - z), 3 (x + z) - 7 y)
+        OffsetX = r.ReadInt32() - 6 * (BoxX - BoxZ);
+        OffsetY = r.ReadInt32() - 3 * (BoxX + BoxZ);
         r.ReadBytes(3);
         int animCount = r.ReadInt32();
         for (int i = 0; i < animCount; i++)

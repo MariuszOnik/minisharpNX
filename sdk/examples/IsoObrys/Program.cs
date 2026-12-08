@@ -1,28 +1,29 @@
-// IsoObrys - ustawianie pudelek sortowania dla sprajtow izometrycznych (meta dane arkusza).
+// IsoObrys - pudelka sortowania dla sprajtow izometrycznych (meta dane w iso.json). Poradnik: Pomoc, rozdzial 32.
+//
 // Sortowanie glebokosci (modul Iso) widzi tylko pudelka. Zeby nic nie migalo, pudelko musi obejmowac caly obrazek:
-// tu widac obrys pudelka na sprajcie i mozna go dopasowac. Wynik: <arkusz>.iso.json obok obrazka.
+// tu widac obrys pudelka na sprajcie i mozna go dopasowac. Dziala z kazdym rzutem (Kenney 2:1 pod 45 stopniami,
+// Fallout i inne): rzut ustawiasz tak, zeby niebieski romb lezal na narysowanym kafelku.
+//
+// Grafiki: wszystkie *.png z folderu "obrazy" obok tego programu (gdy go nie ma: ../IsoMiastoGrafika).
+// Kazdy obrazek to jeden sprajt albo arkusz (siatka komorek: pola "Komorka szer./wys.").
+// Wynik: iso.json w folderze z grafikami - jeden plik na caly folder.
 //
 // Sterowanie (PC w nawiasach):
-//   L / R (Q / W)          poprzednia / nastepna komorka arkusza
+//   L / R (Q / W)          poprzedni / nastepny sprajt (komorki arkusza, potem kolejne obrazki)
+//   ZL + L / R (1 + Q / W) poprzedni / nastepny obrazek
 //   gora / dol             wybor pola,  lewo / prawo = zmiana (trzymaj ZL (1) = 10x wiekszy krok)
-//   palec / mysz           przeciaganie = przesuwa kotwice (caly obrys razem z nia)
+//   palec / mysz           przeciaganie = przesuwa kotwice (caly obrys razem z nia), stukniecie w liste = wybor pola
 //   B (Z) kopiuj pudelko,  Y (A) wklej,  ZR (2) + Y = wklej do reszty rzedu arkusza
-//   A (X) podglad 3x3 (ten sam sprajt na sasiednich kafelkach, w kolejnosci sortowania)
-//   X (S) zapisz
-//
-// Jak uzyc w grze (dane jednej komorki k):
-//   IsoObject o = swiat.Add(x + k.DX, y + k.DY, k.Z, k.SX, k.SY, k.SZ);
-//   Vector2 p = swiat.ToScreen(o.X - k.DX, o.Y - k.DY, 0);
-//   Gfx.ImagePart(arkusz, ..., p.x - k.KotwicaX * zoom, p.y - k.KotwicaY * zoom, zoom);
-
+//   A (X) podglad 3x3,     X (S) zapisz
 using Iso;
 
-class Sprajt
+// ---- meta dane (iso.json): te same klasy skopiuj do gry, zob. Pomoc, rozdzial 32 ----
+class IsoSprajt
 {
-    public int Komorka { get; set; }
-    public float KotwicaX { get; set; }     // px w komorce: punkt na bliskim rogu kafelka (x, y) na wysokosci 0
+    public int Komorka { get; set; }        // numer komorki arkusza (0 = pierwsza; pojedynczy obrazek ma tylko 0)
+    public float KotwicaX { get; set; }     // px w komorce: punkt, ktory lezy na rogu (x, y) na wysokosci 0
     public float KotwicaY { get; set; }
-    public float DX { get; set; }           // pudelko w kafelkach, wzgledem tego rogu
+    public float DX { get; set; }           // pudelko w kafelkach, wzgledem punktu (x, y, 0)
     public float DY { get; set; }
     public float Z { get; set; }
     public float SX { get; set; }
@@ -30,26 +31,32 @@ class Sprajt
     public float SZ { get; set; }
 }
 
-class Arkusz
+class IsoObraz
 {
-    public string Obraz { get; set; }
-    public int KomorkaSzer { get; set; }
+    public string Plik { get; set; }
+    public int KomorkaSzer { get; set; }    // wielkosc komorki; rowna wielkosci obrazka = pojedynczy sprajt
     public int KomorkaWys { get; set; }
-    public float Kafel { get; set; }        // polowa szerokosci kafelka w px (IsoWorld tileSize)
-    public float JednostkaZ { get; set; }   // ile px na jednostke wysokosci (IsoWorld tileHeight)
-    public List<Sprajt> Sprajty { get; set; }
+    public List<IsoSprajt> Sprajty { get; set; }
+}
+
+class IsoMeta
+{
+    public float Kafel { get; set; }        // IsoWorld: tileSize (polowa szerokosci kafelka w px przy 45 stopniach)
+    public float Proporcja { get; set; }    //           tileRatio (0.5 = rzut 2:1)
+    public float Kat { get; set; }          //           tileAngle (45 = romb)
+    public float JednostkaZ { get; set; }   //           tileHeight (px na jednostke wysokosci)
+    public List<IsoObraz> Obrazy { get; set; }
 }
 
 class Program
 {
-    static string obraz;
-    static string plik;                     // meta dane
-    static int img;
-    static Arkusz a;
-    static int kom;                         // biezaca komorka
-    static int kolumny, wiersze;
+    static string folder;
+    static string plik;                     // iso.json
+    static IsoMeta m;
+    static List<int> obrazki = new List<int>();     // uchwyty Gfx, w kolejnosci m.Obrazy
+    static int obr, kom;                    // biezacy obrazek i komorka
     static int pole;
-    static Sprajt schowek;
+    static IsoSprajt schowek;
     static bool podglad;
     static string komunikat = "";
     static int komunikatDo;
@@ -57,81 +64,104 @@ class Program
     static float palecX, palecY;
     static float ciagX, ciagY, kotwStartX, kotwStartY;   // przeciaganie kotwicy palcem
     static float skala = 3;
+    static IsoWorld swiat;                  // jeden swiat tylko do przeliczania punktow (naraz najwyzej 16 swiatow)
 
+    const int WIERSZ = 30;                  // wysokosc wiersza listy pol
     static string[] NAZWY = { "Kotwica X (px)", "Kotwica Y (px)", "Przesuniecie X", "Przesuniecie Y", "Dol Z",
                               "Rozmiar X", "Rozmiar Y", "Wysokosc Z",
-                              "Kafel (pol szer., px)", "Jednostka Z (px)", "Komorka szer. (px)", "Komorka wys. (px)" };
+                              "Komorka szer. (px)", "Komorka wys. (px)",
+                              "Kafel (px)", "Proporcja", "Kat (stopnie)", "Jednostka Z (px)" };
 
     static void Main()
     {
-        obraz = File.Exists("arkusz.png") ? "arkusz.png" : "../IsoMiastoGrafika/miasto.png";
-        img = Gfx.LoadImage(obraz);
-        plik = Path.ChangeExtension(obraz, ".iso.json");
+        folder = Directory.Exists("obrazy") ? "obrazy" : "../IsoMiastoGrafika";
+        plik = Path.Combine(folder, "iso.json");
         if (File.Exists(plik))
         {
-            a = JsonSerializer.Deserialize<Arkusz>(File.ReadAllText(plik));
-            Pokaz("wczytano " + Path.GetFileName(plik));
+            m = JsonSerializer.Deserialize<IsoMeta>(File.ReadAllText(plik));
+            Pokaz("wczytano " + plik);
         }
-        if (a == null) a = new Arkusz();
-        if (a.Sprajty == null) a.Sprajty = new List<Sprajt>();
-        a.Obraz = Path.GetFileName(obraz);
-        if (a.KomorkaSzer <= 0) a.KomorkaSzer = 132;
-        if (a.KomorkaWys <= 0) a.KomorkaWys = 128;
-        if (a.Kafel <= 0) a.Kafel = a.KomorkaSzer / 2;
-        if (a.JednostkaZ <= 0) a.JednostkaZ = 36;
-        Siatka();
+        if (m == null) m = new IsoMeta();
+        if (m.Obrazy == null) m.Obrazy = new List<IsoObraz>();
+        if (m.Kafel <= 0) m.Kafel = 66;
+        if (m.Proporcja <= 0) m.Proporcja = 0.5f;
+        if (m.Kat == 0) m.Kat = 45;
+        if (m.JednostkaZ <= 0) m.JednostkaZ = 36;
+        // obrazki z folderu: znane zostaja ze swoimi danymi, nowe dochodza jako pojedyncze sprajty
+        List<string> pliki = new List<string>(Directory.GetFiles(folder, "*.png"));
+        pliki.Sort();
+        foreach (string p in pliki)
+        {
+            string n = Path.GetFileName(p);
+            if (Obraz(n) == null)
+            {
+                IsoObraz o = new IsoObraz();
+                o.Plik = n;
+                m.Obrazy.Add(o);
+            }
+        }
+        // obrazki, ktorych juz nie ma na karcie, wypadaja
+        for (int i = m.Obrazy.Count - 1; i >= 0; i--)
+            if (!File.Exists(Path.Combine(folder, m.Obrazy[i].Plik))) m.Obrazy.RemoveAt(i);
+        foreach (IsoObraz o in m.Obrazy)
+        {
+            int h = Gfx.LoadImage(Path.Combine(folder, o.Plik));
+            obrazki.Add(h);
+            if (o.KomorkaSzer <= 0) o.KomorkaSzer = Gfx.ImageWidth(h);
+            if (o.KomorkaWys <= 0) o.KomorkaWys = Gfx.ImageHeight(h);
+            if (o.Sprajty == null) o.Sprajty = new List<IsoSprajt>();
+        }
+        if (m.Obrazy.Count == 0) Pokaz("brak obrazkow *.png w " + folder);
     }
 
-    static void Siatka()
+    static IsoObraz Obraz(string nazwa)
     {
-        kolumny = Gfx.ImageWidth(img) / a.KomorkaSzer;
-        wiersze = Gfx.ImageHeight(img) / a.KomorkaWys;
-        if (kolumny < 1) kolumny = 1;
-        if (wiersze < 1) wiersze = 1;
-        if (kom >= kolumny * wiersze) kom = kolumny * wiersze - 1;
+        foreach (IsoObraz o in m.Obrazy) if (o.Plik == nazwa) return o;
+        return null;
     }
 
-    // jeden swiat tylko do przeliczania punktow (ToScreen); naraz moze byc najwyzej 16 swiatow
-    static IsoWorld swiat;
+    static int Kolumny(int i) { return Mathf.Max(1, Gfx.ImageWidth(obrazki[i]) / m.Obrazy[i].KomorkaSzer); }
+    static int Komorek(int i) { return Kolumny(i) * Mathf.Max(1, Gfx.ImageHeight(obrazki[i]) / m.Obrazy[i].KomorkaWys); }
+
     static IsoWorld Swiat()
     {
         if (swiat == null) swiat = new IsoWorld();
-        swiat.Setup(a.Kafel, 0.5f, 45, a.JednostkaZ);
+        swiat.Setup(m.Kafel, m.Proporcja, m.Kat, m.JednostkaZ);
         swiat.Zoom = 1; swiat.CameraX = 0; swiat.CameraY = 0;
         return swiat;
     }
 
     static void Pokaz(string s) { komunikat = s; komunikatDo = Time.Millis() + 2500; }
 
-    // dane komorki; nowa dostaje kopie poprzedniej (sasiednie komorki zwykle sa podobne) albo plyte kafelka
-    static Sprajt Dane(int k)
+    // dane komorki k obrazka o; nowa dostaje kopie najblizszej wczesniejszej albo plyte kafelka
+    static IsoSprajt Dane(IsoObraz o, int k)
     {
-        foreach (Sprajt s in a.Sprajty) if (s.Komorka == k) return s;
-        Sprajt n = new Sprajt();
-        Sprajt wzor = null;
-        foreach (Sprajt s in a.Sprajty) if (s.Komorka < k && (wzor == null || s.Komorka > wzor.Komorka)) wzor = s;
+        foreach (IsoSprajt s in o.Sprajty) if (s.Komorka == k) return s;
+        IsoSprajt n = new IsoSprajt();
+        IsoSprajt wzor = null;
+        foreach (IsoSprajt s in o.Sprajty) if (s.Komorka < k && (wzor == null || s.Komorka > wzor.Komorka)) wzor = s;
         if (wzor != null) Kopiuj(wzor, n);
         else
         {
-            n.KotwicaX = a.KomorkaSzer / 2;
-            n.KotwicaY = a.KomorkaWys * 94 / 128;
-            // plyta kafelka: od kotwicy (wierzch) w dol do konca obrazka
+            // kotwica na srodku, w 3/4 wysokosci; pudelko: plyta kafelka od kotwicy w dol do konca obrazka
+            n.KotwicaX = o.KomorkaSzer / 2;
+            n.KotwicaY = Mathf.Round(o.KomorkaWys * 0.73f);
             n.SX = 1; n.SY = 1;
-            n.SZ = Zaokr((a.KomorkaWys - n.KotwicaY) / a.JednostkaZ);
+            n.SZ = Zaokr((o.KomorkaWys - n.KotwicaY) / m.JednostkaZ);
             n.Z = -n.SZ;
         }
         n.Komorka = k;
-        a.Sprajty.Add(n);
+        o.Sprajty.Add(n);
         return n;
     }
 
-    static void Kopiuj(Sprajt z, Sprajt d)
+    static void Kopiuj(IsoSprajt z, IsoSprajt d)
     {
         d.KotwicaX = z.KotwicaX; d.KotwicaY = z.KotwicaY;
         d.DX = z.DX; d.DY = z.DY; d.Z = z.Z; d.SX = z.SX; d.SY = z.SY; d.SZ = z.SZ;
     }
 
-    static float Wartosc(Sprajt s, int i)
+    static float Wartosc(IsoObraz o, IsoSprajt s, int i)
     {
         if (i == 0) return s.KotwicaX;
         if (i == 1) return s.KotwicaY;
@@ -141,15 +171,20 @@ class Program
         if (i == 5) return s.SX;
         if (i == 6) return s.SY;
         if (i == 7) return s.SZ;
-        if (i == 8) return a.Kafel;
-        if (i == 9) return a.JednostkaZ;
-        if (i == 10) return a.KomorkaSzer;
-        return a.KomorkaWys;
+        if (i == 8) return o.KomorkaSzer;
+        if (i == 9) return o.KomorkaWys;
+        if (i == 10) return m.Kafel;
+        if (i == 11) return m.Proporcja;
+        if (i == 12) return m.Kat;
+        return m.JednostkaZ;
     }
 
-    static void Zmien(Sprajt s, int i, int kierunek, bool duzy)
+    static void Zmien(IsoObraz o, IsoSprajt s, int i, int kierunek, bool duzy)
     {
-        float krok = (i <= 1 || i >= 8) ? 1 : 0.05f;
+        float krok = 0.05f;
+        if (i <= 1 || i == 8 || i == 9 || i == 10 || i == 13) krok = 1;
+        if (i == 11) krok = 0.01f;
+        if (i == 12) krok = 0.5f;
         if (duzy) krok *= 10;
         float d = krok * kierunek;
         if (i == 0) s.KotwicaX += d;
@@ -160,48 +195,71 @@ class Program
         if (i == 5) s.SX = Mathf.Max(0, Zaokr(s.SX + d));
         if (i == 6) s.SY = Mathf.Max(0, Zaokr(s.SY + d));
         if (i == 7) s.SZ = Mathf.Max(0, Zaokr(s.SZ + d));
-        if (i == 8) a.Kafel = Mathf.Max(4, a.Kafel + d);
-        if (i == 9) a.JednostkaZ = Mathf.Max(1, a.JednostkaZ + d);
-        if (i == 10) { a.KomorkaSzer = (int)Mathf.Max(8, a.KomorkaSzer + d); Siatka(); }
-        if (i == 11) { a.KomorkaWys = (int)Mathf.Max(8, a.KomorkaWys + d); Siatka(); }
+        if (i == 8) { o.KomorkaSzer = (int)Mathf.Clamp(o.KomorkaSzer + d, 8, Gfx.ImageWidth(obrazki[obr])); kom = 0; }
+        if (i == 9) { o.KomorkaWys = (int)Mathf.Clamp(o.KomorkaWys + d, 8, Gfx.ImageHeight(obrazki[obr])); kom = 0; }
+        if (i == 10) m.Kafel = Mathf.Max(4, m.Kafel + d);
+        if (i == 11) m.Proporcja = Mathf.Clamp(Zaokr(m.Proporcja + d), 0.05f, 1);
+        if (i == 12) m.Kat = Mathf.Clamp(m.Kat + d, 1, 89);
+        if (i == 13) m.JednostkaZ = Mathf.Max(1, m.JednostkaZ + d);
     }
 
     static float Zaokr(float v) { return Mathf.Round(v * 100) / 100; }
-
-    static string Tekst(float v)
-    {
-        float r = Mathf.Round(v * 100) / 100;
-        return "" + r;
-    }
+    static string Tekst(float v) { return "" + Mathf.Round(v * 100) / 100; }
 
     static void Zapisz()
     {
-        a.Sprajty.Sort((p, q) => p.Komorka - q.Komorka);
-        JsonSerializerOptions o = new JsonSerializerOptions();
-        o.WriteIndented = true;
-        File.WriteAllText(plik, JsonSerializer.Serialize(a, o));
-        Pokaz("zapisano " + Path.GetFileName(plik) + " (" + a.Sprajty.Count + " sprajtow)");
+        foreach (IsoObraz o in m.Obrazy)
+        {
+            // komorki spoza siatki (po zmianie jej wielkosci) wypadaja
+            int ile = Komorek(m.Obrazy.IndexOf(o));
+            o.Sprajty.RemoveAll(s => s.Komorka >= ile);
+            o.Sprajty.Sort((p, q) => p.Komorka - q.Komorka);
+        }
+        JsonSerializerOptions op = new JsonSerializerOptions();
+        op.WriteIndented = true;
+        File.WriteAllText(plik, JsonSerializer.Serialize(m, op));
+        Pokaz("zapisano " + plik);
     }
 
     static void Update()
     {
-        int ile = kolumny * wiersze;
-        if (Input.Pressed(Btn.L)) kom = (kom + ile - 1) % ile;
-        if (Input.Pressed(Btn.R)) kom = (kom + 1) % ile;
+        if (m.Obrazy.Count == 0) return;
+        IsoObraz o = m.Obrazy[obr];
+        int ile = Komorek(obr);
+        if (Input.Held(Btn.ZL))
+        {
+            if (Input.Pressed(Btn.L)) { obr = (obr + m.Obrazy.Count - 1) % m.Obrazy.Count; kom = 0; }
+            if (Input.Pressed(Btn.R)) { obr = (obr + 1) % m.Obrazy.Count; kom = 0; }
+        }
+        else
+        {
+            if (Input.Pressed(Btn.L))
+            {
+                if (kom > 0) kom--;
+                else { obr = (obr + m.Obrazy.Count - 1) % m.Obrazy.Count; kom = Komorek(obr) - 1; }
+            }
+            if (Input.Pressed(Btn.R))
+            {
+                if (kom < ile - 1) kom++;
+                else { obr = (obr + 1) % m.Obrazy.Count; kom = 0; }
+            }
+        }
+        o = m.Obrazy[obr];
         if (Input.Pressed(Btn.Up)) pole = (pole + NAZWY.Length - 1) % NAZWY.Length;
         if (Input.Pressed(Btn.Down)) pole = (pole + 1) % NAZWY.Length;
-        Sprajt s = Dane(kom);
+        IsoSprajt s = Dane(o, kom);
         // lewo / prawo: krok przy wcisnieciu, po 0.4 s trzymania powtarza
         int kier = Input.Held(Btn.Right) ? 1 : (Input.Held(Btn.Left) ? -1 : 0);
-        if (Input.Pressed(Btn.Right) || Input.Pressed(Btn.Left)) { trzymaneOd = Time.Millis(); Zmien(s, pole, kier, Input.Held(Btn.ZL)); }
-        else if (kier != 0 && Time.Millis() - trzymaneOd > 400) Zmien(s, pole, kier, Input.Held(Btn.ZL));
-        if (Input.Pressed(Btn.B)) { schowek = new Sprajt(); Kopiuj(s, schowek); Pokaz("skopiowano pudelko komorki " + kom); }
+        if (Input.Pressed(Btn.Right) || Input.Pressed(Btn.Left)) { trzymaneOd = Time.Millis(); Zmien(o, s, pole, kier, Input.Held(Btn.ZL)); }
+        else if (kier != 0 && Time.Millis() - trzymaneOd > 400) Zmien(o, s, pole, kier, Input.Held(Btn.ZL));
+        if (Input.Pressed(Btn.B)) { schowek = new IsoSprajt(); Kopiuj(s, schowek); Pokaz("skopiowano pudelko"); }
         if (Input.Pressed(Btn.Y) && schowek != null)
         {
             if (Input.Held(Btn.ZR))
             {
-                int koniec = (kom / kolumny + 1) * kolumny;
-                for (int k = kom; k < koniec; k++) Kopiuj(schowek, Dane(k));
+                int kol = Kolumny(obr);
+                int koniec = Mathf.Min((kom / kol + 1) * kol, Komorek(obr));
+                for (int k = kom; k < koniec; k++) Kopiuj(schowek, Dane(o, k));
                 Pokaz("wklejono do komorek " + kom + ".." + (koniec - 1));
             }
             else { Kopiuj(schowek, s); Pokaz("wklejono"); }
@@ -215,7 +273,7 @@ class Program
             if (Input.Touched()) { ciagX = 0; ciagY = 0; kotwStartX = s.KotwicaX; kotwStartY = s.KotwicaY; }
             if (tx < 420)
             {
-                int i = (int)((ty - 130) / 34);
+                int i = (int)((ty - 120) / WIERSZ);
                 if (Input.Touched() && i >= 0 && i < NAZWY.Length) pole = i;
             }
             else if (!Input.Touched())
@@ -231,7 +289,7 @@ class Program
     }
 
     // obrys pudelka s; (ox, oy) = gdzie na ekranie jest lewy gorny rog komorki, z = powiekszenie
-    static void Obrys(Sprajt s, float ox, float oy, float z, bool cienki)
+    static void Obrys(IsoSprajt s, float ox, float oy, float z)
     {
         IsoWorld w = Swiat();
         w.Zoom = z;
@@ -240,29 +298,26 @@ class Program
         Vector2[] r = new Vector2[8];
         for (int i = 0; i < 8; i++)
             r[i] = w.ToScreen(s.DX + ((i & 1) != 0 ? s.SX : 0), s.DY + ((i & 2) != 0 ? s.SY : 0), s.Z + ((i & 4) != 0 ? s.SZ : 0));
-        // kafelek (x, y) na wysokosci 0 - odniesienie
-        if (!cienki)
-        {
-            Vector2 k0 = w.ToScreen(0, 0, 0), k1 = w.ToScreen(1, 0, 0), k2 = w.ToScreen(1, 1, 0), k3 = w.ToScreen(0, 1, 0);
-            Gfx.Alpha(0.25f);
-            Gfx.Quad(k0.x, k0.y, k1.x, k1.y, k2.x, k2.y, k3.x, k3.y, Color.Cyan);
-            Gfx.Alpha(1);
-        }
-        // krawedzie: 12 par rogow; rog 3 (x1, y1, z0) jest z tylu, jego krawedzie przerywane
+        // kafelek (x, y) na wysokosci 0 - odniesienie do ustawienia rzutu
+        Vector2 k0 = w.ToScreen(0, 0, 0), k1 = w.ToScreen(1, 0, 0), k2 = w.ToScreen(1, 1, 0), k3 = w.ToScreen(0, 1, 0);
+        Gfx.Alpha(0.25f);
+        Gfx.Quad(k0.x, k0.y, k1.x, k1.y, k2.x, k2.y, k3.x, k3.y, Color.Cyan);
+        Gfx.Alpha(1);
+        Gfx.Line(k0.x, k0.y, k1.x, k1.y, Color.Cyan); Gfx.Line(k1.x, k1.y, k2.x, k2.y, Color.Cyan);
+        Gfx.Line(k2.x, k2.y, k3.x, k3.y, Color.Cyan); Gfx.Line(k3.x, k3.y, k0.x, k0.y, Color.Cyan);
+        // tylny dolny rog (najwyzej na ekranie sposrod dolnych) - jego krawedzie sa schowane, rysujemy je przerywane;
+        // przy kazdym kacie rzutu to moze byc inny rog
+        int tyl = 0;
+        for (int i = 1; i < 4; i++) if (r[i].y < r[tyl].y) tyl = i;
         int[] e = { 0, 1, 0, 2, 0, 4, 1, 3, 1, 5, 2, 3, 2, 6, 3, 7, 4, 5, 4, 6, 5, 7, 6, 7 };
-        float gr = cienki ? 1 : 3;
         for (int i = 0; i < e.Length; i += 2)
         {
             Vector2 p = r[e[i]], q = r[e[i + 1]];
-            if (e[i] == 3 || e[i + 1] == 3) Przerywana(p, q, Color.Orange, cienki ? 1 : 2);
-            else Gfx.Line(p.x, p.y, q.x, q.y, Color.Yellow, gr);
+            if (e[i] == tyl || e[i + 1] == tyl) Przerywana(p, q, Color.Orange, 2);
+            else Gfx.Line(p.x, p.y, q.x, q.y, Color.Yellow, 3);
         }
-        if (!cienki)
-        {
-            Vector2 k = w.ToScreen(0, 0, 0);
-            Gfx.Line(k.x - 12, k.y, k.x + 12, k.y, Color.Red, 2);
-            Gfx.Line(k.x, k.y - 12, k.x, k.y + 12, Color.Red, 2);
-        }
+        Gfx.Line(k0.x - 12, k0.y, k0.x + 12, k0.y, Color.Red, 2);
+        Gfx.Line(k0.x, k0.y - 12, k0.x, k0.y + 12, Color.Red, 2);
     }
 
     static void Przerywana(Vector2 p, Vector2 q, int kolor, float gr)
@@ -277,59 +332,65 @@ class Program
         }
     }
 
-    static void Komorka(int k, float x, float y, float z)
+    static void Komorka(float x, float y, float z)
     {
-        Gfx.ImagePart(img, (k % kolumny) * a.KomorkaSzer, (k / kolumny) * a.KomorkaWys, a.KomorkaSzer, a.KomorkaWys, x, y, z);
+        IsoObraz o = m.Obrazy[obr];
+        int kol = Kolumny(obr);
+        Gfx.ImagePart(obrazki[obr], (kom % kol) * o.KomorkaSzer, (kom / kol) * o.KomorkaWys, o.KomorkaSzer, o.KomorkaWys, x, y, z);
     }
 
     static void Draw()
     {
         Gfx.Clear(Gfx.Rgb(40, 44, 52));
-        Sprajt s = Dane(kom);
-        // duzy widok komorki z obrysem
-        float obszar = podglad ? 400 : 800;     // z podgladem duzy widok zajmuje lewa polowe
-        skala = Mathf.Min(560f / a.KomorkaWys, (obszar - 40) / a.KomorkaSzer);
-        float vx = 440 + (obszar - a.KomorkaSzer * skala) / 2, vy = 100 + (600 - a.KomorkaWys * skala) / 2;
-        Gfx.Rect(vx, vy, a.KomorkaSzer * skala, a.KomorkaWys * skala, Gfx.Rgb(70, 76, 88));
-        Gfx.RectLine(vx, vy, a.KomorkaSzer * skala, a.KomorkaWys * skala, Color.Gray);
-        Komorka(kom, vx, vy, skala);
-        Obrys(s, vx, vy, skala, false);
+        if (m.Obrazy.Count == 0) { Gfx.Text(20, 20, komunikat, Color.Yellow, 28); return; }
+        IsoObraz o = m.Obrazy[obr];
+        IsoSprajt s = Dane(o, kom);
+        // duzy widok komorki z obrysem; z podgladem zajmuje lewa polowe
+        float obszar = podglad ? 400 : 800;
+        skala = Mathf.Min(560f / o.KomorkaWys, (obszar - 40) / o.KomorkaSzer);
+        float vx = 440 + (obszar - o.KomorkaSzer * skala) / 2, vy = 110 + (580 - o.KomorkaWys * skala) / 2;
+        Gfx.Rect(vx, vy, o.KomorkaSzer * skala, o.KomorkaWys * skala, Gfx.Rgb(70, 76, 88));
+        Gfx.RectLine(vx, vy, o.KomorkaSzer * skala, o.KomorkaWys * skala, Color.Gray);
+        Komorka(vx, vy, skala);
+        Obrys(s, vx, vy, skala);
 
         if (podglad)
         {
-            // 3x3 tych samych sprajtow, najdalszy pierwszy (dla jednakowych pudelek tak samo ustawi je sortowanie)
-            float z = 1;
+            // 3x3 tych samych sprajtow od najdalszego (najwyzej na ekranie): tak samo ustawi je sortowanie
             IsoWorld w = Swiat();
-            w.CameraX = 1060; w.CameraY = 520;
-            Gfx.Rect(850, 130, 420, 560, Gfx.Rgb(30, 30, 36));
-            for (int suma = 4; suma >= 0; suma--)
-                for (int x = 2; x >= 0; x--)
-                {
-                    int y = suma - x;
-                    if (y < 0 || y > 2) continue;
-                    Vector2 p = w.ToScreen(x, y, 0);
-                    Komorka(kom, p.x - s.KotwicaX * z, p.y - s.KotwicaY * z, z);
-                }
-            Gfx.Text(860, 136, "podglad 3x3 (A zamyka)", Color.LightGray, 20);
+            w.CameraX = 1060; w.CameraY = 430;
+            Gfx.Rect(850, 110, 420, 580, Gfx.Rgb(30, 30, 36));
+            List<Vector2> pola = new List<Vector2>();
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) pola.Add(new Vector2(x, y));
+            pola.Sort((p, q) => (int)Mathf.Sign(w.ToScreen(p.x + 0.5f, p.y + 0.5f, 0).y - w.ToScreen(q.x + 0.5f, q.y + 0.5f, 0).y));
+            foreach (Vector2 p in pola)
+            {
+                Vector2 e = w.ToScreen(p.x, p.y, 0);
+                Komorka(e.x - s.KotwicaX, e.y - s.KotwicaY, 1);
+            }
+            Gfx.Text(860, 116, "podglad 3x3 (A zamyka)", Color.LightGray, 20);
         }
 
-        // lewy panel: pola
-        Gfx.Text(20, 16, "IsoObrys  -  " + a.Obraz, Color.White, 28);
-        Gfx.Text(20, 52, "komorka " + kom + " / " + (kolumny * wiersze - 1) + "   (kolumna " + (kom % kolumny) + ", rzad " + (kom / kolumny) + ")", Color.Yellow, 22);
-        Gfx.Text(20, 84, "L R komorka, gora/dol pole, lewo/prawo zmiana (ZL x10)", Color.LightGray, 18);
+        // lewy panel
+        Gfx.Text(20, 12, "IsoObrys  -  " + folder, Color.White, 26);
+        int kol = Kolumny(obr);
+        string gdzie = Komorek(obr) > 1 ? "  komorka " + kom + " / " + (Komorek(obr) - 1) + " (kol. " + (kom % kol) + ", rzad " + (kom / kol) + ")" : "  (pojedynczy obrazek)";
+        Gfx.Text(20, 46, "obrazek " + (obr + 1) + "/" + m.Obrazy.Count + ": " + o.Plik, Color.Yellow, 22);
+        Gfx.Text(20, 74, gdzie, Color.Yellow, 20);
         for (int i = 0; i < NAZWY.Length; i++)
         {
-            float y = 130 + i * 34;
-            if (i == 8) Gfx.Line(20, y - 3, 410, y - 3, Color.DarkGray);
-            if (i == pole) Gfx.Rect(14, y - 2, 400, 32, Gfx.Rgb(60, 90, 140));
-            Gfx.Text(24, y + 2, NAZWY[i], i >= 8 ? Color.LightGray : Color.White, 22);
-            Gfx.Text(300, y + 2, Tekst(Wartosc(s, i)), Color.Yellow, 22);
+            float y = 120 + i * WIERSZ;
+            if (i == 8 || i == 10) Gfx.Line(20, y - 2, 410, y - 2, Color.DarkGray);
+            if (i == pole) Gfx.Rect(14, y - 1, 400, WIERSZ - 2, Gfx.Rgb(60, 90, 140));
+            Gfx.Text(24, y + 2, NAZWY[i], i >= 8 ? Color.LightGray : Color.White, 20);
+            Gfx.Text(300, y + 2, Tekst(Wartosc(o, s, i)), Color.Yellow, 20);
         }
-        float yy = 130 + NAZWY.Length * 34 + 10;
-        Gfx.Text(20, yy, "B kopiuj, Y wklej, ZR+Y do konca rzedu", Color.LightGray, 18);
-        Gfx.Text(20, yy + 24, "A podglad 3x3, X zapisz, palec = kotwica", Color.LightGray, 18);
-        Gfx.Text(20, yy + 48, "zolty = pudelko, pomaranczowy = krawedzie z tylu,", Color.LightGray, 18);
-        Gfx.Text(20, yy + 72, "niebieski = kafelek, czerwony krzyz = kotwica", Color.LightGray, 18);
-        if (Time.Millis() < komunikatDo) Gfx.Text(440, 680, komunikat, Color.Green, 24);
+        float yy = 120 + NAZWY.Length * WIERSZ + 8;
+        Gfx.Text(20, yy, "L R sprajt, ZL+L R obrazek, gora/dol pole", Color.LightGray, 17);
+        Gfx.Text(20, yy + 22, "lewo/prawo zmiana (ZL x10), palec = kotwica", Color.LightGray, 17);
+        Gfx.Text(20, yy + 44, "B kopiuj, Y wklej, ZR+Y do konca rzedu", Color.LightGray, 17);
+        Gfx.Text(20, yy + 66, "A podglad 3x3, X zapisz iso.json", Color.LightGray, 17);
+        Gfx.Text(20, yy + 88, "zolty = pudelko, niebieski = kafelek, krzyz = kotwica", Color.LightGray, 17);
+        if (Time.Millis() < komunikatDo) Gfx.Text(440, 692, komunikat, Color.Green, 22);
     }
 }

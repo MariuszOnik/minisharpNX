@@ -3,3 +3,4 @@ Animacje:
   Blink (kolekcja 1)
 przyklad_0.png: 'Sample Packed', 2 klatek x 2 kierunkow, 14x14, widocznych pikseli: 122 (spakowane)
 przyklad_1.png: 'Sample Plain', 3 klatek x 1 kierunkow, 21x7, widocznych pikseli: 92
+pudelko z pliku: 10 x 20 x 10 (x, w gore, z), przesuniecie 0, -60 -> iso.json

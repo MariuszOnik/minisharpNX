@@ -62,6 +62,7 @@ Kafelki z gotowych paczek (np. darmowe Kenney: kafelek 132 × 66 px na wierzchu)
 (dolny) róg kafelka `x, y` to `swiat.ToScreen(x, y, 0)` – od niego liczysz, gdzie położyć obrazek, a przy
 `swiat.Zoom` mnożysz przesunięcia przez zoom i podajesz go jako skalę (`Gfx.ImagePart(..., x, y, swiat.Zoom)`).
 Wiele obrazków w jednym pliku (arkusz) i budynki składane z pięter pokazuje przykład `IsoMiastoGrafika`.
+Jak dopasować pudełka do obrazków (żeby nic nie migało) i zapisać je w pliku `iso.json` – zob. rozdział 32.
 
 ## Kamera i dotyk
 
