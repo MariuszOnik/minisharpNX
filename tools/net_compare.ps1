@@ -38,6 +38,7 @@ $csproj = @'
     "        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture; }`n}`n")
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
+$env:MS_CULTURE = 'invariant'   # MiniSharp startuje z tą samą kulturą co .NET wyżej (bez tego wziąłby język Windows)
 & cmd.exe /c "`"$dotnet`" build `"$dir`" -c Release -v q -o `"$dir\bin`" > `"$dir\build.txt`" 2>&1"
 if ($LASTEXITCODE -ne 0) { Get-Content $dir\build.txt | Select-String 'error' | Select-Object -First 10; Write-Host ".NET: kompilacja nie przeszla (build\net\$name\build.txt)"; exit 2 }
 

@@ -496,6 +496,20 @@ const char* class_hint(C* c, const char* n, int l) {
     if (mod) snprintf(buf, sizeof buf, " (it is in module %s: add 'using %s;')", mod, mod);
     if (!buf[0] && (namecs(n, l, "long") || namecs(n, l, "uint") || namecs(n, l, "ulong")))
         snprintf(buf, sizeof buf, " (there are no 64-bit or unsigned 32-bit numbers yet: use int)");
+    /* 'using System.Net.Http;' compiles (an unknown namespace is ignored, as are the usings MiniSharp does not need),
+       so name the namespaces of .NET that were opened: the class is from one of them and MiniSharp does not have it */
+    ClassDecl* sd = c->scope >= 0 && c->scope < c->nclasses ? c->classes[c->scope].decl : NULL;
+    for (int u = 0; !buf[0] && sd && u < sd->nusings; u++) {
+        NsName* us = &sd->usings[u];
+        if (us->alen || us->l < 7 || memcmp(us->s, "System.", 7)) continue;
+        int len = snprintf(buf, sizeof buf, " (MiniSharp does not have it: not every class of");
+        for (int v = u; v < sd->nusings && len < (int)sizeof buf - 40; v++) {
+            NsName* w = &sd->usings[v];
+            if (!w->alen && w->l >= 7 && !memcmp(w->s, "System.", 7))
+                len += snprintf(buf + len, sizeof buf - len, "%s %.*s", v == u ? "" : ",", w->l, w->s);
+        }
+        snprintf(buf + len, sizeof buf - len, " is there)");
+    }
     return buf;
 }
 int is_builtin_class(const char* n, int l) {

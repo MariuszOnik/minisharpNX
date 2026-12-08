@@ -387,6 +387,15 @@ int main(int argc, char** argv) {
     ms_set_clock(frame_millis);
     lib_set_real_clock(real_millis);
     ms_set_interrupt(stop_pressed);
+    {   /* CultureInfo.CurrentCulture = the console's language ("en-US", "de", "ja"...; the Switch has no Polish) */
+        u64 code = 0; char name[9] = "";
+        if (R_SUCCEEDED(setInitialize())) {
+            if (R_SUCCEEDED(setGetSystemLanguage(&code))) memcpy(name, &code, 8);
+            setExit();
+        }
+        ms_set_system_culture(name);
+        char line[40]; snprintf(line, sizeof line, "culture: '%s'\n", name); log_write(line);
+    }
     lib_register_all();
     modules_register_all();
     lib_set_output(out_write);

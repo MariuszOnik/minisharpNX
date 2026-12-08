@@ -331,6 +331,7 @@ VM* vm_new(Program* p) {
     VM* vm = (VM*)calloc(1, sizeof(VM));
     if (!vm) return NULL;
     vm->p = p;
+    ms_reset_culture();                                       /* every program starts with the system language */
     for (int i = 0; i < nresetHooks; i++) resetHooks[i]();   /* layers and modules reset their state (ms_on_vm_new) */
     vm->stack = (Value*)calloc(MS_STACK, sizeof(Value));
     vm->statics = (Value*)calloc(p->nstatics ? p->nstatics : 1, sizeof(Value));
@@ -1163,34 +1164,85 @@ static MS_COLD int deleg_op(VM* vm, int remove, Value a, Value b, Value* out) {
 }
 
 /* ================= sorting ================= */
-/* the place of a character in the Polish order (as .NET sorts with the pl-PL culture): spaces and punctuation, then
-   digits, then letters a ą b c ć d e ę ... ł ... ń ó ... ś ... ź ż (case ignored here) */
-static int coll_weight(int cp) {
-    static const int pl[] = { 'a', 0x105, 'b', 'c', 0x107, 'd', 'e', 0x119, 'f', 'g', 'h', 'i', 'j', 'k', 'l', 0x142, 'm', 'n',
-                              0x144, 'o', 0xF3, 'p', 'q', 'r', 's', 0x15B, 't', 'u', 'v', 'w', 'x', 'y', 'z', 0x17A, 0x17C };
-    if (cp >= '0' && cp <= '9') return 0x1000 + cp;
-    int l = ms_char_lower(cp);
-    for (int i = 0; i < (int)(sizeof pl / sizeof pl[0]); i++) if (pl[i] == l) return 0x2000 + i;
-    if (ms_char_is_letter(cp)) return 0x3000 + l;
-    return cp;                                          /* space, punctuation, symbols: before digits */
+/* Comparing texts as .NET does with CultureInfo.CurrentCulture (string.Compare, CompareTo, Sort, OrderBy): three
+   levels as in the Unicode collation - first the letters (a = á = A), then the accents (cafe < café), then the case
+   (lower first: ala < Ala). Spaces and punctuation come first (in the Unicode order), then digits, then letters.
+   The culture comes from the host (the system language) or from CultureInfo.CurrentCulture = ...; "pl" makes
+   ą ć ę ł ń ó ś ź ż letters of their own (a < az < ą), every other culture sorts like the invariant one (ł = l with an
+   accent), which is what .NET does for English, German, French... Languages with other rules (Spanish ñ, Swedish å,
+   Czech č) are not tailored. */
+static char g_culture[24], g_sysculture[24];
+static int g_coll_pl;
+void ms_set_culture(const char* name) {
+    if (!name) name = "";
+    snprintf(g_culture, sizeof g_culture, "%s", name);
+    g_coll_pl = (name[0] == 'p' || name[0] == 'P') && (name[1] == 'l' || name[1] == 'L') && (!name[2] || name[2] == '-' || name[2] == '_');
+}
+const char* ms_get_culture(void) { return g_culture; }
+void ms_set_system_culture(const char* name) { snprintf(g_sysculture, sizeof g_sysculture, "%s", name ? name : ""); ms_set_culture(g_sysculture); }
+void ms_reset_culture(void) { ms_set_culture(g_sysculture); }
+
+/* U+00C0..U+017F: the base letter ('?' = handled apart, '*' = not a letter) and the accent (see COLL_MARKS) */
+static const char COLL_BASE[] =
+    "AAAAAA?CEEEEIIIIDNOOOOO*OUUUUY??" "aaaaaa?ceeeeiiiidnooooo*ouuuuy?y"
+    "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIi??JjKkkLlLlLlLlLlNnNnNnnNnOoOoOo??RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+static const char COLL_MARK[] =
+    "gactdr-egacdgacdstgactd-sgacda--" "gactdr-egacdgacdstgactd-sgacda-d"
+    "mmbbkkaaccoovvvvssmmbbookkvvccbbooeeccssttmmbbkkos--ccee-aaeevvoossaaeevv---mmbbhh--aaeevvaacceevveevvssttmmbbrrhhkkccccdaaoovv-";
+static const char COLL_MARKS[] = "-agbcvrdhtosekm";       /* the order of the accents (none first) */
+static const char COLL_PUNCT[] = "\t\n\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";   /* the Unicode order of ASCII punctuation */
+
+typedef struct { const char* s; int n, i; int pend; int pendSec, pendTer; } CollIt;
+/* the next collation element of a text: primary (the letter), secondary (the accent), tertiary (the case); 0 = end */
+static int coll_next(CollIt* it, int* p, int* sec, int* ter) {
+    if (it->pend) { *p = it->pend; *sec = it->pendSec; *ter = it->pendTer; it->pend = 0; return 1; }
+    if (it->i >= it->n) return 0;
+    int d, cp = ms_utf8_decode(it->s + it->i, it->n - it->i, &d);
+    it->i += d;
+    int lo = ms_char_lower(cp), up = lo != cp;
+    *sec = 0; *ter = up;
+    #define LETTER(ch) (0x30000 + ((ch) - 'a') * 4)
+    if (cp >= '0' && cp <= '9') { *p = 0x20000 + cp; return 1; }
+    if (lo >= 'a' && lo <= 'z') { *p = LETTER(lo); return 1; }
+    if (cp < 0x80) {
+        const char* q = memchr(COLL_PUNCT, cp, sizeof COLL_PUNCT - 1);
+        *p = q ? 0x10 + (int)(q - COLL_PUNCT) : 0x100 + cp;
+        return 1;
+    }
+    if (g_coll_pl) {                                     /* Polish: letters of their own right after the base one */
+        static const int plc[] = { 0x105, 'a', 0x107, 'c', 0x119, 'e', 0x142, 'l', 0x144, 'n', 0xF3, 'o', 0x15B, 's', 0x17A, 'z' };
+        for (int k = 0; k < (int)(sizeof plc / sizeof plc[0]); k += 2)
+            if (lo == plc[k]) { *p = LETTER(plc[k + 1]) + 1; return 1; }
+        if (lo == 0x17C) { *p = LETTER('z') + 2; return 1; }
+    }
+    /* two letters in one: æ = ae, ß = ss, œ = oe, ĳ = ij (after the two plain letters: ae < æ < af) */
+    const char* two = lo == 0xE6 ? "ae" : cp == 0xDF ? "ss" : lo == 0x153 ? "oe" : lo == 0x133 ? "ij" : NULL;
+    if (two) {
+        *p = LETTER(two[0]); *ter = 2 + up;
+        it->pend = LETTER(two[1]); it->pendSec = 0; it->pendTer = 2 + up;
+        return 1;
+    }
+    if (lo == 0xFE) { *p = LETTER('z') + 3; return 1; }  /* þ: after z */
+    if (cp >= 0xC0 && cp <= 0x17F && COLL_BASE[cp - 0xC0] != '?' && COLL_BASE[cp - 0xC0] != '*') {
+        *p = LETTER(ms_char_lower((unsigned char)COLL_BASE[cp - 0xC0]));
+        const char* m = strchr(COLL_MARKS, COLL_MARK[cp - 0xC0]);
+        *sec = m ? (int)(m - COLL_MARKS) : 0;
+        return 1;
+    }
+    #undef LETTER
+    *p = ms_char_is_letter(cp) ? 0x40000 + lo : 0x100 + cp;   /* other letters (Greek, Cyrillic...): after Latin */
+    return 1;
 }
 static int text_compare(ObjString* a, ObjString* b) {
-    /* first the letters in the Polish order ignoring case, then a shorter text first, then lower case before upper */
-    int i = 0, j = 0;
-    while (i < a->len && j < b->len) {
-        int da, db;
-        int x = ms_utf8_decode(a->chars + i, a->len - i, &da), y = ms_utf8_decode(b->chars + j, b->len - j, &db);
-        int wx = coll_weight(x), wy = coll_weight(y);
-        if (wx != wy) return wx < wy ? -1 : 1;
-        i += da; j += db;
-    }
-    if (i < a->len || j < b->len) return i < a->len ? 1 : -1;
-    i = j = 0;
-    while (i < a->len && j < b->len) {
-        int da, db;
-        int x = ms_utf8_decode(a->chars + i, a->len - i, &da), y = ms_utf8_decode(b->chars + j, b->len - j, &db);
-        if (x != y) return ms_char_lower(x) == x ? -1 : 1;
-        i += da; j += db;
+    for (int level = 0; level < 3; level++) {
+        CollIt x = { a->chars, a->len, 0, 0, 0, 0 }, y = { b->chars, b->len, 0, 0, 0, 0 };
+        for (;;) {
+            int px, sx, tx, py, sy, ty;
+            int hx = coll_next(&x, &px, &sx, &tx), hy = coll_next(&y, &py, &sy, &ty);
+            if (!hx || !hy) { if (hx != hy) return hx ? 1 : -1; break; }    /* a shorter text first */
+            int wx = level == 0 ? px : level == 1 ? sx : tx, wy = level == 0 ? py : level == 1 ? sy : ty;
+            if (wx != wy) return wx < wy ? -1 : 1;
+        }
     }
     return 0;
 }

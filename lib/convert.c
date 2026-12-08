@@ -193,6 +193,33 @@ static const ConstDef convert_consts[] = {
    where T : IComparable<T> in lang/comp_generic.c); a class of the program implements them as any interface */
 static const char CMP_SRC[] =
     "interface IComparable<T> { int CompareTo(T other); }\n"
-    "interface IEquatable<T> { bool Equals(T other); }\n";
+    "interface IEquatable<T> { bool Equals(T other); }\n"
+    /* CultureInfo (System.Globalization): only the order of texts depends on it (ms_set_culture, lang/vm.c);
+       numbers are always written and read with a dot, as with the invariant culture */
+    "class CultureInfo\n"
+    "{\n"
+    "    public string Name { get; }\n"
+    "    public CultureInfo(string name) { Name = name; }\n"
+    "    public static CultureInfo InvariantCulture { get; } = new CultureInfo(\"\");\n"
+    "    public static CultureInfo GetCultureInfo(string name) => new CultureInfo(name);\n"
+    "    public static CultureInfo CurrentCulture { get => new CultureInfo(CultureInfo.__Get()); set { CultureInfo.__Set(value.Name); } }\n"
+    "    public static CultureInfo CurrentUICulture { get => CurrentCulture; set { CurrentCulture = value; } }\n"
+    "    public static CultureInfo DefaultThreadCurrentCulture { get => CurrentCulture; set { if (value != null) CurrentCulture = value; } }\n"
+    "    public override string ToString() => Name;\n"
+    "}\n";
 
-void lib_register_convert(void) { MS_REGISTER(convert); MS_REGISTER_CONSTS(convert_consts); ms_register_source(CMP_SRC); }
+static Value n_culture_get(VM* vm, Value* a) {
+    (void)a; const char* s = ms_get_culture();
+    Value v = vm_make_string(vm, s, (int)strlen(s));
+    if (v.t == V_NULL) ms_vm_fail(vm, "out of memory");
+    return v;
+}
+static Value n_culture_set(VM* vm, Value* a) { (void)vm; ms_set_culture(vstr(a[0])); return vnone(); }
+static const NativeDef culture[] = {
+    {"CultureInfo", "__Get", 0, {0}, S, n_culture_get},
+    {"CultureInfo", "__Set", 1, {S}, VD, n_culture_set},
+};
+
+void lib_register_convert(void) {
+    MS_REGISTER(convert); MS_REGISTER(culture); MS_REGISTER_CONSTS(convert_consts); ms_register_source(CMP_SRC);
+}

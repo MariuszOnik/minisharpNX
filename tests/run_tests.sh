@@ -3,6 +3,7 @@
 # Wołany przez `make test` (zmienna BIN = ścieżka binarki testowej). Ostatnia linia: "passed: N, failed: M, waiting: K" (K = testy z tests/czeka.txt).
 cd "$(dirname "$0")/.."
 BIN=${BIN:-build/minisharp}
+export MS_CULTURE=invariant   # kultura jak w tools/net_compare.ps1, niezależnie od języka komputera (sort_pl ustawia pl-PL sam)
 [ -f "$BIN" ] || [ -f "$BIN.exe" ] || BIN=
 pass=0; fail=0
 

@@ -1,0 +1,14 @@
+start: ''
+[] !x 10 2 a b a_b a-b a.b ab ąb ae æ af ąkla ala Ala az bęben cafe Cafe café cebula ćma ła lis łódź Łukasz lz naïve nos Ńx øre osa óśmy oz pz resume résumé ss ß st Ü uber über żaba Zebra źrebię
+  -1 1 1 -1 -1 -1
+  !x 10 2 a b a_b a-b a.b ab
+[en-US] !x 10 2 a b a_b a-b a.b ab ąb ae æ af ąkla ala Ala az bęben cafe Cafe café cebula ćma ła lis łódź Łukasz lz naïve nos Ńx øre osa óśmy oz pz resume résumé ss ß st Ü uber über żaba Zebra źrebię
+  -1 1 1 -1 -1 -1
+  !x 10 2 a b a_b a-b a.b ab
+[pl-PL] !x 10 2 a b a_b a-b a.b ab ae æ af ala Ala az ąb ąkla bęben cafe Cafe café cebula ćma lis lz ła łódź Łukasz naïve nos Ńx øre osa oz óśmy pz resume résumé ss ß st Ü uber über Zebra źrebię żaba
+  -1 1 1 -1 -1 1
+  !x 10 2 a b a_b a-b a.b ab
+[de-DE] !x 10 2 a b a_b a-b a.b ab ąb ae æ af ąkla ala Ala az bęben cafe Cafe café cebula ćma ła lis łódź Łukasz lz naïve nos Ńx øre osa óśmy oz pz resume résumé ss ß st Ü uber über żaba Zebra źrebię
+  -1 1 1 -1 -1 -1
+  !x 10 2 a b a_b a-b a.b ab
+koniec: ''

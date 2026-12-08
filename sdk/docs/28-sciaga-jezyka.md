@@ -31,6 +31,15 @@ Math.Sqrt  Math.Abs  Math.Clamp  Mathf.Sin  Mathf.Lerp   Random
 
 Liczby wypisują się zawsze z kropką (`2.5`), także na polskim Windows – jak w .NET z kulturą niezmienną.
 
+Napisy (`Sort()`, `OrderBy`, `CompareTo`, `string.Compare`) porządkuje się jak w .NET według
+`CultureInfo.CurrentCulture` – na start to język systemu (Windows, a na Switchu język konsoli; Switch nie ma
+polskiego, więc tam domyślnie `ła` < `lis` jak po angielsku). Polska kolejność (`a` < `az` < `ą`):
+
+```csharp
+using System.Globalization;
+CultureInfo.CurrentCulture = new CultureInfo("pl-PL");   // albo CultureInfo.InvariantCulture
+```
+
 ## Instrukcje
 
 ```text
@@ -125,7 +134,8 @@ składowa bez słowa public/private jest publiczna  (w C# prywatna)
 float x = 0.5; działa                            (C# chce 0.5f)
 nowa linia to zawsze "\n", liczby zawsze z kropką  (.NET na Windows: "\r\n", kropka/przecinek wg systemu)
 Path pisze "/"                                   (.NET na Windows "\")
-napisy sortuje po polsku                         (.NET według języka systemu)
+"using System.IO;" itp. przechodzi zawsze          (brakująca klasa = błąd z nazwą przestrzeni)
+sortowanie: tylko polski ma własne reguły        (hiszpańskie ñ, szwedzkie å, czeskie č jak w kulturze niezmiennej)
 komunikaty błędów VM są dokładniejsze, bez stosu wywołań w e.ToString()
 ```
 

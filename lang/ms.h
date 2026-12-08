@@ -246,6 +246,13 @@ int ms_millis(void);
  * a non-zero result stops the program with the error "stopped by the user" (3DS: START+SELECT, PC: Ctrl+C,
  * web: a flag set by the page). NULL = no button (default). */
 void ms_set_interrupt(int (*check)(void));
+/* CultureInfo.CurrentCulture: how texts are compared and sorted (lang/vm.c text_compare). The host gives the system
+ * language once at start (ms_set_system_culture: "pl-PL", "en-US"; "" = the invariant culture, the default); every
+ * program starts with it (ms_reset_culture in vm_new) and may change it (ms_set_culture). */
+void ms_set_system_culture(const char* name);
+void ms_reset_culture(void);
+void ms_set_culture(const char* name);
+const char* ms_get_culture(void);
 /* Called by vm_new before a program starts: layers and modules reset their state here
  * (e.g. the screen colour, sprites, the target frame rate). Up to MS_MAX_RESET_HOOKS. */
 #define MS_MAX_RESET_HOOKS 16

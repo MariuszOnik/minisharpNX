@@ -35,7 +35,31 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+__declspec(dllimport) int __stdcall GetUserDefaultLocaleName(unsigned short* name, int len);   /* kernel32 */
 #endif
+
+/* CultureInfo.CurrentCulture at start, as .NET takes it: MS_CULTURE (tests: "invariant"), else the language of
+   Windows, else LANG ("pl_PL.UTF-8" -> "pl-PL"); "C" / "POSIX" / nothing = the invariant culture */
+static void system_culture(void) {
+    char name[24] = "";
+    const char* env = getenv("MS_CULTURE");
+    if (env) snprintf(name, sizeof name, "%s", strcmp(env, "invariant") ? env : "");
+    else {
+#ifdef _WIN32
+        unsigned short w[24];
+        if (GetUserDefaultLocaleName(w, 24) > 0)
+            for (int i = 0; i < 23 && w[i]; i++) { name[i] = w[i] < 0x80 ? (char)w[i] : '?'; name[i + 1] = 0; }
+#endif
+        const char* lang = getenv("LC_ALL");
+        if (!name[0] && (lang || (lang = getenv("LANG")))) {
+            int i = 0;
+            for (; i < 23 && lang[i] && lang[i] != '.' && lang[i] != '@'; i++) name[i] = lang[i] == '_' ? '-' : lang[i];
+            name[i] = 0;
+            if (!strcmp(name, "C") || !strcmp(name, "POSIX")) name[0] = 0;
+        }
+    }
+    ms_set_system_culture(name);
+}
 
 /* the game's clock: 60 frames per second like the 3DS, so timings (WaitForSeconds) match the console */
 static double g_ms;
@@ -213,6 +237,7 @@ int main(int argc, char** argv) {
 #endif
     signal(SIGINT, on_ctrl_c);
     ms_set_interrupt(stop_pressed);
+    system_culture();
     if (argc == 2 && !strcmp(argv[1], "--repl")) {
         ms_set_clock(frame_millis);
         lib_register_all();

@@ -150,8 +150,16 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - 2026-12-08: **CI**: przy każdym pushu tylko testy PC; `.nro` i wydanie `build-<nr>` tylko z `[release]` w opisie
   commita na `main` albo ręcznie („Run workflow”). **Sprawdzian na prawdziwej bibliotece C# (A\*)** – zatwierdzony jako następny krok.
 
+- 2026-12-08: **zgodność z .NET – trzy decyzje**: (1) komunikaty błędów VM zostają nasze (dokładniejsze niż .NET);
+  (2) **bez trybu ścisłego**: `System`, kolekcje i LINQ dalej bez `using`; `using` przestrzeni, której MiniSharp nie
+  ma (`System.Net.Http`), przechodzi, błąd dopiero przy brakującej klasie (z nazwą otwartych przestrzeni `System.*`);
+  (3) **napisy sortują się jak w C#** – według `CultureInfo.CurrentCulture` (język systemu, program może zmienić).
+  Zrobione tego samego dnia (szczegóły w „Stan na koniec sesji”).
+
 ## Do decyzji użytkownika
-- (nic otwartego)
+- Liczby a kultura: w .NET `CurrentCulture = pl-PL` zmienia też liczby (`1,5`, `double.Parse("1.5")` rzuca wyjątek).
+  MiniSharp na razie zawsze pisze i czyta liczby z kropką (jak kultura niezmienna) – kultura wpływa tylko na kolejność
+  napisów. Zostawić tak (proponowane: bezpieczniej dla plików z danymi), czy liczby też według kultury?
 
 ## Stan na koniec sesji 2026-12-08
 - N1.10 `Directory`/`Path` zrobione (`lib/file.c`: natywne + tekst C# `FILE_SRC` z `SearchOption` i przeciążeniami).
@@ -180,6 +188,13 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - **Sprawdzian 2: Red Blob Games, siatki heksagonalne** (C#, CC0, 666 linii, własne testy): `tests/projects/hexgrid`
   bez zmian – wszystkie jego testy przechodzą jak w .NET (kontrola: zepsuta kopia daje ten sam `FAIL`). Brakowało
   tylko nazw `String`/`Int32`/… z .NET (dopisane w `comp_types.c`).
+- **Kultura (2026-12-08)**: `text_compare` w `lang/vm.c` = trzy poziomy jak w Unicode (litera → akcent → wielkość),
+  interpunkcja w kolejności Unicode, `æ`/`ß`/`œ` jako dwie litery, odmiana `pl` (ą ć ę ł ń ó ś ź ż osobne litery);
+  pozostałe kultury = niezmienna (zgodne z .NET dla en/de/fr…). `ms_set_system_culture` (host: PC – `MS_CULTURE`,
+  język Windows, `LANG`; Switch – `setGetSystemLanguage`, w logu `culture: '...'`), każdy program startuje z nią
+  (`ms_reset_culture` w `vm_new`). Klasa `CultureInfo` w `lib/convert.c` (`CurrentCulture`, `InvariantCulture`,
+  `GetCultureInfo`, `Name`). Testy i `net_compare` ustawiają `MS_CULTURE=invariant`; `sort_pl` sam ustawia pl-PL;
+  `tests/sort_culture.cs` (4 kultury) identyczny z .NET.
 - Ściąga języka dla użytkownika: `sdk/docs/28-sciaga-jezyka.md` (co działa / czego jeszcze nie ma) – aktualizować
   przy każdej nowej rzeczy w języku.
 - Testy wybiórcze: `tools\test.ps1 'paths|bajty'` (zmienna `ONLY` w `tests/run_tests.sh`, kawałki nazw rozdzielone `|`);
