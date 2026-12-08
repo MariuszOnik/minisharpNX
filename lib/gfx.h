@@ -47,8 +47,11 @@ const GfxBackend* lib_gfx(void);
 enum {
     BTN_A = 1 << 0, BTN_B = 1 << 1, BTN_X = 1 << 2, BTN_Y = 1 << 3, BTN_L = 1 << 4, BTN_R = 1 << 5,
     BTN_START = 1 << 6, BTN_SELECT = 1 << 7, BTN_UP = 1 << 8, BTN_DOWN = 1 << 9, BTN_LEFT = 1 << 10, BTN_RIGHT = 1 << 11,
+    BTN_ZL = 1 << 12, BTN_ZR = 1 << 13, BTN_LSTICK = 1 << 14, BTN_RSTICK = 1 << 15,
 };
 void lib_input_frame(uint32_t held, int touching, int x, int y);   /* x, y: pixels of the backend's touchScreen */
+/* the analog sticks of this frame, -1..1 each (y: +1 = down, like the screen); a host without sticks never calls it */
+void lib_input_sticks(float lx, float ly, float rx, float ry);
 /* The game loop (PLAN.md, decisions 2026-11-14): Update runs 60 times a second on every device, Draw once per
  * refresh of the display. Per displayed frame the host asks lib_frame_steps(now in ms) how many Update steps to run
  * (0..4; the first call gives 1), and for each step calls lib_input_frame, Update, the coroutines and

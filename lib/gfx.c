@@ -3,6 +3,7 @@
 #include "libvalue.h"
 #include "lib.h"
 #include "image.h"
+#include "audio.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,7 @@ static const GfxBackend* be;
 static int screen;
 static float alpha = 1.0f;
 static uint32_t held, prevHeld;
+static float sticks[4];                         /* left x, y, right x, y */
 static int touching, prevTouching, touchX, touchY;
 static float delta = 1.0f / 60;
 static int frame;
@@ -107,6 +109,7 @@ const GfxBackend* lib_gfx(void) { return be; }
 
 void lib_gfx_reset(void) {
     held = prevHeld = 0; touching = prevTouching = 0; touchX = touchY = 0;
+    sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0;
     delta = 1.0f / 60; frame = 0; alpha = 1.0f; touchScreenIdx = 0;
     acc = 0; lastMs = 0; stepsStarted = 0; drawRate = 60;
     layoutKind = -1;                            /* by the backend: see compute_layout */
@@ -114,6 +117,12 @@ void lib_gfx_reset(void) {
     forget_images();
     select_screen(0);
     lib_time_start();
+    lib_audio_reset();                          /* a new program: its sounds start from nothing too */
+}
+
+void lib_input_sticks(float lx, float ly, float rx, float ry) {
+    float v[4] = { lx, ly, rx, ry };
+    for (int i = 0; i < 4; i++) sticks[i] = v[i] < -1 ? -1 : v[i] > 1 ? 1 : v[i];
 }
 
 /* the touch in physical pixels -> the logical screen under it; outside every logical screen it does not count */
@@ -392,6 +401,10 @@ static Value n_touched(VM* vm, Value* a) { (void)vm; (void)a; return vbool(touch
 static Value n_touchx(VM* vm, Value* a) { (void)vm; (void)a; return vint(touchX); }
 static Value n_touchy(VM* vm, Value* a) { (void)vm; (void)a; return vint(touchY); }
 static Value n_touchscreen(VM* vm, Value* a) { (void)vm; (void)a; return vint(touchScreenIdx); }
+static Value n_stickx(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[0]); }
+static Value n_sticky(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[1]); }
+static Value n_rstickx(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[2]); }
+static Value n_rsticky(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[3]); }
 
 /* ---------- Time, App ---------- */
 static Value n_millis(VM* vm, Value* a) { (void)vm; (void)a; return vint(realClock() - realStart); }
@@ -439,6 +452,10 @@ static const NativeDef gfx[] = {
     {"Input", "TouchX", 0, {0}, I, n_touchx},
     {"Input", "TouchY", 0, {0}, I, n_touchy},
     {"Input", "TouchScreen", 0, {0}, I, n_touchscreen},
+    {"Input", "StickX", 0, {0}, F, n_stickx},
+    {"Input", "StickY", 0, {0}, F, n_sticky},
+    {"Input", "RightStickX", 0, {0}, F, n_rstickx},
+    {"Input", "RightStickY", 0, {0}, F, n_rsticky},
     {"Time", "Millis", 0, {0}, I, n_millis},
     {"Time", "Delta", 0, {0}, F, n_delta},
     {"Time", "Frame", 0, {0}, I, n_frame},
@@ -458,6 +475,8 @@ static const ConstDef gfx_consts[] = {
     {"Btn", "L", 0, BTN_L, 0}, {"Btn", "R", 0, BTN_R, 0}, {"Btn", "Start", 0, BTN_START, 0},
     {"Btn", "Select", 0, BTN_SELECT, 0}, {"Btn", "Up", 0, BTN_UP, 0}, {"Btn", "Down", 0, BTN_DOWN, 0},
     {"Btn", "Left", 0, BTN_LEFT, 0}, {"Btn", "Right", 0, BTN_RIGHT, 0},
+    {"Btn", "ZL", 0, BTN_ZL, 0}, {"Btn", "ZR", 0, BTN_ZR, 0}, {"Btn", "LeftStick", 0, BTN_LSTICK, 0},
+    {"Btn", "RightStick", 0, BTN_RSTICK, 0},
 };
 
 void lib_register_gfx(void) { MS_REGISTER(gfx); MS_REGISTER_CONSTS(gfx_consts); }

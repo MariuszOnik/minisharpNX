@@ -9,6 +9,7 @@
 #include <vector>
 extern "C" {
 #include "gfx.h"
+#include "audio.h"
 }
 
 namespace {
@@ -87,13 +88,33 @@ void b_triangles(const float* xy, int n, uint32_t argb) {
 GfxBackend g_backend = { 1, { GAME_W, 0 }, { GAME_H, 0 }, b_select, b_clear, b_rect, b_circle, b_line, b_text, b_text_width,
                          b_image_create, b_image, b_image_free_all, 0, b_triangles };
 
+/* sound: one SDL audio device, 48000 Hz stereo, filled by the library's mixer (lib/audio.c) */
+SDL_AudioDeviceID g_audio;
+void audio_fill(void*, Uint8* stream, int len) { lib_audio_mix((int16_t*)stream, len / 4); }
+void audio_lock() { SDL_LockAudioDevice(g_audio); }
+void audio_unlock() { SDL_UnlockAudioDevice(g_audio); }
+const AudioBackend g_audioBackend = { audio_lock, audio_unlock };
+
 } // namespace
 
 void game_init(SDL_Renderer* ren) {
     g_ren = ren;
     lib_set_gfx(&g_backend);
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {      /* no sound card: the programs still run, silent */
+        SDL_AudioSpec want, got;
+        SDL_zero(want);
+        want.freq = AUDIO_RATE; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
+        want.callback = audio_fill;
+        g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &got, 0);
+        if (g_audio) { lib_set_audio(&g_audioBackend); SDL_PauseAudioDevice(g_audio, 0); }
+    }
 }
-void game_shutdown(void) { b_image_free_all(); lib_set_gfx(nullptr); g_ren = nullptr; }
+void game_shutdown(void) {
+    if (g_audio) { SDL_CloseAudioDevice(g_audio); g_audio = 0; }
+    lib_set_audio(nullptr);
+    lib_audio_reset();
+    b_image_free_all(); lib_set_gfx(nullptr); g_ren = nullptr;
+}
 void game_begin_draw(void) { g_cmds.clear(); g_tris.clear(); }
 void game_set_font(ImFont* font) { g_font = font; }
 
@@ -138,6 +159,7 @@ void game_render(ImDrawList* dl, float ox, float oy, float s, ImFont* font) {
 
 uint32_t game_buttons(void) {
     uint32_t b = 0;
+    float lx = 0, ly = 0, rx = 0, ry = 0;
     static SDL_GameController* gc;
     if (gc && !SDL_GameControllerGetAttached(gc)) { SDL_GameControllerClose(gc); gc = nullptr; }
     if (!gc)
@@ -150,27 +172,39 @@ uint32_t game_buttons(void) {
             { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, BTN_R }, { SDL_CONTROLLER_BUTTON_START, BTN_START },
             { SDL_CONTROLLER_BUTTON_BACK, BTN_SELECT }, { SDL_CONTROLLER_BUTTON_DPAD_UP, BTN_UP },
             { SDL_CONTROLLER_BUTTON_DPAD_DOWN, BTN_DOWN }, { SDL_CONTROLLER_BUTTON_DPAD_LEFT, BTN_LEFT },
-            { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, BTN_RIGHT } };
+            { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, BTN_RIGHT }, { SDL_CONTROLLER_BUTTON_LEFTSTICK, BTN_LSTICK },
+            { SDL_CONTROLLER_BUTTON_RIGHTSTICK, BTN_RSTICK } };
         for (auto& m : MAP) if (SDL_GameControllerGetButton(gc, m.sdl)) b |= m.btn;
-        /* the left stick works as the D-pad */
-        float lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-        float ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-        if (lx < -0.5f) b |= BTN_LEFT;
-        if (lx > 0.5f) b |= BTN_RIGHT;
-        if (ly < -0.5f) b |= BTN_UP;
-        if (ly > 0.5f) b |= BTN_DOWN;
-        /* ZL / ZR count as L / R (Btn has no ZL / ZR) */
-        if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) b |= BTN_L;
-        if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) b |= BTN_R;
+        /* the sticks: Input.StickX... (a small dead zone), the left one also works as the D-pad */
+        float st[4];
+        static const SDL_GameControllerAxis AX[4] = { SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY,
+                                                     SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY };
+        for (int i = 0; i < 4; i++) {
+            float v = SDL_GameControllerGetAxis(gc, AX[i]) / 32767.0f;
+            st[i] = std::fabs(v) < 0.12f ? 0 : v;
+        }
+        if (st[0] < -0.5f) b |= BTN_LEFT;
+        if (st[0] > 0.5f) b |= BTN_RIGHT;
+        if (st[1] < -0.5f) b |= BTN_UP;
+        if (st[1] > 0.5f) b |= BTN_DOWN;
+        lx = st[0]; ly = st[1]; rx = st[2]; ry = st[3];
+        if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) b |= BTN_ZL;
+        if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) b |= BTN_ZR;
     }
-    /* the PC keyboard: arrows / WASD-free layout, X = A, Z = B, S = X, A = Y, Q / W = L / R, Enter = Start, Backspace = Select */
+    /* the PC keyboard: arrows, X = A, Z = B, S = X, A = Y, Q / W = L / R, 1 / 2 = ZL / ZR, Enter = Start, Backspace = Select */
     const Uint8* k = SDL_GetKeyboardState(nullptr);
     static const struct { SDL_Scancode sc; uint32_t btn; } KEYS[] = {
         { SDL_SCANCODE_UP, BTN_UP }, { SDL_SCANCODE_DOWN, BTN_DOWN }, { SDL_SCANCODE_LEFT, BTN_LEFT },
         { SDL_SCANCODE_RIGHT, BTN_RIGHT }, { SDL_SCANCODE_X, BTN_A }, { SDL_SCANCODE_Z, BTN_B }, { SDL_SCANCODE_S, BTN_X },
         { SDL_SCANCODE_A, BTN_Y }, { SDL_SCANCODE_Q, BTN_L }, { SDL_SCANCODE_W, BTN_R }, { SDL_SCANCODE_RETURN, BTN_START },
-        { SDL_SCANCODE_BACKSPACE, BTN_SELECT } };
+        { SDL_SCANCODE_BACKSPACE, BTN_SELECT }, { SDL_SCANCODE_1, BTN_ZL }, { SDL_SCANCODE_2, BTN_ZR } };
     for (auto& m : KEYS) if (k[m.sc]) b |= m.btn;
+    /* no stick moved: the arrows act as the left stick (PC without a pad) */
+    if (lx == 0 && ly == 0) {
+        lx = (k[SDL_SCANCODE_RIGHT] ? 1.0f : 0.0f) - (k[SDL_SCANCODE_LEFT] ? 1.0f : 0.0f);
+        ly = (k[SDL_SCANCODE_DOWN] ? 1.0f : 0.0f) - (k[SDL_SCANCODE_UP] ? 1.0f : 0.0f);
+    }
+    lib_input_sticks(lx, ly, rx, ry);
     return b;
 }
 

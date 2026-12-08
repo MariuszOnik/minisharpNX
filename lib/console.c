@@ -144,4 +144,5 @@ void lib_register_all(void) {
     lib_register_format();
     lib_register_collections();
     lib_register_json();
+    lib_register_audio();
 }

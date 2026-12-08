@@ -1,0 +1,12 @@
+1 2 3
+True
+0.50 0.25 1.00
+False
+True True
+False True
+False False
+True
+True
+False
+0 1 2 3 4
+ok

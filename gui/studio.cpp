@@ -32,6 +32,7 @@ extern "C" {
 #include "ms.h"
 #include "lib.h"
 #include "gfx.h"
+#include "audio.h"
 #include "project.h"
 #include "service.h"
 }
@@ -343,6 +344,7 @@ void run_end(const char* error) {
         jump_to_error(body);
         g_status = "blad - kursor na linii z bledem";
     } else g_status = "koniec programu";
+    lib_audio_stop_all();               /* the program ended: its sounds stop with it */
     if (g_run.vm) vm_free(g_run.vm);
     if (g_run.p) ms_free_program(g_run.p);
     project_free(&g_run.proj);

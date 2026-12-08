@@ -112,7 +112,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - [x] Ekran gry w Studio (2026-12-08): `gui/studio_game.cpp` – `GfxBackend` nagrywa polecenia `Draw`, Studio odtwarza je
       przez ImGui (ImDrawList; obrazki = tekstury SDL, trójkąty bez wygładzania) w 1280×720 dopasowanym do okna, Stop/Konsola
       w rogu, + i - razem albo Esc = Stop; `Update` 60/s przez `lib_frame_steps` (też na monitorze 144 Hz); pad i klawiatura
-      PC → `Btn.*` (gałka = krzyżak, ZL/ZR = L/R), dotyk/mysz → `Input.Touch`. Nowe program bez `Gfx.Layout` na
+      PC → `Btn.*` (gałka = krzyżak, ZL/ZR osobno od 2026-12-08), dotyk/mysz → `Input.Touch`. Nowe program bez `Gfx.Layout` na
       jednym ekranie = `Layout.Fill` (`layoutKind = -1`, swgfx z dwoma ekranami bez zmian). `Gfx.Triangle`, `Gfx.Quad`
       (`GfxBackend.triangles`, swgfx wypełnia programowo). Moduł **`Iso`** (`modules/iso/iso.c`: `IsoWorld`/`IsoObject`
       w C# nad `__Iso.*`, `DrawBox` = góra + dwie ściany w odcieniach), test `tests/iso_world.cs`, rozdział 30,
@@ -123,8 +123,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
       wzorzec. Wbudowane przykłady w `main_switch.c` to tabela `EXAMPLES` (makro `EX_FILE`, też pliki binarne).
 - [ ] Backend `GfxBackend` na Switchu i PC: **SDL2 + `SDL_Renderer`** (decyzja 2026-12-07) –
       **jeden ekran** 1280×720 (`Gfx.Layout(Layout.Fill)`; decyzja 2026-12-07: bez dwóch ekranów 3DS i widoków logicznych); czcionka TTF (polskie litery).
-- [ ] `Audio` (logika w `lib/`, dźwięk przez SDL2) – przeniesione z N1.10.
-- [ ] `Input`: Joy-Cony / Pro Controller (mapowanie `Btn.*`, `ZL`/`ZR`, gałki), dotyk w trybie przenośnym.
+- [x] `Audio` (2026-12-08): `lib/audio.c` – własny mikser 48 kHz stereo (31 efektów + kanał muzyki, przeliczanie
+      częstotliwości, obcinanie zamiast przepełnienia), WAV 8/16/24/32/float i OGG (stb_vorbis w `lib/third_party`),
+      `Audio.Load/Play/PlayLoop/Stop/StopAll/Playing/Length/Volume/Music/StopMusic/Tone` + `Wave.*`. Host daje tylko
+      `AudioBackend` (lock/unlock) i woła `lib_audio_mix` – Studio: urządzenie SDL w `studio_game.cpp`; Stop programu
+      = `lib_audio_stop_all`, nowy program = `lib_audio_reset` (z `lib_gfx_reset`). Testy `tests/audio.cs`,
+      `tests/unit/test_audio.c` (próbki z miksera), sprawdzenie w Studio: `SDL_AUDIODRIVER=disk`. Rozdział 31,
+      przykład `Dzwieki` (pianinko na `Audio.Tone`). Jeszcze nie: strumieniowanie długiej muzyki (cała w pamięci).
+- [x] `Input` (2026-12-08): `Btn.ZL/ZR/LeftStick/RightStick` (osobne bity, ZL/ZR już nie udają L/R),
+      `Input.StickX/StickY/RightStickX/RightStickY` (`lib_input_sticks`, martwa strefa 0.12, strzałki PC = lewa gałka).
 - [ ] Testy na PC dalej przez `swgfx` (hash obrazu).
 
 ### N3 – edytor (po decyzji GUI)

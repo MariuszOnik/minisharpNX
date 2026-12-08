@@ -99,9 +99,16 @@ Input.Held(przycisk)        trzymany (prawda w każdej klatce, dopóki trzymasz)
 Input.Pressed(przycisk)     naciśnięty w tej klatce (raz na naciśnięcie)
 Input.Released(przycisk)    puszczony w tej klatce
 
-Btn.A  Btn.B  Btn.X  Btn.Y  Btn.L  Btn.R  Btn.Start  Btn.Select
-Btn.Up  Btn.Down  Btn.Left  Btn.Right
+Btn.A  Btn.B  Btn.X  Btn.Y  Btn.L  Btn.R  Btn.ZL  Btn.ZR  Btn.Start  Btn.Select
+Btn.Up  Btn.Down  Btn.Left  Btn.Right  Btn.LeftStick  Btn.RightStick (wciśnięcie gałki)
+
+Input.StickX()  Input.StickY()            lewa gałka, od -1 do 1 (y: +1 = w dół, jak na ekranie)
+Input.RightStickX()  Input.RightStickY()  prawa gałka
 ```
+
+Lewa gałka działa też jak krzyżak (`Btn.Left`…), więc gra na krzyżaku od razu chodzi i na gałce. Płynny ruch:
+`x += Input.StickX() * 4;`. Na PC bez pada: strzałki = krzyżak i lewa gałka, X Z S A = A B X Y, Q W = L R,
+1 2 = ZL ZR, Enter = Start.
 
 `Pressed` i `Released` porównują tę klatkę z poprzednią, więc sprawdzaj je w `Update()` – tam każda klatka jest
 liczona dokładnie raz.
@@ -118,6 +125,17 @@ Input.TouchScreen()    na którym ekranie: 0 = Screen.Top, 1 = Screen.Bottom
 
 Na 3DS dotykowy jest tylko dolny ekran. Przy `Layout.OneScreen` i `Layout.Fill` dotyk jest przeliczany na piksele
 tego jednego ekranu, więc `TouchX` i `TouchY` pasują do tego, co rysujesz.
+
+## Dźwięk (rozdział 31)
+
+```text
+Audio.Load("strzal.wav")               wczytuje WAV albo OGG, oddaje numer dźwięku
+Audio.Play(d)  Audio.Play(d, głośność)  Audio.Play(d, głośność, wysokość)
+Audio.PlayLoop(d)  Audio.Stop(d)  Audio.StopAll()  Audio.Playing(d)  Audio.Length(d)
+Audio.Music(d)  Audio.Music(d, głośność)  Audio.StopMusic()      muzyka w tle, w pętli
+Audio.Tone(Hz, sekundy)  Audio.Tone(Hz, sekundy, głośność, Wave.Sine)   ton bez pliku
+Audio.Volume(0.5f)                     głośność wszystkiego
+```
 
 ## Czas i koniec programu
 
