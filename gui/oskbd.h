@@ -3,6 +3,7 @@
  * nearest key when it moves slowly or stops. A presses the key under the cursor. Buttons (Switch labels):
  *   A key   B backspace   Y space   X next layer (abc / symbols / Polish letters)   L / R text cursor left / right
  *   ZR Enter   ZL hide / show   D-pad text cursor   (held B and the D-pad repeat)
+ * The D-pad and L / R move the text cursor also while the keyboard is hidden (the code is edited with the pad).
  * The pad is read from SDL directly (not through ImGui navigation, which Studio turns off while the keyboard is
  * shown). What was typed comes out as events; Studio sends them to the editor or to the Console.ReadLine line. */
 #ifndef MS_OSKBD_H
@@ -10,6 +11,8 @@
 
 #include <string>
 #include <vector>
+
+struct ImFont;
 
 enum OskKind { OSK_TEXT, OSK_BACKSPACE, OSK_ENTER, OSK_MOVE };
 struct OskEvent { OskKind kind; std::string text; int dx, dy; };   /* OSK_TEXT: UTF-8 text; OSK_MOVE: dx / dy */
@@ -31,6 +34,7 @@ class Osk {
 public:
     bool visible = false;
     OskTuning tune;
+    ImFont* font = nullptr;  /* the labels' font (a large one), nullptr = the current one */
     std::vector<OskEvent> events;   /* filled by Frame, emptied by the caller */
 
     /* once per frame before the ImGui frame is drawn: reads the pad (ZL toggles even when hidden) */

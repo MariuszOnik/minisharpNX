@@ -1,0 +1,43 @@
+/* MiniSharpNX Studio - scrolling with a finger (the Switch touch screen; the mouse on the PC works the same way).
+ * Call touch_scroll() right after ImGui::BeginChild of a scrolling area: a drag that starts in the area moves its
+ * content (and cancels the button / list item it started on, so scrolling does not click), and after the finger is
+ * lifted the content glides on and slows down. horizontal = the area scrolls sideways (the top bar). */
+#ifndef MS_TOUCH_H
+#define MS_TOUCH_H
+
+#include "imgui.h"
+#include "imgui_internal.h"
+#include <cmath>
+
+inline void touch_scroll(bool horizontal = false) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    ImGuiID idOwn = ImGui::GetID("##touch_own"), idVel = ImGui::GetID("##touch_vel"), idOn = ImGui::GetID("##touch_on");
+    bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    if (ImGui::IsMouseClicked(0)) { st->SetBool(idOwn, hovered); st->SetBool(idOn, false); st->SetFloat(idVel, 0); }
+    float vel = st->GetFloat(idVel, 0);
+    float dt = io.DeltaTime > 0 ? io.DeltaTime : 1.0f / 60;
+    auto get = [&]() { return horizontal ? ImGui::GetScrollX() : ImGui::GetScrollY(); };
+    auto set = [&](float v) { if (horizontal) ImGui::SetScrollX(v); else ImGui::SetScrollY(v); };
+    if (io.MouseDown[0] && st->GetBool(idOwn)) {
+        float d = horizontal ? io.MouseDelta.x : io.MouseDelta.y;
+        if (!st->GetBool(idOn) && ImGui::IsMouseDragging(0, 12.0f)) {   /* past the threshold: this is a scroll */
+            st->SetBool(idOn, true);
+            if (ImGui::IsAnyItemActive()) ImGui::ClearActiveID();
+        }
+        if (st->GetBool(idOn)) {
+            set(get() - d);
+            vel = vel * 0.6f + (-d / dt) * 0.4f;
+        }
+    } else if (vel != 0) {                                            /* gliding after the finger is lifted */
+        set(get() + vel * dt);
+        vel *= std::exp(-4.0f * dt);
+        if (std::fabs(vel) < 30) vel = 0;
+        float mx = horizontal ? ImGui::GetScrollMaxX() : ImGui::GetScrollMaxY();
+        if (get() <= 0 || get() >= mx) vel = 0;
+    }
+    if (!io.MouseDown[0]) st->SetBool(idOwn, false);
+    st->SetFloat(idVel, vel);
+}
+
+#endif

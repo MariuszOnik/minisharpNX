@@ -113,6 +113,8 @@ const char* ms_module_of_class(const char* n, int l) {
 
 int ms_native_count(void) { return ms_nnatives; }
 const NativeDef* ms_native_at(int i) { return i >= 0 && i < ms_nnatives ? &ms_natives[i] : NULL; }
+int ms_const_count(void) { return ms_nconsts; }
+const ConstDef* ms_const_at(int i) { return i >= 0 && i < ms_nconsts ? &ms_consts[i] : NULL; }
 
 /* ---------- hooks and sources registered by the layers above the language ---------- */
 /* Hooks: names of 'static void X()' methods that the host calls in every class (a game loop registers

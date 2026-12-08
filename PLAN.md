@@ -286,8 +286,13 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    zawiedzie (yuzu), kopiowanie + usunięcie – testy w yuzu 409/409. Zrobione też: [x] klawiatura ekranowa z kursorem-cieniem
    (`gui/oskbd.cpp`, 3 warstwy, gałka z przyspieszaniem i przyciąganiem, dotyk), [x] panel Pomoc (`gui/studio_help.cpp`,
    rozdziały `sdk/docs` z romfs, „Wypróbuj w edytorze”), [x] chowane panele (pliki, konsola, „Sam kod”).
-   **Następne:** test na konsoli (dotyk, pad, klawiatura USB, strojenie stałych klawiatury), przyciski Cofnij/Ponów,
-   podpowiedzi (`lang/service.h` → okienko autouzupełniania), motywy kolorów i układ klawiszy, większe kontrolki pod palec,
+   Po teście na konsoli (2026-12-08, „działa wszystko”): [x] duże przyciski na przewijanym pasku + Menu (Nowy plik/projekt,
+   Kopiuj/Wytnij/Wklej, Sam kod, Wyjdź), [x] Cofnij/Ponów, [x] zoom A−/A+ (czcionka budowana w dokładnym rozmiarze,
+   zapis w `studio.cfg`), [x] przewijanie palcem z bezwładnością (`gui/touch.h`; w kodzie przeciągnięcie przewija,
+   stuknięcie stawia kursor), [x] krzyżak/L/R przesuwa kursor w kodzie zawsze, [x] klawiatura: duże litery, wysoki kontrast,
+   konsola chowa się na czas pisania, [x] Pomoc: zakładki „Spis API” (z tablic funkcji, stałych i klas biblioteki –
+   zawsze aktualny, opisy systemów ręczne) i „Słowa kluczowe”.
+   **Następne:** podpowiedzi (`lang/service.h` → okienko autouzupełniania), zakładki plików, motywy kolorów i układ klawiszy,
    potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

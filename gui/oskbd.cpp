@@ -3,6 +3,8 @@
 #include <SDL.h>
 #include "imgui.h"
 #include <cmath>
+#include <cfloat>
+#include <algorithm>
 #include <cstring>
 #include <cstdio>
 
@@ -134,6 +136,11 @@ void Osk::Input(float dt) {
     if (zl && !prevZL) visible = !visible;
     prevZL = zl;
     bool a = btn(SDL_CONTROLLER_BUTTON_A), y = btn(SDL_CONTROLLER_BUTTON_Y), x = btn(SDL_CONTROLLER_BUTTON_X);
+    /* the text cursor: D-pad and L / R, also while the keyboard is hidden */
+    if (Repeat(1, btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT), dt)) Emit(OSK_MOVE, "", -1, 0);
+    if (Repeat(2, btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT), dt)) Emit(OSK_MOVE, "", 1, 0);
+    if (Repeat(3, btn(SDL_CONTROLLER_BUTTON_DPAD_UP), dt)) Emit(OSK_MOVE, "", 0, -1);
+    if (Repeat(4, btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN), dt)) Emit(OSK_MOVE, "", 0, 1);
     if (!visible) { prevZR = zr; prevA = a; prevY = y; prevX = x; return; }
 
     /* the shadow cursor: the stronger of the two sticks */
@@ -170,10 +177,6 @@ void Osk::Input(float dt) {
     if (y && !prevY) Emit(OSK_TEXT, " ");
     if (x && !prevX) { layer = (layer + 1) % 3; shift = false; }
     if (zr && !prevZR) Emit(OSK_ENTER);
-    if (Repeat(1, btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT), dt)) Emit(OSK_MOVE, "", -1, 0);
-    if (Repeat(2, btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT), dt)) Emit(OSK_MOVE, "", 1, 0);
-    if (Repeat(3, btn(SDL_CONTROLLER_BUTTON_DPAD_UP), dt)) Emit(OSK_MOVE, "", 0, -1);
-    if (Repeat(4, btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN), dt)) Emit(OSK_MOVE, "", 0, 1);
     prevZR = zr; prevA = a; prevY = y; prevX = x;
 }
 
@@ -197,20 +200,24 @@ void Osk::Draw(float w, float h) {
     int hot = stickActive ? KeyAt(cx, cy) : -1;
     int touched = -1;
     if (ImGui::IsItemActive()) { ImVec2 m = ImGui::GetIO().MousePos; touched = KeyAt(m.x - o.x, m.y - o.y); }
-    dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), IM_COL32(18, 20, 26, 255), 6);
-    float fs = ImGui::GetFontSize();
+    dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), IM_COL32(8, 9, 12, 255), 6);
+    ImFont* f = font ? font : ImGui::GetFont();
     for (int i = 0; i < (int)keys.size(); i++) {
         const Key& k = keys[i];
         ImVec2 a(o.x + k.x + pad, o.y + k.row * rowH + pad), b(o.x + k.x + k.w - pad, o.y + (k.row + 1) * rowH - pad);
-        ImU32 col = k.special ? IM_COL32(48, 56, 72, 255) : IM_COL32(60, 66, 80, 255);
+        /* dark keys, white letters (high contrast); special keys darker blue with yellow labels */
+        ImU32 col = k.special ? IM_COL32(30, 40, 62, 255) : IM_COL32(44, 48, 58, 255);
+        ImU32 txt = k.special ? IM_COL32(255, 214, 110, 255) : IM_COL32(255, 255, 255, 255);
         if ((k.special == SP_SHIFT && shift)) col = IM_COL32(70, 110, 170, 255);
-        if (i == hot) col = IM_COL32(90, 140, 210, 255);
-        if (i == touched) col = IM_COL32(120, 170, 240, 255);
+        if (i == hot) { col = IM_COL32(230, 236, 250, 255); txt = IM_COL32(10, 12, 18, 255); }       /* inverted */
+        if (i == touched) { col = IM_COL32(120, 180, 255, 255); txt = IM_COL32(0, 0, 0, 255); }
         dl->AddRectFilled(a, b, col, 6);
-        ImVec2 ts = ImGui::CalcTextSize(k.label.c_str());
-        float scale = ts.x > (b.x - a.x) - 4 ? ((b.x - a.x) - 4) / ts.x : 1.0f;
-        dl->AddText(ImGui::GetFont(), fs * scale, ImVec2((a.x + b.x - ts.x * scale) / 2, (a.y + b.y - fs * scale) / 2),
-                    IM_COL32(235, 238, 245, 255), k.label.c_str());
+        dl->AddRect(a, b, IM_COL32(90, 98, 116, 255), 6, 0, 1.0f);
+        /* the label as large as the key allows */
+        float fs = std::min((b.y - a.y) * 0.62f, f->FontSize * 1.0f);
+        ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, k.label.c_str());
+        if (ts.x > (b.x - a.x) - 6) { float sc = ((b.x - a.x) - 6) / ts.x; fs *= sc; ts.x *= sc; ts.y *= sc; }
+        dl->AddText(f, fs, ImVec2((a.x + b.x - ts.x) / 2, (a.y + b.y - ts.y) / 2), txt, k.label.c_str());
     }
     if (stickActive && cx >= 0) {                       /* the shadow cursor */
         ImVec2 c(o.x + cx, o.y + cy);

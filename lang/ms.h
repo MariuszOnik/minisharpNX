@@ -123,6 +123,8 @@ int ms_module_count(void);
 const MsModule* ms_module_at(int i);        /* NULL outside 0..count-1 */
 int ms_native_count(void);                 /* registered functions (for Help, hints, the graph's node catalogue) */
 const NativeDef* ms_native_at(int i);      /* NULL outside 0..count-1 */
+int ms_const_count(void);                  /* registered constants (Studio's API list) */
+const ConstDef* ms_const_at(int i);        /* NULL outside 0..count-1 */
 
 /* ---------- API ---------- */
 Program* ms_compile(const char* src, char* err, int errlen);

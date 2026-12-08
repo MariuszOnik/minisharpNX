@@ -1,6 +1,7 @@
 /* MiniSharpNX Studio - Help (studio_help.h). */
 #include "studio_help.h"
 #include "imgui.h"
+#include "touch.h"
 #include <vector>
 #include <algorithm>
 #include <cstdio>
@@ -95,7 +96,7 @@ void show(const Chapter& c, const std::function<void(const std::string&)>& tryIt
             ImGui::TextUnformatted(code.c_str());
             ImGui::EndChild();
             ImGui::PopStyleColor(2);
-            if (kind == "cs" && ImGui::SmallButton("Wyprobuj w edytorze")) tryIt(code);
+            if (kind == "cs" && ImGui::Button("Wypróbuj w edytorze", ImVec2(0, ImGui::GetFrameHeight() * 1.3f))) tryIt(code);
             ImGui::PopID();
             ImGui::Spacing();
             continue;
@@ -113,18 +114,45 @@ void show(const Chapter& c, const std::function<void(const std::string&)>& tryIt
 
 void help_rescan() { g_scanned = false; }
 
+void chapters_ui(const std::string& dir, const std::function<void(const std::string&)>& tryIt);
+
+static int g_tab = 0;
+void help_set_tab(int tab) { g_tab = tab; }
+
 void help_ui(const std::string& dir, const std::function<void(const std::string&)>& tryIt) {
+    int& tab = g_tab;
+    static const char* names[] = { "Rozdziały", "Spis API (klasy i metody)", "Słowa kluczowe" };
+    float h = ImGui::GetFrameHeight() * 1.5f;
+    for (int i = 0; i < 3; i++) {
+        if (i) ImGui::SameLine();
+        bool on = tab == i;
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
+        if (ImGui::Button(names[i], ImVec2(0, h))) tab = i;
+        if (on) ImGui::PopStyleColor();
+    }
+    if (tab == 1) api_ui();
+    else if (tab == 2) keywords_ui();
+    else chapters_ui(dir, tryIt);
+}
+
+void chapters_ui(const std::string& dir, const std::function<void(const std::string&)>& tryIt) {
     if (!g_scanned) scan(dir);
     if (g_ch.empty()) { ImGui::TextWrapped("Brak rozdzialow pomocy w %s.", dir.c_str()); return; }
     if (g_sel < 0 || g_sel >= (int)g_ch.size()) g_sel = 0;
     float listW = ImGui::GetFontSize() * 13;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     ImGui::BeginChild("rozdzialy", ImVec2(listW, avail.y), ImGuiChildFlags_Borders);
-    for (int i = 0; i < (int)g_ch.size(); i++)
-        if (ImGui::Selectable(g_ch[i].title.c_str(), i == g_sel)) { g_sel = i; g_scrollTop = true; }
+    touch_scroll();
+    float rowH = ImGui::GetFontSize() * 1.7f;     /* tall rows: easy to hit with a finger */
+    for (int i = 0; i < (int)g_ch.size(); i++) {
+        ImGui::PushID(i);
+        if (ImGui::Selectable(g_ch[i].title.c_str(), i == g_sel, 0, ImVec2(0, rowH))) { g_sel = i; g_scrollTop = true; }
+        ImGui::PopID();
+    }
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("tresc", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
+    touch_scroll();
     if (g_scrollTop) { ImGui::SetScrollY(0); g_scrollTop = false; }
     show(g_ch[g_sel], tryIt);
     ImGui::EndChild();

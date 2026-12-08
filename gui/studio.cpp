@@ -11,6 +11,8 @@
 #include "TextEditor.h"
 #include "oskbd.h"
 #include "studio_help.h"
+#include "touch.h"
+#include <cfloat>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -294,7 +296,7 @@ void tree_ui(const std::vector<Entry>& v) {
                 tree_ui(e.kids);
                 ImGui::TreePop();
             }
-        } else if (ImGui::Selectable(e.name.c_str(), e.path == g_path)) open_file(e.path);
+        } else if (ImGui::Selectable(e.name.c_str(), e.path == g_path, 0, ImVec2(0, ImGui::GetFontSize() * 1.7f))) open_file(e.path);
     }
 }
 
@@ -307,6 +309,32 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 
 Osk g_osk;
 bool g_help;
+bool g_openMenu;                        /* open Menu in the next frame */
+
+/* ---------- zoom: the size of all text, kept in <appDir>/studio.cfg ---------- */
+int g_zoom = 24, g_zoomWanted = 24;     /* font pixels; A- / A+ change g_zoomWanted, the loop rebuilds the font */
+std::string settings_path() { return std::string(g_cfg->appDir) + "/studio.cfg"; }
+void load_settings() {
+    FILE* f = fopen(settings_path().c_str(), "rb");
+    if (!f) return;
+    int z;
+    if (fscanf(f, "zoom=%d", &z) == 1 && z >= 14 && z <= 56) g_zoom = g_zoomWanted = z;
+    fclose(f);
+}
+void save_settings() {
+    FILE* f = fopen(settings_path().c_str(), "wb");
+    if (f) { fprintf(f, "zoom=%d\n", g_zoom); fclose(f); }
+}
+/* the font made at the exact size (sharp letters at every zoom), and a large one for the keyboard's labels */
+void build_fonts(int px) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    /* Latin with Polish letters (Latin Extended-A), punctuation, arrows, box lines */
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2500, 0x257F, 0 };
+    ImFontConfig fc; fc.FontDataOwnedByAtlas = false;
+    io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), (float)px, &fc, ranges);
+    g_osk.font = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), 44.0f, &fc, ranges);
+}
 
 /* what the on-screen keyboard typed: into the Console.ReadLine line while a program waits, else into the editor */
 void osk_events() {
@@ -345,6 +373,7 @@ void output_ui(float h) {
     ImGui::BeginChild("wynik", ImVec2(0, h), ImGuiChildFlags_Borders);
     float inputH = g_run.waiting ? ImGui::GetFrameHeightWithSpacing() : 0;
     ImGui::BeginChild("tekst", ImVec2(0, -inputH));
+    touch_scroll();
     ImGui::TextUnformatted(g_out.c_str(), g_out.c_str() + g_out.size());
     if (g_outScroll) { ImGui::SetScrollHereY(1.0f); g_outScroll = false; }
     ImGui::EndChild();
@@ -369,26 +398,61 @@ bool frame_ui() {
     ImGui::SetNextWindowSize(vp->WorkSize);
     ImGui::Begin("Studio", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
-    /* the bar */
-    if (!running()) { if (ImGui::Button("Run")) run_start(); }
-    else if (ImGui::Button("Stop")) { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
-    ImGui::SameLine(); if (ImGui::Button("Zapisz")) save();
-    ImGui::SameLine(); if (ImGui::Button("Nowy plik")) { g_newName[0] = 0; g_newProject = false; ImGui::OpenPopup("nowy"); }
-    ImGui::SameLine(); if (ImGui::Button("Nowy projekt")) { g_newName[0] = 0; g_newProject = true; ImGui::OpenPopup("nowy"); }
-    ImGui::SameLine(); if (ImGui::Button(g_osk.visible ? "Schowaj klawiature" : "Klawiatura")) g_osk.visible = !g_osk.visible;
-    if (g_cfg->askText) {
-        ImGui::SameLine();
-        if (ImGui::Button("Systemowa")) { char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t); }
-    }
-    ImGui::SameLine(); if (ImGui::Button(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
+    /* the bar: few large buttons (easy to hit with a finger), the rest in Menu; it scrolls sideways with a finger
+       when it does not fit (a large zoom) */
+    float big = ImGui::GetFrameHeight() * 1.5f;
+    bool openNew = false;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2, 2));
+    ImGui::BeginChild("pasek", ImVec2(0, big + 4), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    touch_scroll(true);
+    auto B = [&](const char* label, bool first = false) { if (!first) ImGui::SameLine(); return ImGui::Button(label, ImVec2(0, big)); };
+    ImGui::PushStyleColor(ImGuiCol_Button, running() ? ImVec4(0.55f, 0.18f, 0.18f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
+    if (!running()) { if (B("  Run  ", true)) run_start(); }
+    else if (B("  Stop  ", true)) { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
+    ImGui::PopStyleColor();
+    if (B("Zapisz")) save();
+    if (B("Cofnij")) g_ed.Undo();
+    if (B("Ponów")) g_ed.Redo();
+    if (B(g_osk.visible ? "Schowaj klaw." : "Klawiatura")) g_osk.visible = !g_osk.visible;
+    if (B(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
+    if (B(" A- ")) g_zoomWanted = std::max(14, g_zoom - 2);
+    if (B(" A+ ")) g_zoomWanted = std::min(56, g_zoom + 2);
+    if (B("Menu") || g_openMenu) { ImGui::OpenPopup("menu"); g_openMenu = false; }
     ImGui::SameLine();
-    if (ImGui::Button(g_showFiles || g_showOut ? "Sam kod" : "Panele")) {   /* the code (and the keyboard) over the whole screen */
-        bool any = g_showFiles || g_showOut;
-        g_showFiles = g_showOut = !any;
+    ImGui::BeginGroup();
+    ImGui::TextDisabled("%s%s", g_path.empty() ? "(brak pliku)" : g_path.c_str(), modified() ? " *" : "");
+    ImGui::TextDisabled("%s", g_status.c_str());
+    ImGui::EndGroup();
+    /* Menu: the less frequent actions, two large buttons a row */
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, ImGui::GetMainViewport()->WorkSize.y * 0.85f));
+    if (ImGui::BeginPopup("menu")) {
+        touch_scroll();
+        float w = ImGui::GetFontSize() * 11;
+        int n = 0;
+        auto M = [&](const char* label) { if (n++ % 2) ImGui::SameLine(); return ImGui::Button(label, ImVec2(w, big)); };
+        if (M("Nowy plik")) { g_newName[0] = 0; g_newProject = false; openNew = true; ImGui::CloseCurrentPopup(); }
+        if (M("Nowy projekt")) { g_newName[0] = 0; g_newProject = true; openNew = true; ImGui::CloseCurrentPopup(); }
+        if (M("Kopiuj")) { g_ed.Copy(); ImGui::CloseCurrentPopup(); }
+        if (M("Wytnij")) { g_ed.Cut(); ImGui::CloseCurrentPopup(); }
+        if (M("Wklej")) { g_ed.Paste(); ImGui::CloseCurrentPopup(); }
+        if (M("Zaznacz wszystko")) { g_ed.SelectAll(); ImGui::CloseCurrentPopup(); }
+        if (M(g_showFiles || g_showOut ? "Sam kod" : "Pokaż panele")) {    /* the code (and the keyboard) over the whole screen */
+            bool any = g_showFiles || g_showOut;
+            g_showFiles = g_showOut = !any;
+            ImGui::CloseCurrentPopup();
+        }
+        if (M("Odśwież pliki")) { rescan(); ImGui::CloseCurrentPopup(); }
+        if (g_cfg->askText && M("Klaw. systemowa")) {
+            ImGui::CloseCurrentPopup();
+            char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t);
+        }
+        if (M("Wyjdź")) quit = true;
+        if (M("Zamknij menu")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
-    ImGui::SameLine(); if (ImGui::Button("Wyjdz")) quit = true;
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s%s  %s", g_path.empty() ? "(brak pliku)" : g_path.c_str(), modified() ? " *" : "", g_status.c_str());
+    ImGui::EndChild();
+    if (openNew) ImGui::OpenPopup("nowy");
     if (ImGui::BeginPopup("nowy")) {
         ImGui::Text(g_newProject ? "Nazwa projektu (folderu):" : "Nazwa pliku (.cs):");
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -401,13 +465,21 @@ bool frame_ui() {
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) save();
     if (ImGui::IsKeyPressed(ImGuiKey_F5) && !running()) run_start();
 
+    {   /* typing on the on-screen keyboard: the console steps aside so the code keeps its room (back when it is hidden) */
+        static bool prevKb = false, outBefore = true;
+        if (g_osk.visible != prevKb) {
+            if (g_osk.visible) { outBefore = g_showOut; g_showOut = false; }
+            else g_showOut = outBefore;
+            prevKb = g_osk.visible;
+        }
+    }
     if (g_run.waiting) g_showOut = true;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     /* the programs, or a narrow tab when they are hidden */
     if (g_showFiles) {
         ImGui::BeginChild("pliki", ImVec2(ImGui::GetFontSize() * 11, avail.y), ImGuiChildFlags_Borders);
-        if (ImGui::SmallButton("\xe2\x86\x90 schowaj")) g_showFiles = false;
-        ImGui::SameLine(); if (ImGui::SmallButton("Odswiez")) rescan();
+        touch_scroll();
+        if (ImGui::Button("\xe2\x86\x90 schowaj", ImVec2(-1, ImGui::GetFrameHeight() * 1.3f))) g_showFiles = false;
         tree_ui(g_tree);
         ImGui::EndChild();
     } else {
@@ -428,7 +500,7 @@ bool frame_ui() {
         ImGui::EndChild();
     } else if (g_osk.visible && running()) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
     else {
-        float tabH = ImGui::GetFrameHeight();       /* the console's tab: open / hide */
+        float tabH = ImGui::GetFrameHeight() * 1.2f;   /* the console's tab: open / hide */
         float outH = !g_showOut ? 0 : g_osk.visible ? mainH * 0.25f : mainH * 0.32f;
         float edH = mainH - outH - tabH - sp * (g_showOut ? 2 : 1);
         if (!g_path.empty()) g_ed.Render("kod", false, ImVec2(0, edH), true);
@@ -437,7 +509,7 @@ bool frame_ui() {
             ImGui::TextWrapped("Wybierz program z listy po lewej albo utworz nowy. Pomoc: przycisk Pomoc.");
             ImGui::EndChild();
         }
-        if (ImGui::SmallButton(g_showOut ? "\xe2\x86\x93 Konsola (schowaj)" : "\xe2\x86\x91 Konsola")) g_showOut = !g_showOut;
+        if (ImGui::Button(g_showOut ? "\xe2\x86\x93 Konsola (schowaj)" : "\xe2\x86\x91 Konsola", ImVec2(0, tabH))) g_showOut = !g_showOut;
         if (!g_showOut && !g_out.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(jest wynik)"); }
         if (g_showOut) output_ui(outH);
     }
@@ -476,15 +548,16 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    /* keyboard navigation only: the pad's D-pad moves the text cursor in the code (oskbd), touch does the rest */
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     ImGui::StyleColorsDark();
     ImGuiStyle& st = ImGui::GetStyle();
     st.ScaleAllSizes(1.4f);
     st.FrameRounding = 4; st.ChildRounding = 4; st.PopupRounding = 4;
-    /* the font: Latin with Polish letters (Latin Extended-A), punctuation, arrows */
-    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2500, 0x257F, 0 };
-    ImFontConfig fc; fc.FontDataOwnedByAtlas = false;
-    io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), 22.0f, &fc, ranges);
+    st.ScrollbarSize = 30; st.GrabMinSize = 40;     /* scroll bars for a finger */
+    st.SelectableTextAlign = ImVec2(0, 0.5f);       /* tall list rows: the name in the middle */
+    load_settings();
+    build_fonts(g_zoom);
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
 #ifdef __SWITCH__
@@ -497,6 +570,13 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     g_ed.SetTabSize(4);
     g_ed.SetShowWhitespacesEnabled(false);
     rescan();
+    bool openMenu = false;
+    if (const char* sc = getenv("MS_STUDIO_SCREEN")) {   /* for screenshots: start on one screen (api, words, keys, menu) */
+        std::string v = sc;
+        if (v == "api" || v == "words" || v == "help") { g_help = true; help_set_tab(v == "api" ? 1 : v == "words" ? 2 : 0); }
+        if (v == "keys") g_osk.visible = true;
+        if (v == "menu") openMenu = true;
+    }
     {   /* start with main.cs when it is there */
         std::string m = std::string(cfg->appDir) + "/main.cs";
         FILE* f = fopen(m.c_str(), "rb");
@@ -518,13 +598,18 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             float dt = (now - last) / 1000.0f; last = now;
             if (dt > 0.1f) dt = 0.1f;
             g_osk.Input(dt);
-            if (g_osk.visible) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
-            else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+        }
+        if (g_zoomWanted != g_zoom) {   /* A- / A+: the font again at the new size (outside the frame) */
+            g_zoom = g_zoomWanted;
+            build_fonts(g_zoom);
+            ImGui_ImplSDLRenderer2_DestroyFontsTexture();   /* NewFrame makes it again */
+            save_settings();
         }
         run_frame();
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
+        if (openMenu) { g_openMenu = true; openMenu = false; }
         if (frame_ui()) quit = true;
         osk_events();
         ImGui::Render();

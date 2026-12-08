@@ -2096,7 +2096,13 @@ void TextEditor::HandleMouseInputs()
 
 	// Mouse left button dragging (=> update selection)
 	mDraggingSelection &= ImGui::IsMouseDown(0);
-	if (mDraggingSelection && ImGui::IsMouseDragging(0))
+	if (mDraggingSelection && ImGui::IsMouseDragging(0) && io.MouseSource == ImGuiMouseSource_TouchScreen)
+	{
+		// MiniSharpNX: a finger dragged over the code scrolls it (a tap still places the cursor)
+		ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+		ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseDelta.x);
+	}
+	else if (mDraggingSelection && ImGui::IsMouseDragging(0))
 	{
 		io.WantCaptureMouse = true;
 		Coordinates cursorCoords = ScreenPosToCoordinates(ImGui::GetMousePos());
