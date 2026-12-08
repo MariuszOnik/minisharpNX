@@ -15,3 +15,5 @@ gfx_image --frames 1 --hash
 gfx_layout --frames 8 --touch 2@40,60 --touch 5@40,60 --hash
 exceptions_coro --frames 5
 iso_world --frames 1 --hash
+gfx_anchor --frames 1 --hash
+gfx_anchor_plain --frames 1 --hash

@@ -71,9 +71,14 @@ Gfx.Image(obr, x, y, skala)                            powiększony; ujemna skal
 Gfx.ImagePart(obr, sx, sy, szer, wys, x, y)            kawałek obrazka (klatka z arkusza)
 Gfx.ImagePart(obr, sx, sy, szer, wys, x, y, skala)     kawałek, powiększony
 Gfx.ImageRot(obr, x, y, kąt, skala)                    obrócony; x, y = środek, kąt w stopniach
+Gfx.Anchor(ax, ay)                                     który punkt obrazka trafia w x, y (Image, ImagePart)
 Gfx.ImageWidth(obr)                                    szerokość obrazka w pikselach
 Gfx.ImageHeight(obr)                                   wysokość obrazka w pikselach
 ```
+
+`Gfx.Anchor` liczy od 0 do 1: `(0, 0)` = lewy górny róg (domyślnie), `(0.5f, 0.5f)` = środek, `(0.5f, 1)` = środek
+dołu – postać stoi wtedy stopami dokładnie w `x, y`, także odbita i powiększona. Działa, dopóki nie zmienisz go znowu,
+więc przed rysowaniem napisów-obrazków wróć do `Gfx.Anchor(0, 0)`.
 
 Plik szukany jest w folderze programu (albo projektu). Działają PNG, JPG, BMP, GIF i TGA; program może mieć
 najwyżej 256 obrazków, każdy do 1024 × 1024 pikseli (zob. rozdział 17).

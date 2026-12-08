@@ -103,6 +103,21 @@ Gfx.Alpha(1);
 `ImageRot` liczy od **środka** obrazka, więc kręcący się obrazek zostaje w miejscu – dobre dla monet, pocisków,
 kół pojazdów.
 
+## Punkt zaczepienia (kotwica)
+
+Zwykle `x, y` to lewy górny róg obrazka. `Gfx.Anchor` zmienia, który punkt obrazka trafia w `x, y` – liczy się od 0
+do 1 w poziomie i w pionie:
+
+```text
+Gfx.Anchor(0.5f, 1);           // środek dołu: postać stoi stopami w x, y
+Gfx.Image(bohater, x, y, -3);  // odbita i powiększona – dalej stoi w tym samym miejscu
+Gfx.Anchor(0, 0);              // z powrotem lewy górny róg
+```
+
+Kotwica obowiązuje do następnego `Gfx.Anchor` i działa dla `Image` i `ImagePart`. Przy kotwicy na środku dołu
+pozycja postaci to po prostu miejsce, w którym stoi – łatwiej sprawdzać, czy stoi na platformie, i sortować
+postacie w grze z widokiem z góry (kto ma większe `y`, jest bliżej i rysuje się później).
+
 ## Gra z obrazkami: kolekcja monet
 
 ```cs

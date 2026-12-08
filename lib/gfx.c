@@ -12,6 +12,7 @@
 static const GfxBackend* be;
 static int screen;
 static float alpha = 1.0f;
+static float anchorX, anchorY;                  /* Gfx.Anchor: the point of a picture that x, y give (0, 0 = top left) */
 static uint32_t held, prevHeld;
 static float sticks[4];                         /* left x, y, right x, y */
 static int touching, prevTouching, touchX, touchY;
@@ -111,6 +112,7 @@ void lib_gfx_reset(void) {
     held = prevHeld = 0; touching = prevTouching = 0; touchX = touchY = 0;
     sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0;
     delta = 1.0f / 60; frame = 0; alpha = 1.0f; touchScreenIdx = 0;
+    anchorX = anchorY = 0;
     acc = 0; lastMs = 0; stepsStarted = 0; drawRate = 60;
     layoutKind = -1;                            /* by the backend: see compute_layout */
     compute_layout();
@@ -353,8 +355,15 @@ static void d_image(Img* im, float sx, float sy, float sw, float sh, float x, fl
 /* a negative scale mirrors left-right only: the height takes the scale without its sign (else the picture would
  * also turn upside down) */
 static void draw_part(Img* im, float sx, float sy, float sw, float sh, float x, float y, float sc, float angle) {
-    d_image(im, sx, sy, sw, sh, x, y, sw * sc, sh * fabsf(sc), angle);
+    float w = sw * sc, h = sh * fabsf(sc);
+    x -= fabsf(w) * anchorX;                    /* Gfx.Anchor: x, y is that point of the picture (mirrored too) */
+    y -= fabsf(h) * anchorY;
+    d_image(im, sx, sy, sw, sh, x, y, w, h, angle);
 }
+/* Gfx.Anchor(ax, ay): which point of a picture Image / ImagePart put at x, y: 0, 0 = the top left corner (the
+ * default), 0.5, 0.5 = the middle, 0.5, 1 = the middle of the bottom (a figure standing on the ground); it stays
+ * until the next Gfx.Anchor (a new program starts from 0, 0) */
+static Value n_anchor(VM* vm, Value* a) { (void)vm; anchorX = a[0].as.f; anchorY = a[1].as.f; return vnone(); }
 /* Gfx.Image(img, x, y [, scale]): the whole picture with its top left corner at x, y; a negative scale mirrors it */
 static Value n_image4(VM* vm, Value* a) {
     Img* im = image_of(vm, a[0], "Gfx.Image");
@@ -440,6 +449,7 @@ static const NativeDef gfx[] = {
     {"Gfx", "ImagePart", 7, {I, F, F, F, F, F, F}, VD, n_imagepart},
     {"Gfx", "ImagePart", 8, {I, F, F, F, F, F, F, F}, VD, n_imagepart8},
     {"Gfx", "ImageRot", 5, {I, F, F, F, F}, VD, n_imagerot},
+    {"Gfx", "Anchor", 2, {F, F}, VD, n_anchor},
     {"Gfx", "ImageWidth", 1, {I}, I, n_imagewidth},
     {"Gfx", "ImageHeight", 1, {I}, I, n_imageheight},
     {"Gfx", "Width", 0, {0}, I, n_width},

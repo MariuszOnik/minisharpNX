@@ -365,3 +365,5 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-08 Przykład `IsoMiastoGrafika`: miasto z prawdziwych obrazków (darmowe paczki Kenney, CC0) – kafelki ulic i skrzyżowań, budynki składane z parteru, pięter i dachu, taksówki, karetki i radiowozy jeżdżące po pasach i skręcające na skrzyżowaniach; wszystko w jednym arkuszu `miasto.png`, ~480 obiektów przy 60 kl/s. Pierwszy przykład z klockami zostaje jako wzorzec.
 
 - 2026-12-08 Dźwięk: `Audio` z własnym mikserem (WAV i OGG, efekty z głośnością i wysokością, pętle, muzyka w tle na osobnym kanale, tony bez plików `Audio.Tone` z pięcioma kształtami fali) – Studio gra przez SDL na PC i Switchu. `Input` ma osobne `Btn.ZL`/`ZR`, wciśnięcia gałek i analogowe `Input.StickX/StickY` (+ prawa gałka). Rozdział 31 i przykład `Dzwieki` (pianinko). Z grafiką, obrazkami, Iso, przyciskami i dotykiem to minimum do robienia gier.
+
+- 2026-12-08 `Gfx.Anchor(ax, ay)`: punkt zaczepienia obrazka dla `Image`/`ImagePart` (0..1, np. środek dołu), trwały do następnej zmiany, z odbiciem i skalą; test porównuje hash z rysowaniem z ręcznie liczonych rogów.
