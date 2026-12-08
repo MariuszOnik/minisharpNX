@@ -348,12 +348,14 @@ EX_FILE(ex_isog, "IsoMiastoGrafika/Program.cs")
 EX_FILE(ex_isog_png, "IsoMiastoGrafika/miasto.png")
 EX_FILE(ex_isog_lic, "IsoMiastoGrafika/Licencja-Kenney.txt")
 EX_FILE(ex_snd, "Dzwieki/Program.cs")
+EX_FILE(ex_loch, "Loch/Program.cs")
 static const struct { const char* folder; const char* name; const char* data; const char* end; } EXAMPLES[] = {
     { "IsoMiasto", "Program.cs", ex_iso, ex_iso_end },
     { "IsoMiastoGrafika", "Program.cs", ex_isog, ex_isog_end },
     { "IsoMiastoGrafika", "miasto.png", ex_isog_png, ex_isog_png_end },
     { "IsoMiastoGrafika", "Licencja-Kenney.txt", ex_isog_lic, ex_isog_lic_end },
     { "Dzwieki", "Program.cs", ex_snd, ex_snd_end },
+    { "Loch", "Program.cs", ex_loch, ex_loch_end },
 };
 static void ensure_builtin_examples(void) {
     struct stat st;

@@ -105,6 +105,7 @@ static uint32_t btn_named(const char* s, int n) {
     static const struct { const char* name; uint32_t b; } B[] = {
         {"A", BTN_A}, {"B", BTN_B}, {"X", BTN_X}, {"Y", BTN_Y}, {"L", BTN_L}, {"R", BTN_R}, {"Start", BTN_START},
         {"Select", BTN_SELECT}, {"Up", BTN_UP}, {"Down", BTN_DOWN}, {"Left", BTN_LEFT}, {"Right", BTN_RIGHT},
+        {"ZL", BTN_ZL}, {"ZR", BTN_ZR},
     };
     for (size_t i = 0; i < sizeof B / sizeof B[0]; i++) if ((int)strlen(B[i].name) == n && !strncmp(B[i].name, s, n)) return B[i].b;
     return 0;
