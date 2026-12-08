@@ -26,6 +26,7 @@ void iso_resize(IsoSort* w, int id, float sx, float sy, float sz);
 void iso_remove(IsoSort* w, int id);           /* the id may be given to the next iso_add */
 void iso_clear(IsoSort* w);
 int iso_count(const IsoSort* w);               /* objects alive */
+int iso_box(const IsoSort* w, int id, float box[6]);   /* minimal corner and size; 0 = no such object */
 
 /* Sorts the objects whose screen rectangle touches the view (base pixels). Returns how many are visible
  * (then iso_at(i), 0 <= i < that, is the i-th to draw, the farthest first) or -1 = out of memory. */

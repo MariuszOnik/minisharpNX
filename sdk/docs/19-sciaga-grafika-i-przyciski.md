@@ -17,6 +17,8 @@ Gfx.Circle(x, y, promień, kolor)               wypełnione koło, x, y = środe
 Gfx.Line(x1, y1, x2, y2, kolor)                linia, grubość 1
 Gfx.Line(x1, y1, x2, y2, kolor, grubość)       linia o wybranej grubości
 Gfx.Pixel(x, y, kolor)                         jeden piksel
+Gfx.Triangle(x1, y1, x2, y2, x3, y3, kolor)    wypełniony trójkąt
+Gfx.Quad(x1, y1, x2, y2, x3, y3, x4, y4, kolor) wypełniony czworokąt (rogi po kolei dookoła, np. ściana klocka)
 Gfx.Text(x, y, "napis", kolor)                 tekst, wielkość 14
 Gfx.Text(x, y, "napis", kolor, wielkość)       tekst o wybranej wielkości
 Gfx.TextWidth("napis")                         szerokość napisu w pikselach (float), wielkość 14
@@ -82,9 +84,9 @@ najwyżej 256 obrazków, każdy do 1024 × 1024 pikseli (zob. rozdział 17).
 Gfx.Screen(Screen.Top)                   rysowanie na górnym ekranie (400 × 240) – tak zaczyna się każda klatka
 Gfx.Screen(Screen.Bottom)                rysowanie na dolnym ekranie (320 × 240, dotykowy)
 Gfx.Width()   Gfx.Height()               rozmiar wybranego ekranu
-Gfx.Layout(Layout.TwoScreens)            dwa ekrany jak na 3DS (domyślnie)
+Gfx.Layout(Layout.TwoScreens)            dwa ekrany jak na 3DS (domyślnie tam, gdzie są dwa ekrany)
 Gfx.Layout(Layout.OneScreen, szer, wys)  jeden ekran o wybranym rozmiarze (16..4096), powiększony do wyświetlacza
-Gfx.Layout(Layout.Fill)                  jeden ekran w rozmiarze wyświetlacza
+Gfx.Layout(Layout.Fill)                  jeden ekran w rozmiarze wyświetlacza (domyślnie na Switchu: 1280 × 720)
 Gfx.FrameRate(n)                         Draw 60, 30, 20 albo 15 razy na sekundę; Update zawsze 60
 ```
 

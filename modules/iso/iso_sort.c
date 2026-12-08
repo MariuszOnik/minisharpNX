@@ -242,6 +242,12 @@ int iso_add(IsoSort* w, float x, float y, float z, float sx, float sy, float sz,
 
 int iso_valid(const IsoSort* w, int id) { return id >= 0 && id < w->nobj && w->objs[id].alive; }
 int iso_count(const IsoSort* w) { return w->nobj - w->freeIds.n; }
+int iso_box(const IsoSort* w, int id, float box[6]) {
+    if (!iso_valid(w, id)) return 0;
+    const Obj* o = &w->objs[id];
+    box[0] = o->x; box[1] = o->y; box[2] = o->z; box[3] = o->sx; box[4] = o->sy; box[5] = o->sz;
+    return 1;
+}
 
 void iso_move(IsoSort* w, int id, float x, float y, float z) {
     if (!iso_valid(w, id)) return;

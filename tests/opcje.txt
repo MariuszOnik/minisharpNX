@@ -14,3 +14,4 @@ input_frames --frames 30 --press Right@2-6 --press A@3-4 --press B@4 --touch 8-9
 gfx_image --frames 1 --hash
 gfx_layout --frames 8 --touch 2@40,60 --touch 5@40,60 --hash
 exceptions_coro --frames 5
+iso_world --frames 1 --hash

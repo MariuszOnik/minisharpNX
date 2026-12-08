@@ -109,6 +109,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - [x] Menu hosta (konsola tekstowa): lista programów `.cs` i projektów (folderów) z `sdmc:/minisharpnx`
       (`app/files.c`), góra/dół/L/R, A = uruchom, Y = odśwież; `lib/<Nazwa>` = wspólne biblioteki (`using Nazwa;`),
       przy pierwszym starcie przykład `example/` + `lib/Score` – zrobione 2026-12-07.
+- [x] Ekran gry w Studio (2026-12-08): `gui/studio_game.cpp` – `GfxBackend` nagrywa polecenia `Draw`, Studio odtwarza je
+      przez ImGui (ImDrawList; obrazki = tekstury SDL, trójkąty bez wygładzania) w 1280×720 dopasowanym do okna, Stop/Konsola
+      w rogu, + i - razem albo Esc = Stop; `Update` 60/s przez `lib_frame_steps` (też na monitorze 144 Hz); pad i klawiatura
+      PC → `Btn.*` (gałka = krzyżak, ZL/ZR = L/R), dotyk/mysz → `Input.Touch`. Nowe program bez `Gfx.Layout` na
+      jednym ekranie = `Layout.Fill` (`layoutKind = -1`, swgfx z dwoma ekranami bez zmian). `Gfx.Triangle`, `Gfx.Quad`
+      (`GfxBackend.triangles`, swgfx wypełnia programowo). Moduł **`Iso`** (`modules/iso/iso.c`: `IsoWorld`/`IsoObject`
+      w C# nad `__Iso.*`, `DrawBox` = góra + dwie ściany w odcieniach), test `tests/iso_world.cs`, rozdział 30,
+      przykład `sdk/examples/IsoMiasto` (wbudowany w `.nro`, zapisywany na kartę, gdy brak folderu). Jeszcze nie: dźwięk,
+      sprajty w iso (rysowanie po swojemu przez `Sort()` + `ToScreen` już jest).
 - [ ] Backend `GfxBackend` na Switchu i PC: **SDL2 + `SDL_Renderer`** (decyzja 2026-12-07) –
       **jeden ekran** 1280×720 (`Gfx.Layout(Layout.Fill)`; decyzja 2026-12-07: bez dwóch ekranów 3DS i widoków logicznych); czcionka TTF (polskie litery).
 - [ ] `Audio` (logika w `lib/`, dźwięk przez SDL2) – przeniesione z N1.10.

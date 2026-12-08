@@ -28,11 +28,15 @@ typedef struct {
     void (*image)(int id, float sx, float sy, float sw, float sh, float dx, float dy, float dw, float dh, float angle, uint32_t argb);
     void (*imageFreeAll)(void);
     int touchScreen;                                /* the physical screen with the touch (-1 = none) */
+    /* filled triangles: n triangles, xy = 6 floats each (x1 y1 x2 y2 x3 y3); NULL = the backend cannot (nothing drawn) */
+    void (*triangles)(const float* xy, int n, uint32_t argb);
 } GfxBackend;
 
 /* Gfx.Layout: the logical screens a program draws on (PLAN.md, decisions 2026-11-14). lib/gfx.c places them on the
  * backend's physical screens (scale and offset), so a platform only draws in its own pixels. */
 enum { LAYOUT_TWO, LAYOUT_ONE, LAYOUT_FILL };
+/* the layout of a new program: the backend's two screens (3DS, PC tests), or the whole of its only screen (Switch,
+   Studio: 1280 x 720) – decision 2026-12-07; Gfx.Layout changes it */
 
 /* NULL = no screen: drawing does nothing, Gfx.Width/Height give 0 */
 void lib_set_gfx(const GfxBackend* b);
@@ -61,6 +65,9 @@ void lib_draw_begin(void);
 int lib_draw_rate(void);              /* before Draw: the first logical screen, opaque (Gfx.Screen / Alpha last a frame) */
 /* a new program: no buttons, frame 0, opaque drawing, the top screen, no pictures */
 void lib_gfx_reset(void);
+
+/* for modules (e.g. iso): filled triangles in logical pixels of the selected screen, with Gfx.Alpha; rgb 0xRRGGBB */
+void lib_draw_triangles(const float* xy, int n, int rgb);
 
 void lib_register_gfx(void);        /* Gfx, Color, Screen, Input, Btn, Time, App (lib_register_all calls it) */
 

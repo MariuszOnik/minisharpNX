@@ -2,7 +2,8 @@
  * (and its folder modules/<name>/ is picked up by the Makefiles on its own). */
 #include "modules.h"
 #include "ms.h"
+#include "iso/iso.h"
 
 void modules_register_all(void) {
-    /* no modules yet: modules/iso comes next (PLAN-ISO.md, I1) */
+    iso_register();             /* using Iso; – isometric worlds (modules/iso) */
 }

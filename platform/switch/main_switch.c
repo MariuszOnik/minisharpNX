@@ -334,6 +334,22 @@ static void ensure_example(void) {
         "    public void Hit(int damage) { score += Points.ForHit(damage); }\n}\n");
 }
 
+/* examples built into the .nro (sdk/examples, .incbin like Studio's font; EX_DIR: the Makefile gives the path from the
+   build folder): each written once into its own folder when that folder is missing, so a deleted example comes back
+   but an edited one stays */
+#define STR_(x) #x
+#define STR(x) STR_(x)
+__asm__(".section .rodata\n.global ex_iso\n.balign 16\nex_iso:\n.incbin \"" STR(EX_DIR) "/IsoMiasto/Program.cs\"\n"
+        ".global ex_iso_end\nex_iso_end:\n.byte 0\n.text\n");
+extern const char ex_iso[], ex_iso_end[];
+static void ensure_builtin_examples(void) {
+    struct stat st;
+    if (!stat(APP_DIR "/IsoMiasto", &st)) return;
+    mkdir(APP_DIR "/IsoMiasto", 0777);
+    FILE* f = fopen(APP_DIR "/IsoMiasto/Program.cs", "wb");
+    if (f) { fwrite(ex_iso, 1, (size_t)(ex_iso_end - ex_iso), f); fclose(f); }
+}
+
 /* the menu: the list of app/files.c (projects first, then programs) with the chosen one marked */
 #define MENU_ROWS 30
 static Files* g_files;
@@ -403,6 +419,7 @@ int main(int argc, char** argv) {
     log_open();
     ensure_main();
     ensure_example();
+    ensure_builtin_examples();
 
     ms_set_clock(frame_millis);
     lib_set_real_clock(real_millis);

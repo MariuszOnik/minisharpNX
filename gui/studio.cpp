@@ -11,6 +11,7 @@
 #include "TextEditor.h"
 #include "oskbd.h"
 #include "studio_help.h"
+#include "studio_game.h"
 #include "touch.h"
 #include <cfloat>
 #include <string>
@@ -303,7 +304,7 @@ void open_file(const std::string& p) {
 enum { PH_NONE, PH_MAIN, PH_FRAMES };
 struct Run {
     Program* p = nullptr; VM* vm = nullptr; Project proj{};
-    int mi = -1, up = -1, dr = -1, phase = PH_NONE, frame = 0;
+    int mi = -1, up = -1, dr = -1, phase = PH_NONE, frame = 0, drawSteps = 0;
     bool waiting = false;           /* stopped in Console.ReadLine */
     std::string file;               /* the file whose errors move the editor's cursor */
 } g_run;
@@ -361,7 +362,7 @@ void after(int r) {
         return;
     }
     if (g_run.phase == PH_MAIN) {
-        if (g_run.up >= 0 || g_run.dr >= 0) { g_run.phase = PH_FRAMES; out_write("(Update/Draw dziala - ekran gry przyjdzie w kolejnym kroku; Stop = koniec)\n"); }
+        if (g_run.up >= 0 || g_run.dr >= 0) { g_run.phase = PH_FRAMES; g_status = "gra dziala - Stop (albo + i - razem, Esc na PC)"; }
         else run_end(nullptr);
     }
 }
@@ -406,16 +407,29 @@ void run_start() {
     else after(1);
 }
 
-void run_frame() {                  /* one Update step of a running game */
+void game_stop() { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
+
+void run_frame() {                  /* the Update steps of this displayed frame (60 a second on every display), then Draw */
     if (g_run.phase != PH_FRAMES || g_run.waiting) return;
-    g_ms += 1000.0 / 60;
-    lib_input_frame(0, 0, 0, 0);
-    int r = g_run.up < 0 ? 1 : vm_call(g_run.vm, g_run.up);
-    if (r == 1) r = vm_tick_coroutines(g_run.vm);
-    lib_time_frame(1.0f / 60);
-    int every = 60 / lib_draw_rate();
-    if (r == 1 && g_run.dr >= 0 && g_run.frame % every == every - 1) { lib_draw_begin(); r = vm_call(g_run.vm, g_run.dr); }
-    g_run.frame++;
+    if (g_cfg->stopPressed && g_cfg->stopPressed()) { game_stop(); return; }
+    double now = SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency();
+    int n = lib_frame_steps(now), r = 1;
+    int tx = 0, ty = 0, touch = game_touch(&tx, &ty);
+    uint32_t buttons = game_buttons();
+    for (int i = 0; i < n && r == 1; i++) {
+        g_ms += 1000.0 / 60;
+        lib_input_frame(buttons, touch, tx, ty);
+        r = g_run.up < 0 ? 1 : vm_call(g_run.vm, g_run.up);
+        if (r == 1) r = vm_tick_coroutines(g_run.vm);
+        lib_time_frame(1.0f / 60);
+        g_run.frame++;
+        g_run.drawSteps++;
+    }
+    int every = 60 / lib_draw_rate();       /* Gfx.FrameRate(30): Draw after every second step */
+    if (r == 1 && g_run.dr >= 0 && g_run.drawSteps >= every) {
+        g_run.drawSteps = 0;
+        game_begin_draw(); lib_draw_begin(); r = vm_call(g_run.vm, g_run.dr);
+    }
     after(r);
 }
 
@@ -659,7 +673,44 @@ void output_ui(float h) {
     zoom_panel(Z_OUT, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 }
 
+/* a running game (Update / Draw): its picture over the whole window, Stop and the console on top */
+bool g_gameOut;                         /* the console shown over the game */
+bool game_shown() { return g_run.phase == PH_FRAMES && !g_run.waiting; }
+void game_ui() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("Gra", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 p = vp->WorkPos, sz = vp->WorkSize;
+    dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), IM_COL32(0, 0, 0, 255));
+    float s = std::min(sz.x / GAME_W, sz.y / GAME_H);           /* the whole game, centred */
+    float ox = p.x + (sz.x - GAME_W * s) / 2, oy = p.y + (sz.y - GAME_H * s) / 2;
+    game_render(dl, ox, oy, s, g_osk.font);
+    /* small buttons in the top right corner (a finger): Stop, the console */
+    float bw = ImGui::GetFontSize() * 5, bh = ImGui::GetFrameHeight() * 1.2f;
+    ImGui::SetCursorScreenPos(ImVec2(p.x + sz.x - bw * 2 - 12, p.y + 6));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 0.8f));
+    if (ImGui::Button("Stop", ImVec2(bw, bh)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) game_stop();
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.25f, 0.35f, 0.8f));
+    if (ImGui::Button(g_gameOut ? "Schowaj" : "Konsola", ImVec2(bw, bh))) g_gameOut = !g_gameOut;
+    ImGui::PopStyleColor();
+    if (g_gameOut && running()) {       /* Console.WriteLine of the game, over its lower part */
+        ImGui::SetCursorScreenPos(ImVec2(p.x + 8, p.y + sz.y * 0.6f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0.7f));
+        output_ui(sz.y * 0.4f - 8);
+        ImGui::PopStyleColor();
+    }
+    ImGui::End();
+}
+
 bool frame_ui() {
+    if (game_shown()) { game_ui(); return false; }
     bool quit = false;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
@@ -865,6 +916,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     build_fonts();
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
+    game_init(ren);                     /* Gfx draws on the game screen (studio_game.cpp) */
 #ifdef __SWITCH__
     ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;   /* no system keyboard popping up on its own */
 #endif
@@ -910,7 +962,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             Uint32 now = SDL_GetTicks();
             float dt = (now - last) / 1000.0f; last = now;
             if (dt > 0.1f) dt = 0.1f;
-            g_osk.Input(dt);
+            if (!game_shown()) g_osk.Input(dt);   /* a running game reads the pad itself (Input.Held...) */
         }
         if (memcmp(g_zoomWanted, g_zoom, sizeof g_zoom)) {   /* A- / A+: the fonts again at the new sizes (outside the frame) */
             memcpy(g_zoom, g_zoomWanted, sizeof g_zoom);
@@ -939,6 +991,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     if (running()) run_end(nullptr);
     if (modified()) save();
     delete g_edp; g_edp = nullptr;
+    game_shutdown();
     if (g_svc) { svc_free(g_svc); g_svc = nullptr; }
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();

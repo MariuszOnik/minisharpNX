@@ -120,8 +120,31 @@ static void s_image(int id, float sx, float sy, float sw, float sh, float dx, fl
         }
 }
 
+/* filled triangles: the pixels whose centres are inside (edge functions, either winding) */
+static void s_triangles(const float* t, int n, uint32_t argb) {
+    for (; n > 0; n--, t += 6) {
+        float x1 = t[0], y1 = t[1], x2 = t[2], y2 = t[3], x3 = t[4], y3 = t[5];
+        float area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
+        if (area == 0) continue;
+        int minx = (int)floorf(fminf(x1, fminf(x2, x3))), maxx = (int)ceilf(fmaxf(x1, fmaxf(x2, x3)));
+        int miny = (int)floorf(fminf(y1, fminf(y2, y3))), maxy = (int)ceilf(fmaxf(y1, fmaxf(y2, y3)));
+        if (minx < 0) minx = 0;
+        if (miny < 0) miny = 0;
+        if (maxx > W[cur]) maxx = W[cur];
+        if (maxy > H[cur]) maxy = H[cur];
+        for (int y = miny; y < maxy; y++)
+            for (int x = minx; x < maxx; x++) {
+                float px = x + 0.5f, py = y + 0.5f;
+                float a = (x2 - x1) * (py - y1) - (y2 - y1) * (px - x1);
+                float b = (x3 - x2) * (py - y2) - (y3 - y2) * (px - x2);
+                float c = (x1 - x3) * (py - y3) - (y1 - y3) * (px - x3);
+                if (area > 0 ? (a >= 0 && b >= 0 && c >= 0) : (a <= 0 && b <= 0 && c <= 0)) blend(x, y, argb);
+            }
+    }
+}
+
 static const GfxBackend BACKEND = { 2, { 400, 320 }, { 240, 240 }, s_select, s_clear, s_rect, s_circle, s_line, s_text, s_width,
-                                     s_image_create, s_image, s_image_free_all, 1 };
+                                     s_image_create, s_image, s_image_free_all, 1, s_triangles };
 
 const GfxBackend* swgfx_init(void) {
     for (int i = 0; i < 2; i++) {

@@ -1,0 +1,6 @@
+objects: 19
+order: tower house walker
+order: tower walker house
+screen 184 160 -> iso 2 3
+after Remove: 18
+screens: 1cf6cc63

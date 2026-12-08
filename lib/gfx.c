@@ -30,7 +30,7 @@ void lib_time_start(void) { realStart = realClock(); }
 /* ---------- logical screens on the physical ones ---------- */
 typedef struct { int phys; float s, ox, oy; int w, h; } View;  /* logical w x h drawn at ox, oy scaled by s */
 static View views[2];
-static int nviews = 2, layoutKind = LAYOUT_TWO, layoutW, layoutH;
+static int nviews = 2, layoutKind = -1, layoutW, layoutH;   /* -1: by the backend (compute_layout) */
 
 /* w x h in pw x ph: the biggest whole scale when it is at least 1, centred */
 static View fit(int phys, int w, int h, int pw, int ph) {
@@ -43,10 +43,12 @@ static View fit(int phys, int w, int h, int pw, int ph) {
 }
 
 static void compute_layout(void) {
-    if (!be) { nviews = layoutKind == LAYOUT_TWO ? 2 : 1; return; }
+    int kind = layoutKind;
+    if (kind < 0) kind = be && be->screens == 1 ? LAYOUT_FILL : LAYOUT_TWO;   /* a new program (gfx.h) */
+    if (!be) { nviews = kind == LAYOUT_TWO ? 2 : 1; return; }
     int pw0 = be->w[0], ph0 = be->h[0];
-    if (layoutKind == LAYOUT_FILL) { View v = { 0, 1, 0, 0, pw0, ph0 }; views[0] = v; nviews = 1; return; }
-    if (layoutKind == LAYOUT_ONE) { views[0] = fit(0, layoutW, layoutH, pw0, ph0); nviews = 1; return; }
+    if (kind == LAYOUT_FILL) { View v = { 0, 1, 0, 0, pw0, ph0 }; views[0] = v; nviews = 1; return; }
+    if (kind == LAYOUT_ONE) { views[0] = fit(0, layoutW, layoutH, pw0, ph0); nviews = 1; return; }
     nviews = 2;
     if (be->screens >= 2) {                     /* 3DS, DS: each screen on its own */
         views[0] = fit(0, 400, 240, pw0, ph0);
@@ -107,7 +109,7 @@ void lib_gfx_reset(void) {
     held = prevHeld = 0; touching = prevTouching = 0; touchX = touchY = 0;
     delta = 1.0f / 60; frame = 0; alpha = 1.0f; touchScreenIdx = 0;
     acc = 0; lastMs = 0; stepsStarted = 0; drawRate = 60;
-    layoutKind = LAYOUT_TWO;
+    layoutKind = -1;                            /* by the backend: see compute_layout */
     compute_layout();
     forget_images();
     select_screen(0);
@@ -258,6 +260,34 @@ static Value n_textwidth2(VM* vm, Value* a) {
 }
 static Value n_textwidth(VM* vm, Value* a) { Value b[2] = { a[0], vfloat(TEXT_SIZE) }; return n_textwidth2(vm, b); }
 static Value n_alpha(VM* vm, Value* a) { (void)vm; alpha = a[0].as.f; return vnone(); }
+
+/* ---------- triangles: Gfx.Triangle, Gfx.Quad (the walls of isometric boxes, shapes) ---------- */
+void lib_draw_triangles(const float* xy, int n, int rgb) {
+    if (!be || !be->triangles || n <= 0) return;
+    View* v = cur_view();
+    float buf[6 * 16];
+    while (n > 0) {
+        int k = n < 16 ? n : 16;
+        for (int i = 0; i < k * 6; i += 2) { buf[i] = v->ox + xy[i] * v->s; buf[i + 1] = v->oy + xy[i + 1] * v->s; }
+        be->triangles(buf, k, argb(rgb));
+        xy += k * 6; n -= k;
+    }
+}
+static Value n_triangle(VM* vm, Value* a) {
+    (void)vm;
+    float xy[6];
+    for (int i = 0; i < 6; i++) xy[i] = a[i].as.f;
+    lib_draw_triangles(xy, 1, a[6].as.i);
+    return vnone();
+}
+/* four corners in order around the shape (convex): two triangles 1-2-3 and 1-3-4 */
+static Value n_quad(VM* vm, Value* a) {
+    (void)vm;
+    float xy[12] = { a[0].as.f, a[1].as.f, a[2].as.f, a[3].as.f, a[4].as.f, a[5].as.f,
+                     a[0].as.f, a[1].as.f, a[4].as.f, a[5].as.f, a[6].as.f, a[7].as.f };
+    lib_draw_triangles(xy, 2, a[8].as.i);
+    return vnone();
+}
 static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 static Value n_rgb(VM* vm, Value* a) {
     (void)vm;
@@ -382,6 +412,8 @@ static const NativeDef gfx[] = {
     {"Gfx", "Line", 5, {F, F, F, F, I}, VD, n_line1},
     {"Gfx", "Line", 6, {F, F, F, F, I, F}, VD, n_line},
     {"Gfx", "Pixel", 3, {F, F, I}, VD, n_pixel},
+    {"Gfx", "Triangle", 7, {F, F, F, F, F, F, I}, VD, n_triangle},
+    {"Gfx", "Quad", 9, {F, F, F, F, F, F, F, F, I}, VD, n_quad},
     {"Gfx", "Text", 4, {F, F, S, I}, VD, n_text},
     {"Gfx", "Text", 5, {F, F, S, I, F}, VD, n_text5},
     {"Gfx", "TextWidth", 1, {S}, F, n_textwidth},
