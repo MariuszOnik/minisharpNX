@@ -543,7 +543,9 @@ std::string settings_path() { return std::string(g_cfg->appDir) + "/studio.cfg";
 /* the OpenAI key: one line in <appDir>/openai.key (never in the .nro or the repo); empty = none */
 std::string ai_key_load() {
     std::string k;
-    if (FILE* f = fopen((std::string(g_cfg->appDir) + "/openai.key").c_str(), "rb")) {
+    FILE* f = fopen((std::string(g_cfg->appDir) + "/openai.key").c_str(), "rb");
+    if (!f) f = fopen((std::string(g_cfg->appDir) + "/openai.key.txt").c_str(), "rb");   /* Windows hides the .txt */
+    if (f) {
         char b[512]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f);
         k.assign(b, n);
     }
