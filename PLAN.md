@@ -271,6 +271,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 2. **N2 – TERAZ** (kolejność 2026-12-08): (a) backend SDL2 (`switch-sdl2` z dkp-pacman) + czcionka TTF z polskimi
    literami, okno 1280×720 na Switchu i PC, `UiBackend` (app/ui.h) i `GfxBackend` na nim; (b) istniejący edytor
    `app/` (edytor, terminal, menu, Help) na Switchu: klawiatura USB/BT, swkbd, dotyk – pisanie i Run na konsoli;
+   **klawiatura ekranowa z kursorem-cieniem** (wymaganie użytkownika 2026-12-08, wzór: Fuze4 na Switchu):
+   półprzezroczysty kursor nad `app/keyboard.c` przesuwany lewą lub prawą gałką, klawisz pod kursorem podświetlony,
+   A = wciśnij; lekkie przyciąganie do środka najbliższego klawisza przy wolnym ruchu i rozpędzanie przy dłuższym
+   wychyleniu (stałe do strojenia na konsoli); dotyk działa równolegle. Przyciski na start (do poprawy po testach):
+   B Backspace, Y spacja, X warstwa, L/R kursor w tekście, ZR Enter, ZL schowaj/pokaż klawiaturę;
    (c) pad i `Audio` dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 
