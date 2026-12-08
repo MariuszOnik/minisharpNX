@@ -23,6 +23,7 @@ class FtCollection
     public bool Packed;             // typ '2' – dane były spakowane
     public FtImage[] Images;        // Frames * Dirs * 4, null = pusty obrazek
     public int MinX, MinY, CellW, CellH;    // po Sheet(): komórka arkusza i gdzie w niej jest punkt (0, 0) klatki
+    public int[] RectL, RectT;              // lewy górny róg prostokąta klatki (indeks: klatka * Dirs + kierunek)
 
     public FtImage Get(int frame, int dir, int layer)
     {
@@ -124,7 +125,14 @@ class FtSprite
             col.Name = Text(r);
             col.Frames = r.ReadInt32();
             col.Dirs = r.ReadInt32();
-            r.ReadBytes(col.Frames * col.Dirs * 16);     // prostokąty klatek (tu niepotrzebne)
+            // prostokąt każdej klatki (kolejność: klatka * Dirs + kierunek): klatka rysuje się w ekran(obiekt) + (L, T) - Offset
+            col.RectL = new int[col.Frames * col.Dirs];
+            col.RectT = new int[col.Frames * col.Dirs];
+            for (int i = 0; i < col.Frames * col.Dirs; i++)
+            {
+                col.RectL[i] = r.ReadInt32(); col.RectT[i] = r.ReadInt32();
+                r.ReadInt32(); r.ReadInt32();            // prawy i dolny brzeg
+            }
             Collections.Add(col);
         }
 

@@ -55,6 +55,12 @@ więc w arkuszu z podobnymi kafelkami ustawiasz pierwszy, a resztę tylko popraw
 ZR + Y wkleja do końca rzędu). Przycisk A pokazuje podgląd: ten sam sprajt na 3 × 3 kafelkach, od najdalszego.
 X zapisuje plik `iso.json` w folderze z obrazkami.
 
+To samo da się zrobić palcem albo myszą w edytorze: **Menu → Sprajty iso**. Folder wybierasz z listy (foldery z
+obrazkami obok programów), obrazek z listy po lewej, komórkę z miniatur (zielona kropka = ma już dane). Na obrysie
+przeciągasz uchwyty: kotwicę, rozmiar w x, w y, górę i dół pudełka; puste miejsce przesuwa widok, kółko myszy
+powiększa. Każda liczba ma pole z przeciąganiem, przyciski − / + i „123” do wpisania z klawiatury. „Zapisz” zapisuje
+`iso.json` (przy zamknięciu ekranu dzieje się to samo, gdy coś zmieniono). `IsoObrys` zostaje jako przykład programu.
+
 ## Plik iso.json
 
 Jeden plik opisuje rzut i wszystkie sprajty folderu (skrócony):
@@ -155,8 +161,10 @@ Gfx.ImagePart(arkusz, (s.Komorka % kol) * obraz.KomorkaSzer, (s.Komorka / kol) *
 ## Sprajty z plików .spr
 
 Format `.spr` (przykład `SprajtyFT`) ma pudełko zapisane w samym pliku: rozmiar obiektu i przesunięcie obrazka.
-Nie trzeba go ustawiać ręcznie. `SprajtyFT` zamienia plik na obrazki PNG i od razu zapisuje do nich `iso.json` z
-pudełkiem i kotwicą z pliku. Skopiuj te obrazki razem z `iso.json` do folderu `obrazy` narzędzia `IsoObrys`,
+Nie trzeba go ustawiać ręcznie, tylko przeliczyć na nasze osie. `SprajtyFT` zamienia każdy plik `*.spr` ze swojego
+folderu na obrazki PNG (arkusz: kolumna = klatka, wiersz = kierunek) i zapisuje jeden `iso.json` z pudełkami i
+kotwicami z plików. Kotwica to przesunięcie z pliku minus róg prostokąta klatki, liczone względem komórki arkusza.
+Folder z tymi obrazkami i `iso.json` otwórz w **Menu → Sprajty iso** (albo skopiuj do `obrazy` narzędzia `IsoObrys`),
 żeby obejrzeć obrys albo go poprawić.
 
 > **Dla zaawansowanych:** w `.spr` oś x świata idzie na ekranie w prawo w dół, oś z – w lewo w dół, a y w górę

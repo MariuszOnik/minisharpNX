@@ -1,19 +1,28 @@
-// Sprajty Fallout Tactics -> obrazki PNG. Czytnik formatu jest w czytnik/FtSprite.cs (dołączony przez uses.txt).
+// Sprajty Fallout Tactics -> obrazki PNG i iso.json. Czytnik formatu jest w czytnik/FtSprite.cs (dołączony przez uses.txt).
 //
 // przyklad.spr to mały sztuczny sprajt. Prawdziwe są w grze, w archiwach core/spr-*.bos – to zwykłe pliki ZIP
 // (otwórz 7-Zipem albo zmień rozszerzenie na .zip), np. sprites/critters/MutantDog.spr z spr-critter_0.bos.
-// Skopiuj plik .spr obok Program.cs i wpisz jego nazwę niżej. Każda kolekcja (animacja) da jeden obrazek:
-// kolumna = klatka, wiersz = kierunek.
+// Skopiuj pliki .spr obok Program.cs: program zamieni każdy. Każda kolekcja (animacja) da jeden obrazek
+// (kolumna = klatka, wiersz = kierunek), a wszystkie razem jeden iso.json z pudełkami z plików - do obejrzenia
+// w Studio (Menu -> Sprajty iso) albo w przykładzie IsoObrys (Pomoc, rozdział 32).
 using System.IO;
 
 class Program
 {
     static void Main()
     {
-        string plik = "przyklad.spr";
-
-        FtSprite sprajt = FtSprite.Load(plik);
         IsoMeta meta = new IsoMeta();
+        List<string> pliki = new List<string>(Directory.GetFiles(".", "*.spr"));
+        pliki.Sort();
+        foreach (string p in pliki) Zamien(Path.GetFileName(p), meta);
+        JsonSerializerOptions op = new JsonSerializerOptions();
+        op.WriteIndented = true;
+        File.WriteAllText("iso.json", JsonSerializer.Serialize(meta, op));
+    }
+
+    static void Zamien(string plik, IsoMeta meta)
+    {
+        FtSprite sprajt = FtSprite.Load(plik);
         Console.WriteLine("Animacje:");
         foreach (string a in sprajt.Animations) Console.WriteLine("  " + a);
 
@@ -31,7 +40,7 @@ class Program
             Console.WriteLine(png + ": '" + k.Name + "', " + k.Frames + " klatek x " + k.Dirs + " kierunkow, " +
                               w + "x" + h + ", widocznych pikseli: " + widoczne + (k.Packed ? " (spakowane)" : ""));
 
-            // meta dane dla IsoObrys i gry: pudelko z pliku .spr, kotwica = gdzie w komorce stoi rog obiektu
+            // meta dane dla Studio / IsoObrys i gry: pudelko z pliku .spr, kotwica = gdzie w komorce stoi rog obiektu
             IsoObraz io = new IsoObraz();
             io.Plik = png; io.KomorkaSzer = k.CellW; io.KomorkaWys = k.CellH;
             io.Sprajty = new List<IsoSprajt>();
@@ -39,8 +48,12 @@ class Program
             {
                 IsoSprajt s = new IsoSprajt();
                 s.Komorka = i;
-                s.KotwicaX = sprajt.OffsetX - k.MinX;
-                s.KotwicaY = sprajt.OffsetY - k.MinY;
+                // komorka i = wiersz (kierunek) * Frames + kolumna (klatka); prostokat klatki: klatka * Dirs + kierunek.
+                // FreeFT rysuje klatke w ekran(obiekt) + rect - Offset, a w komorce arkusza punkt (0, 0) klatki lezy
+                // w -MinX, -MinY: wiec obiekt stoi w komorce w (Offset - rect - Min)
+                int r = (i % k.Frames) * k.Dirs + i / k.Frames;
+                s.KotwicaX = sprajt.OffsetX - k.RectL[r] - k.MinX;
+                s.KotwicaY = sprajt.OffsetY - k.RectT[r] - k.MinY;
                 // os x FT idzie w prawo-dol, z w lewo-dol, y w gore; w IsoWorld x i y rosna "w glab", wiec
                 // x = -z FT, y = -x FT, z = y FT: pudelko lezy od rogu obiektu w strone mniejszych x i y
                 s.DX = -sprajt.BoxZ; s.DY = -sprajt.BoxX; s.Z = 0;
@@ -49,9 +62,6 @@ class Program
             }
             meta.Obrazy.Add(io);
         }
-        JsonSerializerOptions op = new JsonSerializerOptions();
-        op.WriteIndented = true;
-        File.WriteAllText("iso.json", JsonSerializer.Serialize(meta, op));
         Console.WriteLine("pudelko z pliku: " + sprajt.BoxX + " x " + sprajt.BoxY + " x " + sprajt.BoxZ +
                           " (x, w gore, z), przesuniecie " + sprajt.OffsetX + ", " + sprajt.OffsetY + " -> iso.json");
     }

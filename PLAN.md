@@ -332,6 +332,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    [ ] przyciski przy bloku kodu: Wstaw / Zastąp plik / Zapisz jako, [ ] „Napraw błąd” (kod + ostatni błąd kompilatora),
    [ ] kompilacja odpowiedzi przed pokazaniem (1 automatyczna poprawka), [ ] wybór modelu w Menu (domyślnie tani „mini”),
    [ ] test na konsoli (yuzu raczej bez sieci); później obrazki (PNG na SD) i `HttpClient` dla programów MiniSharp
+   **Sprajty iso w Studio** (2026-12-08): [x] ekran `gui/studio_iso.cpp` (Menu → Sprajty iso, `MS_STUDIO_SCREEN=iso` +
+   `MS_STUDIO_ISO=<folder>`): obrys z uchwytami, pola −/+/klawiatura, miniatury, podgląd 3×3, zapis `iso.json`
+   (rozdział 32). [x] SprajtyFT: wszystkie `*.spr`, kotwica z prostokąta klatki. [ ] sprawdzić na konsoli (dotyk, OSK)
+   na folderze `SprajtyGra` (prywatne sprajty użytkownika, tylko na SD i w `build/studio_home`, nie w repo).
+   Pomysł: API ImGui dla programów MiniSharp (`edytor.Pomysly.md` pkt 6) – wtedy takie narzędzia jako programy.
    (wtedy `http.cpp` do `lib/`).
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

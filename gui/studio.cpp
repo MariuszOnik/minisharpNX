@@ -14,6 +14,7 @@
 #include "studio_game.h"
 #include "touch.h"
 #include "http.h"
+#include "studio_iso.h"
 #include <cfloat>
 #include <string>
 #include <vector>
@@ -523,6 +524,7 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 
 Osk g_osk;
 bool g_help;
+bool g_isoScreen;                       /* Menu -> Sprajty iso (studio_iso.cpp) */
 bool g_openMenu;                        /* open Menu in the next frame */
 /* selecting: a finger drag and the D-pad select text instead of scrolling / moving; a long press in the code turns it on,
    a short tap off (TextEditor keeps it), the Zaznacz button toggles it */
@@ -631,6 +633,16 @@ void osk_events() {
             if (e.kind == OSK_TEXT && n + e.text.size() < sizeof g_input) strcat(g_input, e.text.c_str());
             else if (e.kind == OSK_BACKSPACE && n) { do n--; while (n && ((unsigned char)g_input[n] & 0xC0) == 0x80); g_input[n] = 0; }
             else if (e.kind == OSK_ENTER) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
+            continue;
+        }
+        if (g_isoScreen) {          /* the on-screen keyboard types into the number field being edited */
+            ImGuiIO& io = ImGui::GetIO();
+            if (!io.WantTextInput) continue;
+            if (e.kind == OSK_TEXT) io.AddInputCharactersUTF8(e.text.c_str());
+            else if (e.kind == OSK_BACKSPACE || e.kind == OSK_ENTER) {
+                ImGuiKey k = e.kind == OSK_ENTER ? ImGuiKey_Enter : ImGuiKey_Backspace;
+                io.AddKeyEvent(k, true); io.AddKeyEvent(k, false);
+            }
             continue;
         }
         if (g_path.empty() || g_help || g_padScreen) continue;
@@ -827,6 +839,12 @@ bool frame_ui() {
         }
         if (M("Odśwież pliki")) { rescan(); ImGui::CloseCurrentPopup(); }
         if (M("Przyciski pada")) { g_padScreen = true; g_help = false; ImGui::CloseCurrentPopup(); }
+        if (M("Sprajty iso")) {     /* the boxes of isometric sprites, in the folder of the open file */
+            std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
+            iso_editor_open(d, g_cfg->appDir);
+            g_isoScreen = true; g_help = false; g_padScreen = false; g_showFiles = false;   /* the editor needs the width */
+            ImGui::CloseCurrentPopup();
+        }
         if (g_cfg->askText && M("Klaw. systemowa")) {
             ImGui::CloseCurrentPopup();
             char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t);
@@ -879,7 +897,11 @@ bool frame_ui() {
     float sp = ImGui::GetStyle().ItemSpacing.y;
     float kbH = g_osk.visible ? avail.y * 0.44f : 0;
     float mainH = avail.y - (kbH > 0 ? kbH + sp : 0);
-    if (g_padScreen) {
+    if (g_isoScreen) {
+        ImGui::BeginChild("iso_box", ImVec2(0, mainH));
+        if (!iso_editor_ui(g_cfg->askText)) g_isoScreen = false;
+        ImGui::EndChild();
+    } else if (g_padScreen) {
         ImGui::BeginChild("przyciski_box", ImVec2(0, mainH));
         pad_screen_ui();
         ImGui::EndChild();
@@ -982,6 +1004,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
     game_init(ren);                     /* Gfx draws on the game screen (studio_game.cpp) */
+    iso_editor_init(ren);
 #ifdef __SWITCH__
     ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;   /* no system keyboard popping up on its own */
 #endif
@@ -999,6 +1022,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (v == "keys") g_osk.visible = true;
         if (v == "menu") openMenu = true;
         if (v == "pad") g_padScreen = true;
+        if (v == "iso") { iso_editor_open(getenv("MS_STUDIO_ISO") ? getenv("MS_STUDIO_ISO") : cfg->appDir, cfg->appDir); g_isoScreen = true; g_showFiles = false; }
     }
     {   /* start with main.cs when it is there */
         std::string m = std::string(cfg->appDir) + "/main.cs";
