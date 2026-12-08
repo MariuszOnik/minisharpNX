@@ -16,3 +16,4 @@ android/local.properties
 # klucz OpenAI asystenta - nigdy do repo
 openai.key
 openai.key.txt
+/image.png
