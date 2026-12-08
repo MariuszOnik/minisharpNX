@@ -29,6 +29,29 @@ static void rt_type(Type* t, uint8_t* kind, int32_t* cls) {
     *cls = t && (t->k == T_CLASS || t->k == T_STRUCT || t->k == T_ENUM) ? t->cls : -1;
 }
 
+/* the index of type t in Program.types (added the first time it is needed) */
+int rt_type_id(C* c, Type* t) {
+    Program* P = c->P;
+    if (!t) t = &tVoid;
+    int kind = t->k, cls = (t->k == T_CLASS || t->k == T_STRUCT || t->k == T_ENUM) ? t->cls : -1, rank = t->k == T_ARRAY ? t->rank : 0;
+    int elem = -1, key = -1;
+    if (t->k == T_ARRAY || t->k == T_LIST || t->k == T_DICT || t->k == T_KVP || t->k == T_SEQ) elem = rt_type_id(c, t->elem);
+    if (t->k == T_DICT || t->k == T_KVP) key = rt_type_id(c, t->key);
+    for (int i = 0; i < P->ntypes; i++) {
+        RtType* r = &P->types[i];
+        if (r->kind == kind && r->cls == cls && r->elem == elem && r->key == key && r->rank == rank) return i;
+    }
+    if (P->ntypes == P->captypes) {
+        int ncap = P->captypes ? P->captypes * 2 : 32;
+        RtType* nt = (RtType*)realloc(P->types, sizeof(RtType) * (size_t)ncap);
+        if (!nt) cfail(c, c->line, "out of memory");
+        P->types = nt; P->captypes = ncap;
+    }
+    RtType* r = &P->types[P->ntypes];
+    r->kind = (uint8_t)kind; r->rank = (uint8_t)rank; r->cls = cls; r->elem = elem; r->key = key;
+    return P->ntypes++;
+}
+
 /* instance fields by slot: the base class's (already done: classes go in c->order) and then its own */
 static void rt_fields(C* c, int i) {
     CClass* k = &c->classes[i];
@@ -50,6 +73,33 @@ static void rt_fields(C* c, int i) {
         r->access = (uint8_t)(f->decl ? f->decl->access : AC_NONE);
         r->readOnly = (uint8_t)(f->decl ? f->decl->readOnly : 0);
         r->owner = i;
+        r->type = rt_type_id(c, t);
+        r->attrs = (uint8_t)(f->decl ? f->decl->attrs & FA_JSON : 0);
+        r->jsonName = f->decl && f->decl->jname ? add_string(c, f->decl->jname, f->decl->jlen) : -1;
+    }
+}
+
+/* own instance properties, in the order they are written (the JSON serializer reads them) */
+static void rt_props(C* c, int i) {
+    CClass* k = &c->classes[i];
+    ClassRT* rt = &c->P->classes[i];
+    rt->props = (RtProp*)calloc(k->nprops ? k->nprops : 1, sizeof(RtProp));
+    if (!rt->props) cfail(c, k->decl->line, "out of memory");
+    for (int j = 0; j < k->nprops; j++) {
+        CProp* pp = &k->props[j];
+        if (pp->isStatic) continue;
+        PropDecl* pd = pp->decl;
+        RtProp* r = &rt->props[rt->nprops++];
+        r->name = add_string(c, pp->name, pp->nlen);
+        r->type = rt_type_id(c, pp->type);
+        r->get = pp->get ? pp->get->func : -1; r->getSel = pp->get ? pp->get->sel : -1;
+        r->set = pp->set ? pp->set->func : -1; r->setSel = pp->set ? pp->set->sel : -1;
+        r->slot = pp->backing && r->getSel < 0 ? pp->backing->slot : -1;
+        int pub = pd->access == AC_PUBLIC || k->isInterface;
+        r->getPublic = (uint8_t)(pp->get && pub && (pd->getAccess == AC_NONE || pd->getAccess == AC_PUBLIC));
+        r->setPublic = (uint8_t)(pp->set && pub && (pd->setAccess == AC_NONE || pd->setAccess == AC_PUBLIC));
+        r->attrs = (uint8_t)(pd->attrs & FA_JSON);
+        r->jsonName = pd->jname ? add_string(c, pd->jname, pd->jlen) : -1;
     }
 }
 
@@ -724,6 +774,7 @@ static void collect(C* c, ProgramAST* ast) {
                 if (!pp->set) pp->set = base->set;
             }
         }
+        rt_props(c, i);
     }
 
     /* default values of parameters: after every field and enum is known */
@@ -1055,9 +1106,10 @@ void ms_free_program(Program* p) {
         ClassRT* k = &p->classes[i];
         free(k->defaults); free(k->vtable); free(k->isa);
         free(k->structfIdx); free(k->structfCls); free(k->enumVals); free(k->enumStr);
-        free(k->fi); free(k->meth);
+        free(k->fi); free(k->meth); free(k->props);
     }
     free(p->classes);
+    free(p->types);
     free(p->staticDefaults);
     free(p);
 }

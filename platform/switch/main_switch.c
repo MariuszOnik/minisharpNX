@@ -262,8 +262,11 @@ static int run_dir(const char* dir, const char* prefix, int projects) {
     return n;
 }
 
+static char g_culture[9];                   /* the console's language (CultureInfo.CurrentCulture of programs) */
+
 static int run_tests(void) {
     mkdir(OUT_DIR, 0777);
+    ms_set_system_culture("");              /* the tests expect the invariant culture, as on the PC (MS_CULTURE=invariant) */
     g_screen = 0;
     g_tests = 0;
     consoleClear();
@@ -272,6 +275,7 @@ static int run_tests(void) {
     int n = run_dir(TESTS_DIR, "", 0);
     n += run_dir(TESTS_DIR "/errors", "error_", 0);
     n += run_dir(TESTS_DIR "/projects", "", 1);
+    ms_set_system_culture(g_culture);
     g_screen = 1;
     return n;
 }
@@ -394,6 +398,7 @@ int main(int argc, char** argv) {
             setExit();
         }
         ms_set_system_culture(name);
+        memcpy(g_culture, name, sizeof g_culture);
         char line[40]; snprintf(line, sizeof line, "culture: '%s'\n", name); log_write(line);
     }
     lib_register_all();

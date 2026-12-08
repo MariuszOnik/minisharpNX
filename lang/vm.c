@@ -39,6 +39,13 @@ void ms_vm_fail(VM* vm, const char* fmt, ...) {
     va_list ap; va_start(ap, fmt);
     vsnprintf(vm->err, sizeof vm->err, fmt, ap);
     va_end(ap);
+    vm->failCls[0] = 0;
+}
+void ms_vm_fail_as(VM* vm, const char* exClass, const char* fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    vsnprintf(vm->err, sizeof vm->err, fmt, ap);
+    va_end(ap);
+    snprintf(vm->failCls, sizeof vm->failCls, "%s", exClass);
 }
 int ms_vm_quit_requested(VM* vm) { return vm->quit; }
 void ms_vm_request_quit(VM* vm) { vm->quit = 1; }
@@ -253,7 +260,9 @@ Value ms_num_conv(Value v, int from, int to) {
 
 /* a double as .NET Core writes it: the shortest text that reads back as the same number ("R"), with E+XX
    from 1E+15 up and below 0.0001 */
-void ms_fmt_double(double d, char* buf, int n) {
+/* the shortest text that reads back as the same double (float: as the same float), written as .NET does: with an
+   exponent from 1E+17 up (float: 1E+09) and below 0.0001 */
+static void fmt_shortest(double d, int isFloat, char* buf, int n) {
     if (isnan(d)) { snprintf(buf, n, "NaN"); return; }
     if (isinf(d)) { snprintf(buf, n, d > 0 ? "Infinity" : "-Infinity"); return; }
     if (d == 0) { snprintf(buf, n, signbit(d) ? "-0" : "0"); return; }
@@ -261,7 +270,7 @@ void ms_fmt_double(double d, char* buf, int n) {
     int prec;
     for (prec = 1; prec <= 17; prec++) {
         snprintf(e, sizeof e, "%.*e", prec - 1, d);
-        if (strtod(e, NULL) == d) break;
+        if (isFloat ? (float)strtod(e, NULL) == (float)d : strtod(e, NULL) == d) break;
     }
     /* e = [-]D.DDDDe[+-]XX: split into digits and the exponent */
     char digits[24]; int nd = 0, neg = e[0] == '-';
@@ -273,7 +282,7 @@ void ms_fmt_double(double d, char* buf, int n) {
     int o = 0;
     #define PUT(ch) do { if (o < n - 1) buf[o++] = (ch); } while (0)
     if (neg) PUT('-');
-    if (ex >= 15 || ex < -4) {
+    if (ex >= (isFloat ? 9 : 17) || ex < -4) {
         PUT(digits[0]);
         if (nd > 1) { PUT('.'); for (int i = 1; i < nd; i++) PUT(digits[i]); }
         char t[24]; snprintf(t, sizeof t, "E%c%02d", ex < 0 ? '-' : '+', ex < 0 ? -ex : ex);
@@ -289,12 +298,9 @@ void ms_fmt_double(double d, char* buf, int n) {
     #undef PUT
     buf[o] = 0;
 }
-
-static void fmt_float(float f, char* buf, int n) {
-    if (isnan(f)) { snprintf(buf, n, "NaN"); return; }
-    if (isinf(f)) { snprintf(buf, n, f > 0 ? "Infinity" : "-Infinity"); return; }
-    snprintf(buf, n, "%.7g", (double)f);
-}
+void ms_fmt_double(double d, char* buf, int n) { fmt_shortest(d, 0, buf, n); }
+void ms_fmt_float(float f, char* buf, int n) { fmt_shortest((double)f, 1, buf, n); }
+static void fmt_float(float f, char* buf, int n) { fmt_shortest((double)f, 1, buf, n); }
 
 static void enum_text(Program* P, int ci, int32_t v, char* buf, int n);
 void ms_value_to_text(VM* vm, Value v, char* buf, int n) {
@@ -371,7 +377,7 @@ static int runtime_error(VM* vm, Frame* fr, int ip, const char* msg) {
         fr = below; ip = below->ip;
     }
     int line = (ip > 0 && ip <= fr->f->len) ? fr->f->lines[ip - 1] : 0;
-    snprintf(vm->err, sizeof vm->err, "line %d (%.63s): %.170s", line, fr->f->name, msg);
+    snprintf(vm->err, sizeof vm->err, "line %d (%.63s): %.900s", line, fr->f->name, msg);
     return 0;
 }
 
@@ -547,6 +553,39 @@ static int dict_remove(ObjDict* d, Value key) {
     }
 }
 
+static MS_COLD ObjList* new_list(VM* vm, int n);
+static MS_COLD Obj* new_instance(VM* vm, int ci);
+/* ---------- collections and objects for lib/ natives (lib/json.c) ---------- */
+Value ms_new_list(VM* vm) {
+    Value v; v.t = V_NULL; v.as.o = NULL;
+    ObjList* l = new_list(vm, 0);
+    if (l) { v.t = V_OBJ; v.as.o = (Obj*)l; }
+    return v;
+}
+int ms_list_add(VM* vm, Value list, Value item) {
+    ObjList* l = (ObjList*)list.as.o;
+    if (!list_reserve(vm, l)) return 0;
+    l->items[l->len++] = item;
+    l->version++;
+    return 1;
+}
+Value ms_new_dict(VM* vm) {
+    Value v; v.t = V_NULL; v.as.o = NULL;
+    ObjDict* d = (ObjDict*)alloc_obj(vm, sizeof(ObjDict), O_DICT);
+    if (!d) return v;
+    d->count = d->used = d->cap = d->icap = d->ntomb = d->freeCount = 0; d->freeList = -1;
+    d->version = 0; d->entries = NULL; d->index = NULL;
+    v.t = V_OBJ; v.as.o = (Obj*)d;
+    return v;
+}
+int ms_dict_set(VM* vm, Value dict, Value key, Value val) { return dict_put(vm, (ObjDict*)dict.as.o, key, val, 0); }
+Value ms_new_instance(VM* vm, int cls) {
+    Value v; v.t = V_NULL; v.as.o = NULL;
+    Obj* o = new_instance(vm, cls);
+    if (o) { v.t = V_OBJ; v.as.o = o; }
+    return v;
+}
+
 static MS_COLD ObjList* new_list(VM* vm, int n) {
     ObjList* l = (ObjList*)alloc_obj(vm, sizeof(ObjList), O_LIST);
     if (!l) return NULL;
@@ -715,10 +754,20 @@ static void ex_describe(VM* vm, ObjInstance* in, char* out, int cap) {
 
 /* a runtime error (vm->err already has its text with the line) as an exception: 1 = vm->pendingEx is set */
 static MS_COLD int sys_throw(VM* vm, const char* msg) {
-    int k = ex_kind(msg);
-    if (k < 0) return 0;
+    char want[sizeof vm->failCls];
+    memcpy(want, vm->failCls, sizeof want);
+    vm->failCls[0] = 0;
+    int ci = -1;
     ex_lookup(vm);
-    int ci = vm->exCls[k], e = vm->exCls[EXK_EXCEPTION];
+    if (want[0]) {                                      /* ms_vm_fail_as: the class the native function named */
+        for (int i = 0; i < vm->p->nclasses && ci < 0; i++)
+            if (!strcmp(vm->p->classes[i].name, want) && !vm->p->classes[i].isStruct) ci = i;
+    } else {
+        int k = ex_kind(msg);
+        if (k < 0) return 0;
+        ci = vm->exCls[k];
+    }
+    int e = vm->exCls[EXK_EXCEPTION];
     if (ci < 0 || e < 0 || vm->exMsg < 0 || vm->exErr < 0 || !vm->p->classes[ci].isa[e] || vm->sp + 8 >= MS_STACK) return 0;
     Obj* o = new_instance(vm, ci);
     if (!o) return 0;
@@ -769,7 +818,7 @@ static MS_COLD void ex_final_text(VM* vm) {
         for (int j = 0; j < vm->p->classes[k].nmeth && f < 0; j++)
             if (!strcmp(vm->p->strings[vm->p->classes[k].meth[j].name]->chars, "get_Message")) f = vm->p->classes[k].meth[j].func;
     if (f < 0) return;
-    char saved[256];
+    char saved[sizeof vm->err];
     snprintf(saved, sizeof saved, "%s", vm->err);
     Value r; r.t = V_NULL; r.as.o = NULL;
     int ok = vm_call_args(vm, f, &ex, 1, &r) == 1;
@@ -1941,7 +1990,7 @@ static int vm_run_loop(VM* vm, int startFp) {
                 Value r = ms_natives[ni].fn(vm, args);
                 sp -= argc;
                 if (vm->pendingEx.t == V_OBJ) FAILED();
-                if (vm->err[0]) { char m[256]; snprintf(m, sizeof m, "%s", vm->err); FAIL(m); }
+                if (vm->err[0]) { char m[1024]; snprintf(m, sizeof m, "%s", vm->err); FAIL(m); }
                 if (vm->quit) { vm->fp = startFp; vm->sp = (int)(sp - stack); return 0; }
                 if (vm->waitInput) {            /* Console.ReadLine: stop here, vm_resume_input pushes the line */
                     vm->waitResult = ms_natives[ni].ret != T_VOID;

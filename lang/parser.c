@@ -99,6 +99,40 @@ static const char* skip_interp(const char* p) {
 }
 
 /* Lexes src up to its end (or up to 'end', for the holes of $"..."), counting lines from 'line'. */
+/* An escape sequence; s points after the backslash. Returns the character (a UTF-16 unit for \uXXXX and \xX..X, a
+   code point for \UXXXXXXXX) and sets *adv to the characters read after the backslash; -1 = not an escape of C#. */
+static int hexdig(char ch) {
+    return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+}
+static int escape_seq(const char* s, int* adv) {
+    *adv = 1;
+    switch (*s) {
+        case 'n': return '\n'; case 't': return '\t'; case 'r': return '\r'; case '0': return 0;
+        case '\\': return '\\'; case '"': return '"'; case '\'': return '\'';
+        case 'a': return 7; case 'b': return 8; case 'f': return 12; case 'v': return 11;
+        case 'u': case 'U': case 'x': {
+            int max = *s == 'U' ? 8 : 4, need = *s == 'x' ? 1 : max, v = 0, n = 0;
+            while (n < max && hexdig(s[1 + n]) >= 0) { v = v * 16 + hexdig(s[1 + n]); n++; }
+            if (n < need || (*s == 'U' && v > 0x10FFFF)) return -1;
+            *adv = 1 + n;
+            return v;
+        }
+        default: return -1;
+    }
+}
+/* the escape at s (after a backslash) as UTF-8 into out; a surrogate pair 😀 is one character. Returns the
+   bytes written (0 = not an escape); *adv = characters of the source read after the first backslash */
+static int escape_utf8(const char* s, char* out, int* adv) {
+    int cp = escape_seq(s, adv);
+    if (cp < 0) return 0;
+    if (cp >= 0xD800 && cp < 0xDC00 && s[*adv] == '\\' && s[*adv + 1] == 'u') {
+        int a2, lo = escape_seq(s + *adv + 1, &a2);
+        if (lo >= 0xDC00 && lo < 0xE000) { cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); *adv += 1 + a2; }
+    }
+    if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;      /* half of a pair alone is not a character in UTF-8 */
+    return ms_utf8_encode(cp, out);
+}
+
 static Token* lex(ParseCtx* c, const char* src, const char* end, int line, int* ntok) {
     Token* toks = NULL; int n = 0, cap = 0;
     const char* p = src;
@@ -192,8 +226,10 @@ static Token* lex(ParseCtx* c, const char* src, const char* end, int line, int* 
             p++;
             int v;
             if (*p == '\\') {
-                p++;
-                switch (*p) { case 'n': v = '\n'; break; case 't': v = '\t'; break; case 'r': v = '\r'; break; case '0': v = 0; break; default: v = (unsigned char)*p; }
+                int adv;
+                v = escape_seq(p + 1, &adv);
+                if (v < 0 || v > 0xFFFF) fail(c, line, "unknown escape '\\%c' in a character literal", p[1]);
+                p += adv;
             } else if ((unsigned char)*p >= 0x80) {        /* 'ę': one character of 2..4 bytes in UTF-8 */
                 int adv;
                 v = ms_utf8_decode(p, (int)strlen(p), &adv);
@@ -270,6 +306,7 @@ Token* ms_lex(ParseCtx* c, const char* src, int* ntok) { return lex(c, src, NULL
 typedef struct {
     ParseCtx* c; Token* t; int pos, n; int sawYield, inInterface, nlambdas, nusing, fedepth;   /* fedepth: foreach (var (a, b) in ..) nesting */
     ClassDecl* pend; int npend, cappend;    /* enums declared inside a class: added after it as top-level ones */
+    const char* jname; int jlen;            /* the name in the last [JsonPropertyName("x")] */
 } P;
 
 static Token* peek(P* p) { return &p->t[p->pos]; }
@@ -528,20 +565,17 @@ static Expr** parse_args(P* p, int* nargs) {
     return args;
 }
 
-static char escape_char(P* p, int line, char ch) {     /* the character written as '\' ch */
-    switch (ch) {
-        case 'n': return '\n'; case 't': return '\t'; case 'r': return '\r';
-        case '0': return 0; case '\\': return '\\'; case '"': return '"'; case '\'': return '\'';
-        default: fail(p->c, line, "unknown escape '\\%c'", ch);
-    }
-}
-
 static char* unescape(P* p, Token* t, int* outlen) {
     char* s = (char*)nw(p, (size_t)t->len + 1);
     int n = 0;
     for (int i = 1; i < t->len - 1; i++) {
         char ch = t->start[i];
-        if (ch == '\\') ch = escape_char(p, t->line, t->start[++i]);
+        if (ch == '\\') {
+            int adv, k = escape_utf8(t->start + i + 1, s + n, &adv);
+            if (!k) fail(p->c, t->line, "unknown escape '\\%c'", t->start[i + 1]);
+            n += k; i += adv;
+            continue;
+        }
         s[n++] = ch;
     }
     s[n] = 0;
@@ -563,7 +597,12 @@ static Expr* parse_interp(P* p, Token* t) {
     while (s < end) {
         if ((s[0] == '{' && s[1] == '{') || (s[0] == '}' && s[1] == '}')) { buf[n++] = *s; s += 2; continue; }
         if (*s == '}') fail(p->c, t->line, "a '}' inside $\"...\" is written '}}'");
-        if (*s == '\\') { buf[n++] = escape_char(p, t->line, s[1]); s += 2; continue; }
+        if (*s == '\\') {
+            int adv, k = escape_utf8(s + 1, buf + n, &adv);
+            if (!k) fail(p->c, t->line, "unknown escape '\\%c'", s[1]);
+            n += k; s += 1 + adv;
+            continue;
+        }
         if (*s != '{') { buf[n++] = *s++; continue; }
         FLUSH();
         const char* hs = s + 1, *he = skip_hole(hs) - 1;          /* he: the closing '}' */
@@ -1742,6 +1781,11 @@ static void skip_attr_args(P* p) {
     }
 }
 
+/* the attribute name, written with or without "Attribute" */
+static int attr_is(Token* id, const char* name) {
+    int n = (int)strlen(name);
+    return (id->len == n || (id->len == n + 9 && !memcmp(id->start + n, "Attribute", 9))) && !memcmp(id->start, name, n);
+}
 static int parse_attributes(P* p, int* order) {
     int attrs = 0;
     while (at(p, TK_LBRACK)) {
@@ -1765,7 +1809,16 @@ static int parse_attributes(P* p, int* order) {
             } else if (id->len == 2 && !memcmp(id->start, "In", 2)) attrs |= FA_IN;
             else if (id->len == 3 && !memcmp(id->start, "Out", 3)) attrs |= FA_OUT;
             else if (id->len == 5 && !memcmp(id->start, "Flags", 5)) attrs |= FA_FLAGS;
-            else fail(p->c, id->line, "attribute [%.*s] is not supported (only [Order(n)] before a class, [Flags] before an enum, [In] and [Out] before a field)", id->len, id->start);
+            else if (attr_is(id, "JsonIgnore")) { attrs |= FA_JSONIGNORE; skip_attr_args(p); }
+            else if (attr_is(id, "JsonInclude")) attrs |= FA_JSONINCLUDE;
+            else if (attr_is(id, "JsonPropertyName")) {
+                expect(p, TK_LPAREN);
+                Token* s = expect(p, TK_STRING);
+                p->jname = unescape(p, s, &p->jlen);
+                expect(p, TK_RPAREN);
+                attrs |= FA_JSONNAME;
+            }
+            else fail(p->c, id->line, "attribute [%.*s] is not supported (there are [Order(n)], [Flags], [In], [Out], [JsonIgnore], [JsonInclude], [JsonPropertyName(\"name\")])", id->len, id->start);
         } while (accept(p, TK_COMMA));
         expect(p, TK_RBRACK);
     }
@@ -2034,6 +2087,7 @@ static void parse_class(P* p, ClassDecl* cd) {
         if (at(p, TK_EOF)) fail(p->c, cd->line, "%s '%.*s' is never closed with '}'", what, cd->nlen, cd->name);
         int isStatic = 0, kind = cd->isInterface ? MK_ABSTRACT : MK_NONE, readOnly = 0, access = 0;
         int mst = p->pos;
+        p->jname = NULL; p->jlen = 0;
         int morder = 0, mattrs = parse_attributes(p, &morder);
         if (mattrs & FA_ORDER) fail(p->c, p->t[mst].line, "[Order(n)] goes before a class, not before its members");
         Token* mod = peek(p);
@@ -2224,13 +2278,14 @@ static void parse_class(P* p, ClassDecl* cd) {
             continue;
         }
         if (at(p, TK_LBRACE) || at(p, TK_ARROW)) {
-            if (mattrs) fail(p->c, name->line, "[In] and [Out] go before a field (a port of a node), not before a property");
+            if (mattrs & ~FA_JSON) fail(p->c, name->line, "[In] and [Out] go before a field (a port of a node), not before a property");
             if (readOnly) fail(p->c, name->line, "a property cannot be const or readonly (leave out 'set' instead)");
             if (tn->base == TK_VOID && tn->dims == 0) fail(p->c, name->line, "a property cannot be 'void'");
             cd->props = (PropDecl*)arena_grow(p->c->A, cd->props, cd->nprops, &pcap, sizeof(PropDecl));
             PropDecl* pr = &cd->props[cd->nprops++];
             memset(pr, 0, sizeof *pr);
             pr->line = name->line; pr->isStatic = isStatic; pr->kind = kind; pr->tn = tn; pr->name = name->start; pr->nlen = name->len; pr->access = access;
+            pr->attrs = mattrs; pr->jname = p->jname; pr->jlen = p->jlen;
             parse_property(p, pr);
             pr->s0 = p->t[mst].start; pr->s1 = prev_end(p);
             continue;
@@ -2243,6 +2298,7 @@ static void parse_class(P* p, ClassDecl* cd) {
             cd->fields = (FieldDecl*)arena_grow(p->c->A, cd->fields, cd->nfields, &fcap, sizeof(FieldDecl));
             FieldDecl* f = &cd->fields[cd->nfields++];
             f->line = name->line; f->isStatic = isStatic; f->tn = tn; f->name = name->start; f->nlen = name->len; f->attrs = mattrs; f->readOnly = readOnly; f->access = access;
+            f->jname = p->jname; f->jlen = p->jlen;
             f->init = accept(p, TK_ASSIGN) ? parse_init(p, tn) : NULL;
             if (!accept(p, TK_COMMA)) break;
             name = expect(p, TK_IDENT);

@@ -146,6 +146,7 @@ void cfail(C* c, int line, const char* fmt, ...) __attribute__((noreturn));
 /* types, emission, lookups, locals (comp_types.c) */
 int nameeq(const char* a, int al, const char* b, int bl);
 int namecs(const char* a, int al, const char* s);
+int rt_type_id(C* c, Type* t);                  /* index of t in Program.types (RtType: full types for the JSON serializer) */
 Type* array_of(C* c, Type* t);
 Type* array2_of(C* c, Type* t);                 /* T[,] (rank 2) */
 Type* func_of(C* c, Type** ps, int np, Type* ret);

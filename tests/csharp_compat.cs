@@ -89,5 +89,7 @@ class Program
         // .NET type names and CompareTo of small types (the difference, as in .NET)
         String s2 = "x"; Int32 i32 = 5; System.Double d = 1.5; Boolean ok = true;
         Console.WriteLine(s2 + i32 + d + ok + " " + ((byte)200).CompareTo((byte)100) + " " + 'c'.CompareTo('a') + " " + ((short)-5).CompareTo((short)5) + " " + 7.CompareTo(2));
+        // escapes: \u, \x, \U, a surrogate pair, in a char too; float and double written as in .NET
+        Console.WriteLine("A\x42\x0043 żółw \U0001F600 😀 " + 'ą' + '\x41' + " " + (1f / 3) + " " + 1e15 + " " + 1e17 + " " + 123456789f);
     }
 }

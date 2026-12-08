@@ -91,7 +91,7 @@ class Gra
 
 ```wynik
 klatka 0, minęło 0 s
-klatka 20, minęło 0.3333333 s
+klatka 20, minęło 0.33333334 s
 klatka 40, minęło 0.6666667 s
 ```
 

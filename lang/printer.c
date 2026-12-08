@@ -609,9 +609,21 @@ static void accessor(MsBuf* b, int ac, const char* name, Stmt* body, int ex, int
     else { putc_(b, ' '); block(b, body, ml); }
 }
 
+/* [JsonIgnore] [JsonInclude] [JsonPropertyName("x")] before a field or property */
+static void json_attrs(MsBuf* b, int attrs, const char* jname, int jlen) {
+    if (attrs & FA_JSONIGNORE) puts_(b, "[JsonIgnore] ");
+    if (attrs & FA_JSONINCLUDE) puts_(b, "[JsonInclude] ");
+    if (attrs & FA_JSONNAME) {
+        puts_(b, "[JsonPropertyName(\"");
+        for (int i = 0; i < jlen; i++) print_char_escaped(b, (unsigned char)jname[i], '"');
+        puts_(b, "\")] ");
+    }
+}
+
 static void property(MsBuf* b, ClassDecl* cd, PropDecl* p, int ci) {
     int ml = ci + 1;
     indent(b, ml);
+    json_attrs(b, p->attrs, p->jname, p->jlen);
     modifiers(b, cd, p->access, p->isStatic, p->kind);
     ms_print_type(b, p->tn); putc_(b, ' '); put(b, p->name, p->nlen);
     if (p->arrow) { puts_(b, " => "); arrow_expr(b, p->getBody->list[0], ml); puts_(b, ";\n"); return; }
@@ -627,6 +639,7 @@ static void field(MsBuf* b, FieldDecl* f, int ci) {
     indent(b, ci + 1);
     if (f->attrs & FA_IN) puts_(b, "[In] ");
     if (f->attrs & FA_OUT) puts_(b, "[Out] ");
+    json_attrs(b, f->attrs, f->jname, f->jlen);
     access(b, f->access);
     if (f->readOnly == 2) puts_(b, "const ");                  /* const is static by itself */
     else {

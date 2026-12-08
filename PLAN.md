@@ -162,6 +162,25 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 ## Do decyzji użytkownika
 - (nic otwartego)
 
+## Stan na koniec sesji 2026-12-08 – JSON
+- **`System.Text.Json`** (`lib/json.c`): `JsonSerializer.Serialize<T>` / `Deserialize<T>` + `JsonSerializerOptions`
+  (`WriteIndented`, `IncludeFields`, `PropertyNameCaseInsensitive`, `IgnoreReadOnlyProperties`, `AllowTrailingCommas`,
+  `ReadCommentHandling`, `PropertyNamingPolicy`/`DictionaryKeyPolicy` = camel/snake/kebab, `DefaultIgnoreCondition`,
+  `MaxDepth`, `Converters.Add(new JsonStringEnumConverter())`), `JsonException`, atrybuty `[JsonIgnore]`,
+  `[JsonInclude]`, `[JsonPropertyName]`. `tests/json.cs` (z zapisem/odczytem stanu gry) identyczny z .NET bajt w bajt,
+  też komunikaty błędów („Path: $.Hp | LineNumber: 0 | BytePositionInLine: 7”). Sprawdzone z GC przy każdej alokacji.
+- Jak to działa: C# w `JSON_SRC` (generyczne `Serialize`/`Deserialize` wołają natywne `__Json.Write/Read` z numerem
+  typu z wewnętrznej funkcji kompilatora `__TypeId<T>()` – `comp_call.c`, ICONST indeksu `Program.types`). Refleksja
+  w `vm.h`: `RtType` (pełny typ: `List<List<int>>`…, `rt_type_id` w `compiler.c`), `RtProp` (właściwości z
+  getterem/setterem, selektorem vtable i slotem pola automatycznego, `rt_props`), `RtField.type/attrs/jsonName`.
+  Kolejność jak w .NET: klasa najbardziej pochodna najpierw, w klasie właściwości potem pola; typ zadeklarowany
+  decyduje (object → typ wartości). Dla natywnych: `ms_new_list/ms_list_add/ms_new_dict/ms_dict_set/ms_new_instance`
+  (`vm.c`); `ms_vm_fail_as(vm, "JsonException", ...)` = błąd jako wybrany wyjątek (`VM.failCls`).
+- Przy okazji (zgodność z .NET): `float`/`double` wypisywane najkrótszym zapisem jak w .NET (`1f/3` = `0.33333334`,
+  wykładnik od 1E+17, float od 1E+09; wcześniej `%.7g` i próg 1E+15) – `fmt_shortest` w `vm.c`; escape'y `\uXXXX`,
+  `\xX`, `\UXXXXXXXX`, `\a \b \f \v` w napisach i znakach (`escape_seq` w `parser.c`); bufor błędu VM 1024 znaki;
+  host Switcha uruchamia testy z kulturą niezmienną (jak PC). Konsola: 401 ok, 0 błędów; PC: 692 ok.
+
 ## Stan na koniec sesji 2026-12-08
 - N1.10 `Directory`/`Path` zrobione (`lib/file.c`: natywne + tekst C# `FILE_SRC` z `SearchOption` i przeciążeniami).
 - **Sprawdzian A\***: biblioteka roy-t/AStar (MIT, commit 3d57efa, bez `Serialization/`) działa bez zmian –
@@ -235,11 +254,10 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **Serializacja JSON** (zatwierdzona 2026-12-08, robić w nowej sesji): `JsonSerializer.Serialize(obj)` /
-   `Deserialize<T>(text)` (System.Text.Json) na refleksji z C (publiczne właściwości, listy, słowniki, enumy, struktury)
-   – zapis stanu gry jednym wywołaniem. Wynik porównać z .NET (`tools\net_compare.ps1`), także opcje
-   `WriteIndented`. Potem kolejne sprawdziany na prawdziwych bibliotekach C# i braki z rozdziału 28 („Czego jeszcze nie
-   ma”: `int?`, `Queue`/`Stack`, argumenty po nazwie, `DateTime`…).
+1. ~~Serializacja JSON~~ – zrobione 2026-12-08 (zob. „Stan na koniec sesji 2026-12-08 – JSON”).
+   **Teraz:** kolejne sprawdziany na prawdziwych bibliotekach C# i braki z rozdziału 28 („Czego jeszcze nie ma”:
+   `int?`, `Queue`/`Stack`, argumenty po nazwie, `DateTime`, modyfikator `new`, `GetType()`…); przy JSON-ie zostały:
+   odczyt przez konstruktor z parametrami, `HashSet` jako tablica, `Deserialize<object>`.
 2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

@@ -745,6 +745,13 @@ Type* compile_call(C* c, Expr* e) {
         emit_op1(c, OP_SCONST, add_string(c, a->name, a->nlen));
         return &tString;
     }
+    if (f->k == E_NAME && f->ntargs == 1 && namecs(f->name, f->nlen, "__TypeId")) {
+        /* __TypeId<T>(): the number of type T in Program.types (RtType), for library code that needs the full type at
+           run time (JsonSerializer.Deserialize<T>); in a generic method T is the type argument of this instance */
+        if (e->nargs) cfail(c, e->line, "__TypeId<T>() takes no arguments");
+        emit_op1(c, OP_ICONST, rt_type_id(c, resolve_typenode(c, f->targs[0], 0)));
+        return &tInt;
+    }
     if (f->k == E_MEMBER && f->prefix) {        /* a?.M(): nothing is called when a is null */
         Type* t = compile_expr(c, f->a);
         c->line = e->line;

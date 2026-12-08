@@ -1,0 +1,170 @@
+{"V":6,"D":7,"C":"c","A":1,"B":2}
+{"A":1,"B":2}
+{"V":6,"D":7,"C":"c","A":1,"B":2}
+{"X":1,"Y":2}
+{"Name":"Miecz \u0022\u0105\u0022 \u003Cb\u003E \u0026 \u0027x\u0027 \u002B \u0060 \\ \n\t\u0001 \u00E9 \uD83D\uDE00 /","Kind":5,"W":0.1,"D":0.1,"Ch":"z","L":1099511627776,"By":200,"Nums":[1,2],"Arr":[],"Map":{"a":1,"b":2},"IMap":{"3":"t"},"EMap":{"Sword":1},"Child":{"Name":"c","Kind":0,"W":0,"D":0,"Ch":"\u0000","L":0,"By":0,"Nums":null,"Arr":null,"Map":null,"IMap":null,"EMap":null,"Child":null,"Obj":null,"Bytes":null,"Nested":null,"Tup":{},"P":{"X":0,"Y":0}},"Obj":5,"Bytes":"AQID+g==","Nested":[[1],[]],"Tup":{},"P":{"X":3,"Y":0}}
+{
+  "Name": "Miecz \u0022\u0105\u0022 \u003Cb\u003E \u0026 \u0027x\u0027 \u002B \u0060 \\ \n\t\u0001 \u00E9 \uD83D\uDE00 /",
+  "Kind": 5,
+  "W": 0.1,
+  "D": 0.1,
+  "Ch": "z",
+  "L": 1099511627776,
+  "By": 200,
+  "Nums": [
+    1,
+    2
+  ],
+  "Arr": [],
+  "Map": {
+    "a": 1,
+    "b": 2
+  },
+  "IMap": {
+    "3": "t"
+  },
+  "EMap": {
+    "Sword": 1
+  },
+  "Child": {
+    "Name": "c",
+    "Kind": 0,
+    "W": 0,
+    "D": 0,
+    "Ch": "\u0000",
+    "L": 0,
+    "By": 0,
+    "Nums": null,
+    "Arr": null,
+    "Map": null,
+    "IMap": null,
+    "EMap": null,
+    "Child": null,
+    "Obj": null,
+    "Bytes": null,
+    "Nested": null,
+    "Tup": {},
+    "P": {
+      "X": 0,
+      "Y": 0
+    }
+  },
+  "Obj": 5,
+  "Bytes": "AQID+g==",
+  "Nested": [
+    [
+      1
+    ],
+    []
+  ],
+  "Tup": {},
+  "P": {
+    "X": 3,
+    "Y": 0
+  }
+}
+{"nazwa":"x","Null":null,"pole":4}
+{"nazwa":"x","pole":4}
+{"X":0,"Y":0,"f":0}
+{"Name":null,"Kind":"Sword","W":0,"D":0,"Ch":"\u0000","L":0,"By":0,"Nums":null,"Arr":null,"Map":null,"IMap":null,"EMap":null,"Child":null,"Obj":null,"Bytes":null,"Nested":null,"Tup":{},"P":{"X":0,"Y":0}}
+["Sword",7]
+[1,1.5,1E+20,1E-07,123456789.123,-0,3.14159265358979]
+[1,0.3,1E+20,3.14159,16777216]
+"tekst"
+42
+null
+1
+{}
+[
+  1
+]
+{"Ab":0}
+{"ab":1}
+aą
+ Shield 1.25 3 1 k 3 2 5 7 p 3
+a
+True
+2500
+7
+True
+7
+Shield
+JsonException: The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. Path: $ | LineNumber: 0 | BytePositionInLine: 0.
+JsonException: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. Path: $ | LineNumber: 0 | BytePositionInLine: 1.
+JsonException: The JSON value could not be converted to Item. Path: $ | LineNumber: 0 | BytePositionInLine: 1.
+JsonException: The JSON value could not be converted to System.String. Path: $.Name | LineNumber: 0 | BytePositionInLine: 9.
+JsonException: The JSON value could not be converted to System.Single. Path: $.W | LineNumber: 0 | BytePositionInLine: 8.
+JsonException: The JSON value could not be converted to Item. Path: $ | LineNumber: 0 | BytePositionInLine: 1.
+JsonException: ''' is an invalid start of a property name. Expected a '"'. Path: $ | LineNumber: 0 | BytePositionInLine: 1.
+JsonException: The JSON value could not be converted to Kind. Path: $.Kind | LineNumber: 0 | BytePositionInLine: 15.
+JsonException: The JSON value could not be converted to System.Byte. Path: $.By | LineNumber: 0 | BytePositionInLine: 9.
+JsonException: 'nul' is an invalid JSON literal. Expected the literal 'null'. Path: $ | LineNumber: 0 | BytePositionInLine: 3.
+cycle: True
+ArgumentException: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling).
+{
+  "Level": 3,
+  "Time": 125.75,
+  "Enemies": [
+    {
+      "Name": "Ork",
+      "Hp": 12,
+      "X": 1.5,
+      "Y": -2
+    },
+    {
+      "Name": "Nietoperz",
+      "Hp": 3,
+      "X": 0.1,
+      "Y": 7.25
+    }
+  ],
+  "Inventory": {
+    "miecz": 1,
+    "z\u0142oto": 250
+  },
+  "Unlocked": [
+    1,
+    2,
+    5
+  ],
+  "Weapon": 5,
+  "Seed": 1234567890123
+}
+3 125.75 2 Nietoperz 0.1 250 5 Shield 1234567890123
+True
+{"Value":5,"More":[6]}
+{"Value":{"Name":"x","Hp":0,"X":0,"Y":0},"More":null}
+{"Shape":{"Name":"circle"},"Any":{"Name":"circle","R":2.5}}
+v 2 True
+{}
+{"a":1,"b":2,"s":"x"}
+7 2 y 3
+{"maxPlayers":4,"playerName":"Ola","soundOn":false,"volume":0}
+8
+4
+{"max_players":4,"player_name":"Ola","sound_on":false,"volume":0}
+{"MAX-PLAYERS":4,"PLAYER-NAME":"Ola","SOUND-ON":false,"VOLUME":0}
+{"MaxPlayers":4,"PlayerName":"Ola"}
+JsonException: '/' is invalid after a value. Expected either ',', '}', or ']'. Path: $ | LineNumber: 1 | BytePositionInLine: 2.
+2 Ala 0.75
+-4 9
+Sword Shield Shield
+2 0
+0.1 -9223372036854775808 3.4E+38
+[1E+300,5E-324,0.1]
+A	"/
+ż
+True
+JsonException: The JSON value could not be converted to System.Int32. Path: $.Hp | LineNumber: 0 | BytePositionInLine: 9.
+JsonException: Invalid leading zero before '1'. Path: $.Hp | LineNumber: 0 | BytePositionInLine: 7.
+JsonException: The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options. Path: $ | LineNumber: 0 | BytePositionInLine: 8.
+JsonException: '1' is invalid after a property name. Expected a ':'. Path: $ | LineNumber: 0 | BytePositionInLine: 6.
+JsonException: '"' is invalid after a value. Expected either ',', '}', or ']'. Path: $ | LineNumber: 0 | BytePositionInLine: 8.
+JsonException: '0x0A' is invalid within a JSON string. The string should be correctly escaped. Path: $.Name | LineNumber: 0 | BytePositionInLine: 10.
+JsonException: 'q' is an invalid escapable character within a JSON string. The string should be correctly escaped. Path: $.Name | LineNumber: 0 | BytePositionInLine: 10.
+JsonException: The JSON value could not be converted to Enemy. Path: $ | LineNumber: 0 | BytePositionInLine: 1.
+JsonException: '}' is invalid within a number, immediately after a sign character ('+' or '-'). Expected a digit ('0'-'9'). Path: $.Hp | LineNumber: 0 | BytePositionInLine: 7.
+JsonException: 'tru}' is an invalid JSON literal. Expected the literal 'true'. Path: $.Hp | LineNumber: 0 | BytePositionInLine: 9.
+NotSupportedException: abstract
+NotSupportedException: int[,]
+NotSupportedException: int[,]

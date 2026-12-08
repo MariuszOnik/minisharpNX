@@ -78,6 +78,16 @@ static inline int ms_kind_vtype(int kind) {
 }
 Value ms_num_conv(Value v, int from, int to);            /* NK_* kinds */
 void ms_fmt_double(double d, char* buf, int n);           /* like .NET's double.ToString() */
+void ms_fmt_float(float f, char* buf, int n);             /* like .NET's float.ToString() */
+/* For lib/ natives that build values (lib/json.c). Keep what is made on the VM stack (ms_vm_push_root) while making
+   more: every one of these may run the collector. A null Value = out of memory. */
+Value ms_new_list(VM* vm);
+int ms_list_add(VM* vm, Value list, Value item);          /* 1 ok, 0 out of memory */
+Value ms_new_dict(VM* vm);
+int ms_dict_set(VM* vm, Value dict, Value key, Value val);    /* dict[key] = val: 1 ok, 0 out of memory */
+Value ms_new_instance(VM* vm, int cls);                   /* default field values, no constructor run (a struct, an object to fill) */
+/* ms_vm_fail, but the error becomes an exception of class exClass (e.g. "JsonException"), which must exist */
+void ms_vm_fail_as(VM* vm, const char* exClass, const char* fmt, ...);
 enum { LF_FIND, LF_FINDLAST, LF_FINDALL, LF_FINDINDEX, LF_FINDLASTINDEX, LF_EXISTS, LF_TRUEFORALL, LF_REMOVEALL, LF_FOREACH, LF_SORT };
 enum { D_NEW, D_ADD, D_REMOVE, D_CONTAINS, D_CONTAINSVAL, D_CLEAR, D_TRYGET, D_KEYS, D_VALUES, D_NEXT, D_KEYAT, D_VALAT,
        D_VERSION /* dict -> its version (0 for null) */, D_CHECKVER /* dict, version -> (error if a key was added) */ };
@@ -105,7 +115,23 @@ typedef struct {
     uint8_t access, readOnly;           /* AC_* (ast.h), 1 readonly / 2 const */
     int32_t cls, elemCls, keyCls;       /* class / struct / enum of the field, the items, the key; -1 none */
     int32_t owner;                      /* class that declares it */
+    int32_t type;                       /* its full type: index of Program.types */
+    uint8_t attrs;                      /* FA_JSON* (ast.h) */
+    int32_t jsonName;                   /* [JsonPropertyName("x")]: string index, else -1 */
 } RtField;
+/* A full static type (for the JSON serializer: List<List<int>>, Dictionary<string, Item>...): kind T_*; cls of a
+ * class / struct / enum (-1 for others); elem / key = indices of Program.types (-1 none) of the items (T[], List<T>,
+ * IEnumerable<T>, a Dictionary's value) and of a Dictionary's key; rank 2 for T[,]. */
+typedef struct { uint8_t kind, rank; int32_t cls, elem, key; } RtType;
+/* An instance property (for the JSON serializer), in declaration order: get / set = functions of the accessors
+ * (-1 none); getSel / setSel >= 0: virtual, call the function in the object's vtable instead; slot >= 0: an
+ * automatic property that nothing overrides, its value is in that field. */
+typedef struct {
+    int32_t name, type;                 /* string index; index of Program.types */
+    int32_t get, set, getSel, setSel, slot;
+    uint8_t getPublic, setPublic, attrs;    /* attrs: FA_JSON* (ast.h) */
+    int32_t jsonName;                   /* [JsonPropertyName("x")]: string index, else -1 */
+} RtProp;
 typedef struct {
     int32_t name;                       /* string index */
     int32_t func;                       /* function index (-1: abstract, no body) */
@@ -120,6 +146,7 @@ typedef struct {
     int ctor0;                          /* function of the constructor without parameters, -1 none */
     RtField* fi;                        /* [nfields]: instance fields by slot (inherited ones first) */
     RtMethod* meth; int nmeth;          /* own methods */
+    RtProp* props; int nprops;          /* own instance properties (static ones are left out) */
     int base;                           /* base class or -1 */
     int* vtable;                        /* [Program.nsel]: function for each virtual selector, -1 none */
     uint8_t* isa;                       /* [nclasses]: 1 if an object of this class is also that class / interface */
@@ -134,7 +161,8 @@ struct Program {
     Func* funcs; int nfuncs, capfuncs;
     ObjString** strings; int nstrings, capstrings;
     ClassRT* classes; int nclasses;
-    int nsel;                           /* virtual selectors (length of every vtable) */
+    RtType* types; int ntypes, captypes;    /* full static types (RtType), made as the compiler needs them */
+    int nsel;                          /* virtual selectors (length of every vtable) */
     Value* staticDefaults; int nstatics;
     int staticInit, entryMain;
     int nhooks; char hookNames[MS_MAX_HOOKS][MS_HOOK_NAME]; int hookFuncs[MS_MAX_HOOKS];    /* ms_hook */
@@ -153,7 +181,7 @@ struct VM {
     Value* statics;
     Obj* objects; size_t bytes, nextGC;
     Obj** gray; int ngray, capgray;
-    char err[256];
+    char err[1024];
     int quit;
     ObjCoro** coros; int ncoros, capcoros;     /* started coroutines (GC roots) */
     ObjCoro* curCoro;                           /* the one running right now */
@@ -171,6 +199,7 @@ struct VM {
     Value pendingEx;
     Program* exProg; int exCls[24]; int exMsg, exErr;   /* exception classes and Exception's hidden fields in exProg */
     uint8_t nestedFail;                         /* an Equals / GetHashCode override run by List / Dictionary failed */
+    char failCls[40];                           /* ms_vm_fail_as: the exception class of the error in err ("" = by its text) */
 };
 #define MS_POOL_MAX 128
 

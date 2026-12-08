@@ -148,9 +148,12 @@ typedef struct {
     int indexer;                            /* made from 'this[...]': 1 its get_Item, 2 its set_Item (+4: written 'T this[int i] => expr;') */
     int propAccess;                         /* indexer: the access written before it (access = of this accessor) */
 } MethodDecl;
-enum { FA_IN = 1, FA_OUT = 2, FA_ORDER = 4, FA_FLAGS = 8 };   /* attributes: [In] / [Out] on a field, [Order(n)] on a class, [Flags] on an enum */
+enum { FA_IN = 1, FA_OUT = 2, FA_ORDER = 4, FA_FLAGS = 8,   /* attributes: [In] / [Out] on a field, [Order(n)] on a class, [Flags] on an enum */
+       FA_JSONIGNORE = 16, FA_JSONINCLUDE = 32, FA_JSONNAME = 64 };   /* [JsonIgnore], [JsonInclude], [JsonPropertyName("x")] on a field or property */
+#define FA_JSON (FA_JSONIGNORE | FA_JSONINCLUDE | FA_JSONNAME)
 /* readOnly: 1 readonly, 2 const (both: cannot be assigned after the initializer). An enum member is a FieldDecl with tn = NULL (init = its value or NULL). */
-typedef struct { int line, isStatic; TypeNode* tn; const char* name; int nlen; Expr* init; const char *s0, *s1; int attrs, readOnly, access; } FieldDecl;
+typedef struct { int line, isStatic; TypeNode* tn; const char* name; int nlen; Expr* init; const char *s0, *s1; int attrs, readOnly, access;
+                const char* jname; int jlen; } FieldDecl;   /* jname: [JsonPropertyName("x")] (a string literal with its quotes) */
 /* A property. The compiler turns it into methods get_Name / set_Name (and a hidden field for { get; set; }). */
 typedef struct {
     int line, isStatic, kind;               /* kind: MK_*; interface properties are MK_ABSTRACT */
@@ -162,6 +165,7 @@ typedef struct {
     int arrow;                              /* the whole property is 'int X => expr;' (getBody made up, getExpr = 1) */
     Expr* init;                             /* '{ get; set; } = value;' */
     const char *s0, *s1;
+    int attrs; const char* jname; int jlen; /* FA_JSON* and the name of [JsonPropertyName("x")], as in FieldDecl */
 } PropDecl;
 /* a namespace name with dots, e.g. "Lib.Monsters"; in a class's 'usings' an entry with alias = 'using G = Lib.Monsters;'
  * (G stands for the namespace or class s), without alias = 'using Lib.Monsters;' */

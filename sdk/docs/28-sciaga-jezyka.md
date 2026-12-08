@@ -27,9 +27,12 @@ s.ToUpper()  s.Trim()  s.Contains("x")  s.StartsWith("a")  string.Join(", ", lis
 int.Parse("5")  float.Parse("1.5")  x.ToString("F2")  255.ToString("X2")
 new StringBuilder().Append("a").Append(1).ToString()    (using System.Text;)
 Math.Sqrt  Math.Abs  Math.Clamp  Mathf.Sin  Mathf.Lerp   Random
+"ą"  "A"  "😀"  'ó'   znak zapisany kodem (Unicode)
 ```
 
 Liczby wypisują się zawsze z kropką (`2.5`), także na polskim Windows – jak w .NET z kulturą niezmienną.
+Tak samo jak w .NET: najkrótszy zapis, który wczytuje się z powrotem jako ta sama liczba (`1f / 3` →
+`0.33333334`, `0.1 + 0.2` → `0.30000000000000004`), wykładnik dopiero od `1E+17` (`float`: od `1E+09`).
 
 Napisy (`Sort()`, `OrderBy`, `CompareTo`, `string.Compare`) porządkuje się jak w .NET według
 `CultureInfo.CurrentCulture` – na start to język systemu (Windows, a na Switchu język konsoli; Switch nie ma
@@ -107,9 +110,27 @@ FileStream  BinaryReader / BinaryWriter  StreamReader / StreamWriter  MemoryStre
 Png.Save("obraz.png", pikseleRgba, szer, wys)                               (rozdział 22)
 ```
 
+## JSON (zapis stanu gry)
+
+```text
+using System.Text.Json;   using System.Text.Json.Serialization;
+string json = JsonSerializer.Serialize(stan);                    // {"Poziom":3,"Wrogowie":[...]}
+string ladny = JsonSerializer.Serialize(stan, new JsonSerializerOptions { WriteIndented = true });
+StanGry s = JsonSerializer.Deserialize<StanGry>(json);           // błąd w tekście: JsonException
+[JsonIgnore]  [JsonInclude]  [JsonPropertyName("nazwa")]          przed właściwością albo polem
+opcje: PropertyNamingPolicy = JsonNamingPolicy.CamelCase, IncludeFields, PropertyNameCaseInsensitive,
+       DefaultIgnoreCondition, AllowTrailingCommas, ReadCommentHandling = JsonCommentHandling.Skip,
+       Converters.Add(new JsonStringEnumConverter())   (enumy jako nazwy zamiast liczb)
+```
+
+Jak w .NET: zapisują się **publiczne** właściwości (pola tylko z `IncludeFields` albo `[JsonInclude]`), także te
+bez `set`; odczyt ustawia tylko te z publicznym `set`. Listy, tablice, słowniki, struktury, enumy (jako liczby),
+`byte[]` (jako base64) i klasy generyczne działają; wynik jest identyczny z .NET co do znaku (polskie litery jako
+`ą`, jak domyślnie w .NET). Klasa do odczytu potrzebuje konstruktora bez parametrów.
+
 ## Atrybuty
 
-Działają: `[Flags]` przed enumem, a w grach `[Order(n)]`, `[In]`, `[Out]`. Atrybuty, które w MiniSharpie niczego
+Działają: `[Flags]` przed enumem, `[JsonIgnore]`, `[JsonInclude]`, `[JsonPropertyName]`, a w grach `[Order(n)]`, `[In]`, `[Out]`. Atrybuty, które w MiniSharpie niczego
 nie zmieniają, są czytane i pomijane, więc kod z bibliotek C# się kompiluje: `[Serializable]`, `[Obsolete]`,
 `[MethodImpl]`, `[DebuggerDisplay]`, `[assembly: InternalsVisibleTo(...)]` i podobne. Atrybut, który zmieniłby
 działanie programu (np. `[Conditional("DEBUG")]`), daje błąd – lepiej błąd niż cicho inny wynik.
@@ -124,6 +145,8 @@ async / await  Task      wątki  lock
 from x in ... select     (składnia zapytań LINQ)   ThenBy  GroupBy  Join  Zip
 record   dynamic   unsafe  Span  stackalloc   goto   checked
 tablica jako IList<T>    System.Text.StringBuilder pisany pełną nazwą (działa z using System.Text;)
+public new int X         (modyfikator new: ukrycie składowej klasy bazowej)
+JSON: odczyt przez konstruktor z parametrami, HashSet jako tablica, Deserialize<object> (w .NET JsonElement)
 ```
 
 ## Czym MiniSharp różni się od C#
