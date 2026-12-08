@@ -324,6 +324,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    ostatnio (żółta ramka), osobna czcionka ImGui dla każdego panelu. Na konsoli jeszcze niesprawdzone (build-62+).
    **Następne:** zakładki plików, motywy kolorów,
    potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
+   **Asystent AI (OpenAI) w Studio** (prośba użytkownika 2026-12-08, `edytor.Pomysly.md` pkt 5): [x] warstwa HTTPS
+   `gui/http.cpp` (libcurl: PC `mingw-w64-x86_64-curl` z certyfikatami Windows, Switch `switch-curl` = systemowy SSL,
+   gniazda tylko na czas zapytania), klucz w `<appDir>/openai.key` (`ai_key_load`, w `.gitignore`), sprawdzian
+   `MS_STUDIO_SCREEN=nettest` (PC bez klucza: HTTP 401 = połączenie OK). Dalej: [ ] panel „AI” (czat, pytanie przez
+   klawiaturę, „dołącz mój kod”, opis języka z `sdk/docs` w instrukcji systemowej, zapytanie w wątku z „czekam…” i Stop),
+   [ ] przyciski przy bloku kodu: Wstaw / Zastąp plik / Zapisz jako, [ ] „Napraw błąd” (kod + ostatni błąd kompilatora),
+   [ ] kompilacja odpowiedzi przed pokazaniem (1 automatyczna poprawka), [ ] wybór modelu w Menu (domyślnie tani „mini”),
+   [ ] test na konsoli (yuzu raczej bez sieci); później obrazki (PNG na SD) i `HttpClient` dla programów MiniSharp
+   (wtedy `http.cpp` do `lib/`).
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 
 ## Notatki techniczne z etapów (do zajrzenia przy pracy w danym miejscu)

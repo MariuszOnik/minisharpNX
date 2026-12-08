@@ -34,7 +34,7 @@ CXXFLAGS := $(CFLAGS) -std=gnu++17 -DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS -Wno-
 CFLAGS   += -std=gnu11 -DEX_DIR=../../sdk/examples
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
-LIBS     := -lSDL2 -lEGL -lglapi -ldrm_nouveau -lstdc++ -lnx -lm
+LIBS     := -lcurl -lz -lSDL2 -lEGL -lglapi -ldrm_nouveau -lstdc++ -lnx -lm
 LIBDIRS  := $(PORTLIBS) $(LIBNX)
 
 ifneq ($(notdir $(BUILD)),$(notdir $(CURDIR)))

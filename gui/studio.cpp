@@ -13,6 +13,7 @@
 #include "studio_help.h"
 #include "studio_game.h"
 #include "touch.h"
+#include "http.h"
 #include <cfloat>
 #include <string>
 #include <vector>
@@ -502,6 +503,19 @@ ImFont* g_font[Z_N];
 int g_zoomOf = Z_CODE;                  /* the panel A- / A+ work on: the one touched last (its frame is lit) */
 bool g_padScreen;                       /* the "Przyciski" screen */
 std::string settings_path() { return std::string(g_cfg->appDir) + "/studio.cfg"; }
+
+/* the OpenAI key: one line in <appDir>/openai.key (never in the .nro or the repo); empty = none */
+std::string ai_key_load() {
+    std::string k;
+    if (FILE* f = fopen((std::string(g_cfg->appDir) + "/openai.key").c_str(), "rb")) {
+        char b[512]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f);
+        k.assign(b, n);
+    }
+    while (!k.empty() && (unsigned char)k.back() <= ' ') k.pop_back();
+    size_t s = 0; while (s < k.size() && (unsigned char)k[s] <= ' ') s++;
+    if (s >= 3 && (unsigned char)k[0] == 0xEF) s = 3;        /* BOM from Notepad */
+    return k.substr(s);
+}
 void load_settings() {
     FILE* f = fopen(settings_path().c_str(), "rb");
     if (!f) return;
@@ -877,6 +891,17 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             int n = api_missing(&names);
             printf("api bez opisu: %d %s\n", n, names.c_str());
             return n ? 2 : 0;
+        } else if (!strcmp(sc, "nettest")) {             /* HTTPS to OpenAI + the key from <appDir>/openai.key */
+            std::string key = ai_key_load();
+            std::vector<std::string> h;
+            if (!key.empty()) h.push_back("Authorization: Bearer " + key);
+            HttpResult r;
+            http_request("https://api.openai.com/v1/models", h, nullptr, r, 30);
+            printf("klucz: %s\n", key.empty() ? "brak pliku openai.key" : "wczytany");
+            if (!r.status) printf("brak polaczenia: %s\n", r.error.c_str());
+            else printf("HTTP %ld - %s\n", r.status, r.status == 200 ? "polaczenie i klucz OK"
+                        : r.status == 401 ? "polaczenie OK, klucz zly albo brak" : "polaczenie OK, inny blad");
+            return r.status == 200 ? 0 : 3;
         }
     lib_set_output(out_write);
     ms_set_clock(frame_millis);

@@ -76,7 +76,7 @@ STUDIO   := $(BUILD)/studio$(EXE)
 studio: $(STUDIO)
 
 $(STUDIO): $(GUI_OBJ) $(CORE_OBJ)
-	$(CXX) -o $@ $(GUI_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lm
+	$(CXX) -o $@ $(GUI_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lm
 
 $(BUILD)/obj/gui/%.o: gui/%.cpp $(wildcard gui/*.h) gui/third_party/textedit/TextEditor.h | $(TMPDIR)
 	@mkdir -p $(dir $@)

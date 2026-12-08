@@ -369,3 +369,5 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-08 `Gfx.Anchor(ax, ay)`: punkt zaczepienia obrazka dla `Image`/`ImagePart` (0..1, np. środek dołu), trwały do następnej zmiany, z odbiciem i skalą; test porównuje hash z rysowaniem z ręcznie liczonych rogów.
 
 - 2026-12-08 Przykład `Loch`: roguelike z liter na 1280×720 – pokoje i korytarze, pole widzenia z mgłą, 6 potworów zależnie od głębokości, mikstury/złoto/broń/zbroja, poziomy postaci, Amulet na poziomie 8, dźwięki z `Audio.Tone`, krzyżak/gałka/palec. Sprawdzony botem przez `--press` (runner zna teraz `ZL`/`ZR`).
+
+- 2026-12-08: asystent AI, krok 1 – HTTPS w Studio (`gui/http.cpp`, libcurl na PC i Switchu), klucz z `openai.key`, sprawdzian `MS_STUDIO_SCREEN=nettest`.
