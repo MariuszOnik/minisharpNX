@@ -1,1 +1,1 @@
-compile error: line 3: expected 'Name = value' in an object initializer, e.g. new Point { X = 1, Y = 2 }
+compile error: line 3: G has no method Add for a collection initializer { a, b }; to set fields write 'Name = value', e.g. new Point { X = 1, Y = 2 }

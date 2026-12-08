@@ -580,6 +580,29 @@ static Type* call_list(C* c, Expr* e, Type* lt) {
             return lf[i].ret;
         }
     if (IS("Sort")) {
+        if (e->nargs == 0 && type_isobj(el) && find_method(c, el->cls, "CompareTo", 9)) {
+            /* IComparable<T> of a class or struct (Comparer<T>.Default of .NET): Sort(($a, $b) => $a.CompareTo($b)) */
+            Expr* lam = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+            Param* ps = (Param*)arena_alloc(&c->A, 2 * sizeof(Param));
+            Expr* call = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+            Expr* mem = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+            Expr* na = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+            Expr* nb = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+            Expr** cargs = (Expr**)arena_alloc(&c->A, sizeof(Expr*));
+            memset(lam, 0, sizeof *lam); memset(ps, 0, 2 * sizeof *ps); memset(call, 0, sizeof *call);
+            memset(mem, 0, sizeof *mem); memset(na, 0, sizeof *na); memset(nb, 0, sizeof *nb);
+            ps[0].name = "$a"; ps[0].nlen = 2; ps[1].name = "$b"; ps[1].nlen = 2;
+            na->k = E_NAME; na->name = "$a"; na->nlen = 2; na->line = e->line;
+            nb->k = E_NAME; nb->name = "$b"; nb->nlen = 2; nb->line = e->line;
+            mem->k = E_MEMBER; mem->a = na; mem->name = "CompareTo"; mem->nlen = 9; mem->line = e->line;
+            cargs[0] = nb;
+            call->k = E_CALL; call->a = mem; call->args = cargs; call->nargs = 1; call->line = e->line;
+            lam->k = E_LAMBDA; lam->params = ps; lam->nparams = 2; lam->a = call; lam->line = e->line;
+            Expr sort = *e; Expr* sargs[1] = { lam }; sort.args = sargs; sort.nargs = 1;
+            args_for(c, &sort, &cmp, 1, what);
+            emit_op1(c, OP_LISTF, LF_SORT);
+            return &tVoid;
+        }
         if (e->nargs == 0) {
             if (!type_isnum(el) && el->k != T_STRING && el->k != T_ENUM)
                 cfail(c, e->line, "%s can only sort numbers, chars and strings by itself; give it a comparison: Sort((a, b) => ...)", what);
@@ -867,6 +890,10 @@ Type* compile_call(C* c, Expr* e) {
             if (dp && dp->type->k == T_FUNC && !dp->isStatic) { emit_get(c, dp, f->a->k != E_BASE, e->line); return invoke(c, e, dp->type); }
             if (!m && !df && !dp && is_object_method(f, e->nargs)) return object_method(c, e, t, 1);    /* object's Equals, GetHashCode */
             if (!m) cfail(c, e->line, "%s has no method '%.*s'", type_name(c, t), f->nlen, f->name);
+            if (m->isStatic && f->a->k == E_NAME && nameeq(f->a->name, f->a->nlen, c->classes[t->cls].name, c->classes[t->cls].nlen)) {
+                emit_op(c, OP_POP);         /* 'Distance Distance' (a member named like its type): Distance.M() is the type's static M, as in C# */
+                return call_method(c, e, m, 0, 0);
+            }
             if (m->isStatic) cfail(c, e->line, "'%.*s' is static; call it as %s.%.*s()", f->nlen, f->name, type_name(c, t), f->nlen, f->name);
             if (m->sel < 0) emit_op1(c, OP_NULLCHK, 0);     /* OP_CALLV checks it itself */
             return call_method(c, e, m, 1, 1);

@@ -1,0 +1,12 @@
+graf: Complete, krawędzie 2, 20.00m, 20.00s
+start=cel: Complete 0 True
+siatka: Complete, krawędzie 19, 19.00m, 9.50s
+****#....*
+...*#...**
+...*#..**.
+...*#.**..
+...*#**...
+...***....
+issue50: True True (25, 25) 28.73m
+odcięty: ClosestApproach, krawędzie 1
+koniec przy (1.00, 2.00)

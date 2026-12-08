@@ -142,4 +142,5 @@ void lib_register_all(void) {
     lib_register_compress();
     lib_register_linq();
     lib_register_format();
+    lib_register_collections();
 }

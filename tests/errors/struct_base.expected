@@ -1,1 +1,1 @@
-compile error: line 1: a struct cannot derive from a class or implement an interface here; use a class
+compile error: line 1: a struct cannot derive from a class ('B'); it can only implement interfaces

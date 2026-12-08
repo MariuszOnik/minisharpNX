@@ -414,7 +414,6 @@ static void collect(C* c, ProgramAST* ast) {
         ClassDecl* d = &ast->classes[i];
         CClass* k = &c->classes[i];
         k->ifaces = (int*)arena_alloc(&c->A, sizeof(int) * (d->nbases ? d->nbases : 1));
-        if (k->isStruct && d->nbases) cfail(c, d->bases[0]->line, "a struct cannot derive from a class or implement an interface here; use a class");
         for (int j = 0; j < d->nbases; j++) {
             TypeNode* b = d->bases[j];
             /* IEnumerable<X>: built in, not a class; the class gives its items through GetEnumerator (foreach, LINQ) */
@@ -435,6 +434,7 @@ static void collect(C* c, ProgramAST* ast) {
             if (bk->decl->isStatic) cfail(c, b->line, "cannot derive from static class '%.*s'", b->nlen, b->name);
             if (d->isStatic) cfail(c, b->line, "static class '%.*s' cannot derive from a class or implement an interface", d->nlen, d->name);
             if (!bk->isInterface) {
+                if (k->isStruct) cfail(c, b->line, "a struct cannot derive from a class ('%.*s'); it can only implement interfaces", b->nlen, b->name);
                 if (k->isInterface) cfail(c, b->line, "an interface can only extend interfaces, and '%.*s' is a class", b->nlen, b->name);
                 if (j > 0) cfail(c, b->line, "a class has only one base class, and it must come first after ':' ('%.*s')", b->nlen, b->name);
                 k->base = bi;

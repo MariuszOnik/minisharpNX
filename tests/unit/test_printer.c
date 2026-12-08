@@ -117,7 +117,7 @@ static void round_trip(const char* name, const char* src, int mustParse) {
         if (same) {
             ms_print_program(&p2, re);
             snprintf(msg, sizeof msg, "%s: printing the printed code changes it", name);
-            check(p1.p && p2.p && !strcmp(p1.p, p2.p), msg);
+            check(!strcmp(p1.p ? p1.p : "", p2.p ? p2.p : ""), msg);    /* empty: a file with only [assembly: ...] */
         }
     }
     ms_buf_free(&p1); ms_buf_free(&p2);

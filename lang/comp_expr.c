@@ -79,6 +79,7 @@ void coerce(C* c, Type* from, Type* to, int line, const char* what) {
         if (from->k == T_ENUM) emit_op2(c, OP_OBJ, OB_BOXENUM, from->cls);
         else if (from->k == T_STRUCT) emit_op(c, OP_COPY);
     }
+    else if (from->k == T_STRUCT && to->k == T_CLASS) emit_op(c, OP_COPY);    /* struct -> its interface: boxing, a copy */
     else if (from->tup && to->tup) tuple_convert(c, from, to, line);
     else if (from->k == T_CHAR && (to->k == T_INT || to->k == T_USHORT)) emit_op1(c, OP_C2I, 0);
     else if (num_rank(from) >= 0 && num_rank(to) >= 0) emit_conv(c, num_rank(from), num_rank(to), 0);
@@ -914,6 +915,14 @@ Type* compile_expr(C* c, Expr* e) {
             if (type_isobj(t)) {
                 CField* f = use_field(c, find_field(c, t->cls, e->name, e->nlen), e->line);
                 CProp* pp = f ? NULL : find_prop(c, t->cls, e->name, e->nlen);
+                /* 'Distance Distance' (a member named like its type): Distance.Zero is the type's static member, as in C# */
+                int colorColor = e->a->k == E_NAME && nameeq(e->a->name, e->a->nlen, c->classes[t->cls].name, c->classes[t->cls].nlen);
+                if (colorColor && ((pp && pp->isStatic) || (f && f->isStatic))) {
+                    emit_op(c, OP_POP);
+                    if (pp) { emit_get(c, pp, 1, e->line); return pp->type; }
+                    if (is_const_field(f)) emit_const_field(c, f); else emit_op1(c, OP_GETSTATIC, f->slot);
+                    return f->type;
+                }
                 if (pp) {
                     if (pp->isStatic) cfail(c, e->line, "'%.*s' is static; use %s.%.*s", e->nlen, e->name, type_name(c, t), e->nlen, e->name);
                     emit_get(c, pp, e->a->k != E_BASE, e->line);
@@ -957,6 +966,21 @@ Type* compile_expr(C* c, Expr* e) {
         case E_OBJINIT: {                       /* new X { A = 1 }: each item is 'stack.A = 1;' on a copy of the reference */
             Type* t = compile_expr(c, e->a);
             if (!type_isobj(t)) cfail(c, e->line, "an object initializer { ... } needs a class or struct, not %s", type_name(c, t));
+            if (e->prefix == 1) {               /* a collection initializer: obj.Add(item) for each item */
+                if (!find_method(c, t->cls, "Add", 3))
+                    cfail(c, e->line, "%s has no method Add for a collection initializer { a, b }; to set fields write 'Name = value', e.g. new Point { X = 1, Y = 2 }", type_name(c, t));
+                for (int i = 0; i < e->nargs; i++) {
+                    Expr st; memset(&st, 0, sizeof st); st.k = E_STACK; st.line = e->args[i]->line;
+                    Expr mem = *e->args[i]->a; mem.a = &st;
+                    Expr call = *e->args[i]; call.a = &mem;
+                    c->line = call.line;
+                    emit_op(c, OP_DUP);
+                    c->stackType = t;
+                    expr_stmt(c, &call);
+                }
+                c->line = e->line;
+                return t;
+            }
             for (int i = 0; i < e->nargs; i++) {
                 Expr* as = e->args[i];
                 for (int j = 0; j < i; j++)

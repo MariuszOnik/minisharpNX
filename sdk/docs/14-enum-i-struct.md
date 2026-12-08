@@ -235,7 +235,40 @@ class Program
 - **klasa** – rzeczy z własną „tożsamością”, które żyją i się zmieniają: gracz, potwór, drzwi. Gdy potwór traci życie,
   chcesz, żeby widziały to wszystkie miejsca, które go trzymają.
 
-Struktura nie może dziedziczyć z klasy (zob. rozdział 11). `new Punkt()` bez argumentów daje punkt z samymi zerami.
+Struktura nie może dziedziczyć z klasy (zob. rozdział 11), ale może mieć interfejsy – np. `IComparable<T>`, żeby
+dało się ją sortować i szukać najmniejszej. Struktura zapisana w zmiennej typu interfejsu jest kopią.
+`new Punkt()` bez argumentów daje punkt z samymi zerami.
+
+```cs
+using System.Linq;
+
+struct Metry : IComparable<Metry>
+{
+    public float Wartosc;
+    public Metry(float w) { Wartosc = w; }
+    public int CompareTo(Metry inne) => Wartosc.CompareTo(inne.Wartosc);
+    public override string ToString() => Wartosc + " m";
+}
+
+class Program
+{
+    static void Main()
+    {
+        var odcinki = new List<Metry> { new Metry(5), new Metry(2), new Metry(8) };
+        odcinki.Sort();
+        Console.WriteLine(string.Join(", ", odcinki));
+        Console.WriteLine("najdłuższy: " + odcinki.Max());
+        IComparable<Metry> c = odcinki[0];
+        Console.WriteLine(c.CompareTo(new Metry(3)));
+    }
+}
+```
+
+```wynik
+2 m, 5 m, 8 m
+najdłuższy: 8 m
+-1
+```
 
 ## Własne operatory
 

@@ -155,6 +155,16 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Stan na koniec sesji 2026-12-08
 - N1.10 `Directory`/`Path` zrobione (`lib/file.c`: natywne + tekst C# `FILE_SRC` z `SearchOption` i przeciążeniami).
+- **Sprawdzian A\***: biblioteka roy-t/AStar (MIT, commit 3d57efa, bez `Serialization/`) działa bez zmian –
+  `tests/projects/astar/` (pliki spłaszczone, bez BOM, `LICENSE.txt`). Dopisane przy tym (ogólne reguły C#):
+  struktura z interfejsami (`assignable`: struct → interfejs = kopia w `coerce`), `IList<T>`/`ICollection<T>`/
+  `IReadOnlyList<T>`/`IReadOnlyCollection<T>` = `List<T>` (`comp_types.c`), reguła „Color Color” (składowa nazwana
+  jak jej typ: `Distance.Zero` = statyczna składowa typu; `comp_call.c`, `comp_expr.c`), atrybuty bez znaczenia
+  pomijane (`IGNORED_ATTRS` w `parser.c`, też `[assembly: ...]`, `[return: ...]`), inicjalizator kolekcji
+  `new X { a, b }` / `{ { k, v } }` = `Add` (`E_OBJINIT` z `prefix = 1`), `HashSet<T>` (`lib/collections.c`),
+  `List.Sort()` na typach z `CompareTo` (syntetyczna lambda w `comp_call.c`). Test języka: `tests/csharp_compat.cs`.
+  Braki: tablica jako `IList<T>`/`IReadOnlyList<T>`; „Color Color” przy przypisaniu do statycznej składowej;
+  `Comparer<T>`, `PriorityQueue`, `SortedSet`, `Queue`/`Stack` (sprawdzić).
 - Testy wybiórcze: `tools\test.ps1 'paths|bajty'` (zmienna `ONLY` w `tests/run_tests.sh`, kawałki nazw rozdzielone `|`);
   przed commitem zawsze pełny przebieg.
 
@@ -192,8 +202,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **Sprawdzian na prawdziwym kodzie C#** (zatwierdzony 2026-12-08): wziąć gotową bibliotekę wyszukiwania ścieżek
-   (A*) w C#, uruchomić bez zmian i dopisać do N1 to, czego zabraknie.
+1. (propozycja 2026-12-08, czeka na decyzję) **Serializacja**: `JsonSerializer.Serialize(obj)` / `Deserialize<T>(text)`
+   na refleksji z C (pola i właściwości publiczne, listy, słowniki, enumy) – zapis stanu gry jednym wywołaniem.
+   Do rozważenia też kolejne sprawdziany na prawdziwych bibliotekach C# (np. `PriorityQueue`, parser JSON, generator lochów).
 2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

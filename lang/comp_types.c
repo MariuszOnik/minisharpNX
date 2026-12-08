@@ -180,6 +180,7 @@ int assignable(Type* from, Type* to) {
     if ((from->k == T_SBYTE && to->k == T_SHORT) || (from->k == T_CHAR && to->k == T_USHORT)) return 1;
     if (from->k == T_NULL && (to->k == T_STRING || to->k == T_CLASS || to->k == T_ARRAY || to->k == T_LIST || to->k == T_DICT || to->k == T_CORO || to->k == T_FUNC)) return 1;
     if (from->k == T_CLASS && to->k == T_CLASS) return from->isa[to->cls];     /* derived -> base, class -> interface */
+    if (from->k == T_STRUCT && to->k == T_CLASS && from->isa) return from->isa[to->cls];   /* struct -> its interface (boxing) */
     if (from->k == T_NULL && (to->k == T_SEQ || to->k == T_ITER)) return 1;
     if (to->k == T_SEQ || to->k == T_ITER) {         /* List<Cat> -> IEnumerable<Cat> (and <Animal>: covariant, as in C#) */
         Type* fe = to->k == T_SEQ ? seq_elem(from) : from->k == T_ITER ? from->elem : NULL;
@@ -711,9 +712,13 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
                 if (tn->name[0] == 'K') t = t->kvp;
                 break;
             }
-            if (namecs(tn->name, tn->nlen, "List")) {
+            /* IList<T>, ICollection<T>, IReadOnlyList<T>, IReadOnlyCollection<T>: here the same as List<T> (what libraries
+               put behind them); an array given as one of them is not supported yet */
+            if (namecs(tn->name, tn->nlen, "List") || (tn->arg && (namecs(tn->name, tn->nlen, "IList") ||
+                namecs(tn->name, tn->nlen, "ICollection") || namecs(tn->name, tn->nlen, "IReadOnlyList") ||
+                namecs(tn->name, tn->nlen, "IReadOnlyCollection")))) {
                 if (!tn->arg) cfail(c, tn->line, "write the element type: List<int>, List<string>, ...");
-                if (tn->nargs > 1) cfail(c, tn->line, "List takes one type: List<int>");
+                if (tn->nargs > 1) cfail(c, tn->line, "%.*s takes one type: %.*s<int>", tn->nlen, tn->name, tn->nlen, tn->name);
                 Type* el = resolve_typenode(c, tn->arg, 0);
                 if (el->k == T_VOID) cfail(c, tn->line, "cannot make a List of void");
                 t = list_of(c, el);

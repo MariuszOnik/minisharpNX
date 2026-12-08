@@ -309,7 +309,11 @@ static void expr(MsBuf* b, Expr* e, int minprec, int level) {
             puts_(b, " { ");
             for (int i = 0; i < e->nargs; i++) {
                 if (i) puts_(b, ", ");
-                expr(b, e->args[i], P_ASSIGN, level);
+                if (e->prefix == 1) {          /* collection initializer: the Add's arguments */
+                    Expr* call = e->args[i];
+                    if (call->nargs == 1) expr(b, call->args[0], P_ASSIGN, level);
+                    else { puts_(b, "{ "); args(b, call->args, call->nargs, level); puts_(b, " }"); }
+                } else expr(b, e->args[i], P_ASSIGN, level);
             }
             puts_(b, " }");
             break;

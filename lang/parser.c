@@ -625,6 +625,35 @@ static Expr* parse_obj_init(P* p, Expr* ne) {
     Expr* e = mkexpr(p, E_OBJINIT, lb->line);
     e->a = ne;
     Expr** items = NULL; int n = 0, cap = 0;
+    /* a collection initializer: new HashSet<int> { 1, 2 } / new Map { { "a", 1 } } = Add(1); Add(2) / Add("a", 1)
+       (prefix = 1; each item an E_CALL of Add with no object yet, the compiler puts the new object there) */
+    if (!at(p, TK_RBRACE) && !(at(p, TK_IDENT) && peekn(p, 1)->kind == TK_ASSIGN)) {
+        e->prefix = 1;
+        while (!at(p, TK_RBRACE)) {
+            Expr* call = mkexpr(p, E_CALL, peek(p)->line);
+            Expr* mem = mkexpr(p, E_MEMBER, call->line);
+            mem->name = "Add"; mem->nlen = 3;
+            call->a = mem;
+            Expr** cargs = NULL; int cn = 0, ccap = 0;
+            if (accept(p, TK_LBRACE)) {
+                do {
+                    cargs = (Expr**)arena_grow(p->c->A, cargs, cn, &ccap, sizeof(Expr*));
+                    cargs[cn++] = parse_expr(p);
+                } while (accept(p, TK_COMMA));
+                expect(p, TK_RBRACE);
+            } else {
+                cargs = (Expr**)arena_grow(p->c->A, cargs, cn, &ccap, sizeof(Expr*));
+                cargs[cn++] = parse_expr(p);
+            }
+            call->args = cargs; call->nargs = cn;
+            items = (Expr**)arena_grow(p->c->A, items, n, &cap, sizeof(Expr*));
+            items[n++] = call;
+            if (!accept(p, TK_COMMA)) break;
+        }
+        expect(p, TK_RBRACE);
+        e->args = items; e->nargs = n;
+        return e;
+    }
     while (!at(p, TK_RBRACE)) {
         Token* nt = next(p);
         if (nt->kind != TK_IDENT || !at(p, TK_ASSIGN))
@@ -1683,12 +1712,48 @@ static Stmt* parse_stmt_(P* p) {
 /* ---------- classes ---------- */
 /* [Order(-10)] before a class (like DefaultExecutionOrder in Unity); [In] / [Out] before a field (ports of a graph
    node). Several in one [ ] or one after another. Returns FA_* flags; *order gets the number of Order. */
+/* attributes of .NET that change nothing in how a program runs here (hints for tools, the debugger, serializers,
+   other assemblies): read and dropped, so C# code that has them compiles. Written with or without "Attribute". */
+static const char* const IGNORED_ATTRS[] = {
+    "InternalsVisibleTo", "Serializable", "NonSerialized", "Obsolete", "MethodImpl", "DebuggerDisplay",
+    "DebuggerStepThrough", "DebuggerHidden", "DebuggerBrowsable", "DebuggerNonUserCode", "CLSCompliant", "ComVisible",
+    "Guid", "SuppressMessage", "Pure", "NotNull", "MaybeNull", "AllowNull", "DisallowNull", "NotNullWhen",
+    "MaybeNullWhen", "NotNullIfNotNull", "DoesNotReturn", "MemberNotNull", "CallerMemberName", "StructLayout",
+    "SkipLocalsInit", "ExcludeFromCodeCoverage", "GeneratedCode", "CompilerGenerated", "EditorBrowsable",
+    "Description", "DefaultMember", "DataContract", "DataMember", "IgnoreDataMember", "XmlIgnore", "XmlElement",
+    "XmlAttribute", "XmlRoot", "TargetFramework", "NeutralResourcesLanguage",
+};
+static int ignored_attr(const char* s, int len) {
+    if (len > 9 && !memcmp(s + len - 9, "Attribute", 9)) len -= 9;
+    if (len > 8 && !memcmp(s, "Assembly", 8)) return 1;           /* AssemblyTitle, AssemblyVersion... */
+    for (size_t i = 0; i < sizeof IGNORED_ATTRS / sizeof IGNORED_ATTRS[0]; i++)
+        if ((int)strlen(IGNORED_ATTRS[i]) == len && !memcmp(IGNORED_ATTRS[i], s, len)) return 1;
+    return 0;
+}
+/* the arguments of an ignored attribute: '( ... )' with anything inside */
+static void skip_attr_args(P* p) {
+    if (!accept(p, TK_LPAREN)) return;
+    int depth = 1;
+    while (depth > 0) {
+        Token* t = next(p);
+        if (t->kind == TK_EOF) fail(p->c, t->line, "missing ')' after the attribute's arguments");
+        if (t->kind == TK_LPAREN) depth++;
+        else if (t->kind == TK_RPAREN) depth--;
+    }
+}
+
 static int parse_attributes(P* p, int* order) {
     int attrs = 0;
     while (at(p, TK_LBRACK)) {
         next(p);
+        /* a target: [return: ...], [field: ...], [assembly: ...] (the last only at top level, see parse_program) */
+        if ((at(p, TK_IDENT) || at(p, TK_RETURN)) && peekn(p, 1)->kind == TK_COLON) { next(p); next(p); }
         do {
             Token* id = expect(p, TK_IDENT);
+            int len = id->len; const char* st = id->start;
+            while (at(p, TK_DOT) && peekn(p, 1)->kind == TK_IDENT) { next(p); id = next(p); }   /* System.Serializable */
+            if (id->start != st) { st = id->start; len = id->len; }
+            if (ignored_attr(st, len)) { skip_attr_args(p); continue; }
             if (id->len == 5 && !memcmp(id->start, "Order", 5)) {
                 expect(p, TK_LPAREN);
                 int neg = accept(p, TK_MINUS);
@@ -2268,6 +2333,13 @@ ProgramAST* ms_parse(ParseCtx* c, Token* toks, int ntok) {
         if (nsDepth > 0 && accept(&p, TK_RBRACE)) { nsDepth--; ns = outer[nsDepth].ns; nus = outer[nsDepth].nus; continue; }
         if (accept(&p, TK_SEMI)) continue;          /* 'enum E { A, B };' */
         int isAbstract = 0, isStatic = 0, cst = p.pos, order = 0;
+        /* [assembly: InternalsVisibleTo("...")] / [module: ...]: about the whole program, nothing follows */
+        if (at(&p, TK_LBRACK) && peekn(&p, 1)->kind == TK_IDENT && peekn(&p, 2)->kind == TK_COLON &&
+            ((peekn(&p, 1)->len == 8 && !memcmp(peekn(&p, 1)->start, "assembly", 8)) ||
+             (peekn(&p, 1)->len == 6 && !memcmp(peekn(&p, 1)->start, "module", 6)))) {
+            if (parse_attributes(&p, &order)) fail(c, toks[cst].line, "only attributes without meaning here can be [assembly: ...]");
+            continue;
+        }
         int attrs = parse_attributes(&p, &order);
         if (attrs & (FA_IN | FA_OUT)) fail(c, toks[cst].line, "[In] and [Out] go before a field (a port of a node); before a class only [Order(n)]");
         for (;;) {

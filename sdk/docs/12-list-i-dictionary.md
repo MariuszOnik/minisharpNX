@@ -376,6 +376,41 @@ Plecak waży 22
 Kilof waży 6
 ```
 
+## HashSet – zbiór bez powtórzeń
+
+`HashSet<T>` pamięta, **czy** coś w nim jest – bez kolejności numerów i bez powtórzeń. `Add` zwraca `false`, gdy
+element już był. Przydaje się do „odwiedzonych pól” w szukaniu drogi albo zebranych przedmiotów.
+
+```cs
+class Program
+{
+    static void Main()
+    {
+        var zebrane = new HashSet<string> { "klucz", "mapa" };
+        Console.WriteLine(zebrane.Add("klucz"));
+        Console.WriteLine(zebrane.Add("lina"));
+        Console.WriteLine(zebrane.Contains("mapa") + " " + zebrane.Count);
+        zebrane.Remove("mapa");
+        foreach (string rzecz in zebrane) Console.WriteLine(rzecz);
+        var potrzebne = new HashSet<string> { "klucz", "lina", "lampa" };
+        potrzebne.ExceptWith(zebrane);
+        Console.WriteLine("brakuje: " + string.Join(", ", potrzebne));
+    }
+}
+```
+
+```wynik
+False
+True
+True 3
+klucz
+lina
+brakuje: lampa
+```
+
+Są też `UnionWith` (dodaj wszystkie), `IntersectWith` (zostaw wspólne), `IsSubsetOf`, `Overlaps`, `SetEquals`,
+`RemoveWhere(x => ...)`. Własne klasy i struktury w zbiorze porównuje `Equals` i `GetHashCode` (rozdział 27).
+
 > **Dla zaawansowanych:** lista to tablica, która sama się powiększa – `Add` na końcu jest szybkie, a `Insert(0, …)`
 > i `RemoveAt(0)` przesuwają wszystkie elementy, więc na długiej liście są wolne. Słownik to tablica mieszająca:
 > `d[klucz]`, `ContainsKey` i `Remove` nie zależą od liczby par, a `ContainsValue` przegląda wszystkie. Lista ma też
