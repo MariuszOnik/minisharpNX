@@ -159,10 +159,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - 2026-12-08: **liczby zawsze z kropką** (pisanie i `Parse`), niezależnie od `CultureInfo.CurrentCulture` – kultura
   zmienia tylko kolejność napisów (w .NET pl-PL dałoby `1,5`). Następny krok: JSON.
 
+- 2026-12-08: **zakres języka zamrożony** („drugie Mono” – pytanie użytkownika): ściąga (rozdział 28) = kontrakt;
+  nowa rzecz z C# tylko wtedy, gdy blokuje konkretny program użytkownika. `GetType()`/`typeof`, `int?` odłożone.
+  **Priorytet: pisanie kodu w edytorze na konsoli jak najszybciej** – N2 zaczyna się od okna SDL2 i przeniesienia
+  istniejącego edytora z `app/` (ui.h), ImGui później. Użytkownik nie śledzi już wnętrza kompilatora – każdy krok ma
+  kończyć się czymś, czego użyje na konsoli; tłumaczyć efekty, nie mechanizmy.
+
 ## Do decyzji użytkownika
-- 2026-12-08: **„drugie Mono”?** – czy dalej dopisywać C# „bo tak jest w C#”, czy tylko to, czego wymaga konkretny
-  program/gra. Rekomendacja Claude: zamrozić zakres języka (ściąga = kontrakt), przejść do N2, braki języka tylko
-  z konkretnych programów. Wstrzymane do decyzji: `GetType()`/`typeof` (mała rzecz), `int?` (duża: dotyka całego systemu typów).
+- (nic otwartego)
 
 ## Stan na koniec sesji 2026-12-08 – JSON
 - **`System.Text.Json`** (`lib/json.c`): `JsonSerializer.Serialize<T>` / `Deserialize<T>` + `JsonSerializerOptions`
@@ -264,7 +268,10 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    **Wcześniej planowane:** kolejne sprawdziany na prawdziwych bibliotekach C# i braki z rozdziału 28 („Czego jeszcze nie ma”:
    `int?`, `Queue`/`Stack`, argumenty po nazwie, `DateTime`, modyfikator `new`, `GetType()`…); przy JSON-ie zostały:
    odczyt przez konstruktor z parametrami, `HashSet` jako tablica, `Deserialize<object>`.
-2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
+2. **N2 – TERAZ** (kolejność 2026-12-08): (a) backend SDL2 (`switch-sdl2` z dkp-pacman) + czcionka TTF z polskimi
+   literami, okno 1280×720 na Switchu i PC, `UiBackend` (app/ui.h) i `GfxBackend` na nim; (b) istniejący edytor
+   `app/` (edytor, terminal, menu, Help) na Switchu: klawiatura USB/BT, swkbd, dotyk – pisanie i Run na konsoli;
+   (c) pad i `Audio` dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 
 ## Notatki techniczne z etapów (do zajrzenia przy pracy w danym miejscu)
