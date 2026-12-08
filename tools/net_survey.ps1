@@ -8,7 +8,7 @@ $lines = @()
 foreach ($f in Get-ChildItem (Join-Path $root 'tests\*.cs')) {
     $n = $f.BaseName
     if ($n -like 'rt_*' -or -not (Test-Path (Join-Path $root "tests\expected\$n.txt"))) { continue }
-    $r = & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'net_compare.ps1') $f.FullName 2>&1 | Select-Object -First 1
+    $null = & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'net_compare.ps1') $f.FullName 2>&1   # cały potok: kod wyjścia
     $code = $LASTEXITCODE
     $tag = if ($code -eq 0) { 'IDENTYCZNE' } elseif ($code -eq 1) { 'ROZNICE' } else { 'NET-NIE-KOMPILUJE' }
     $lines += "$tag $n"

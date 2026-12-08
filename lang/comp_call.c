@@ -529,6 +529,15 @@ static Type* call_cmp(C* c, Expr* e, Type* t, int eq) {
     const char* name = eq ? "Equals" : "CompareTo";
     char what[80]; snprintf(what, sizeof what, "'%s.%s'", type_name(c, t), name);
     if (e->nargs != 1) cfail(c, e->line, "%s takes 1 argument", what);
+    if (!eq && (type_small(t) || t->k == T_CHAR)) {
+        /* byte, sbyte, short, ushort, char: .NET gives the difference (200.CompareTo(100) on bytes is 100), not -1/0/1 */
+        if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
+        expr_to(c, e->args[0], t, e->args[0]->line, what);
+        if (t->k == T_CHAR) emit_op1(c, OP_C2I, 0);
+        c->line = e->line;
+        emit_op(c, OP_ISUB);
+        return &tInt;
+    }
     expr_to(c, e->args[0], t, e->args[0]->line, what);
     int ni = -1;
     for (int i = 0; i < ms_nnatives && ni < 0; i++)

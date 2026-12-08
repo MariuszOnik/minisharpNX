@@ -85,5 +85,9 @@ class Program
         var seen = new HashSet<Meters>();
         foreach (var m in new[] { a, b, new Meters(3) }) if (!seen.Add(m)) Console.WriteLine("już było: " + m);
         Console.WriteLine(seen.Count + " " + seen.Where(m => m.Value > 2).Count());
+
+        // .NET type names and CompareTo of small types (the difference, as in .NET)
+        String s2 = "x"; Int32 i32 = 5; System.Double d = 1.5; Boolean ok = true;
+        Console.WriteLine(s2 + i32 + d + ok + " " + ((byte)200).CompareTo((byte)100) + " " + 'c'.CompareTo('a') + " " + ((short)-5).CompareTo((short)5) + " " + 7.CompareTo(2));
     }
 }

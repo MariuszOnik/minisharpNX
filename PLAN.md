@@ -171,6 +171,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   `Index was outside the bounds of the array.`), `e.ToString()` bez stosu wywołań, `'Exception'` zamiast
   `'System.Exception'` w domyślnym `Message`; `Path` pisze `/` (Windows .NET `\`), `sdmc:/x` to ścieżka bezwzględna.
   MiniSharp zna `System`, kolekcje i LINQ bez `using` (łagodniej niż C#; nie łamie zasady „poprawny C# działa”).
+- `net_survey` (2026-12-08): z 82 testów 43 identyczne z .NET (po poprawkach więcej), 27 nie kompiluje się w .NET
+  – prawie wszystkie to biblioteki MiniSharpa (`Gfx`, `Mathf`, `Vector2`, korutyny) albo świadoma łagodność
+  (`float x = 0.5`, `(byte)300`, składowa bez modyfikatora publiczna – test `access`, `==` na niezawężonym `T`);
+  pozostałe różnice: `\r\n` w .NET na Windows (`AppendLine`, `WriteAllLines`), `\` w `Path`, konsola przy
+  przekierowaniu, komunikaty wyjątków, sortowanie po polsku (`sort_pl`). Naprawione dzięki temu: `CompareTo` na
+  `byte/sbyte/short/ushort/char` zwraca różnicę jak w .NET, komunikat `switch` bez dopasowania.
+- **Sprawdzian 2: Red Blob Games, siatki heksagonalne** (C#, CC0, 666 linii, własne testy): `tests/projects/hexgrid`
+  bez zmian – wszystkie jego testy przechodzą jak w .NET (kontrola: zepsuta kopia daje ten sam `FAIL`). Brakowało
+  tylko nazw `String`/`Int32`/… z .NET (dopisane w `comp_types.c`).
 - Ściąga języka dla użytkownika: `sdk/docs/28-sciaga-jezyka.md` (co działa / czego jeszcze nie ma) – aktualizować
   przy każdej nowej rzeczy w języku.
 - Testy wybiórcze: `tools\test.ps1 'paths|bajty'` (zmienna `ONLY` w `tests/run_tests.sh`, kawałki nazw rozdzielone `|`);

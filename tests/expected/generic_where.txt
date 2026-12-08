@@ -12,4 +12,4 @@ Kot
 Kot mówi miau; Kot mówi miau; 
 1 -1 0 1 -1
 True False True True 1
-1 250
+100 250

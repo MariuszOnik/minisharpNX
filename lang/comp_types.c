@@ -756,6 +756,20 @@ Type* resolve_typenode(C* c, TypeNode* tn, int extraDims) {
             /* IEnumerator (iterator methods) and Coroutine (what StartCoroutine returns) are the same thing here */
             if (namecs(tn->name, tn->nlen, "IEnumerator") || namecs(tn->name, tn->nlen, "Coroutine")) { t = &tCoro; break; }
             if (namecs(tn->name, tn->nlen, "object") || namecs(tn->name, tn->nlen, "System.Object")) { t = &tObject; break; }
+            {   /* the .NET names of the built-in types: String = string, Int32 = int... (also System.String), unless the
+                   program has its own class of that name */
+                static const struct { const char* n; Type* t; } NET_NAMES[] = {
+                    {"String", &tString}, {"Int32", &tInt}, {"Int64", &tLong}, {"Single", &tFloat}, {"Double", &tDouble},
+                    {"Boolean", &tBool}, {"Char", &tChar}, {"Byte", &tByte}, {"SByte", &tSByte}, {"Int16", &tShort},
+                    {"UInt16", &tUShort},
+                };
+                const char* nm = tn->name; int nl = tn->nlen;
+                if (nl > 7 && !memcmp(nm, "System.", 7)) { nm += 7; nl -= 7; }
+                Type* nt = NULL;
+                for (size_t q = 0; q < sizeof NET_NAMES / sizeof NET_NAMES[0]; q++)
+                    if (nameeq(nm, nl, NET_NAMES[q].n, (int)strlen(NET_NAMES[q].n))) nt = NET_NAMES[q].t;
+                if (nt && find_class(c, tn->name, tn->nlen) < 0) { t = nt; break; }
+            }
             int ci = find_class(c, tn->name, tn->nlen);         /* Item, Lib.Item, Player.State (an enum in a class) */
             if (ci < 0 && namecs(tn->name, tn->nlen, "Object")) { t = &tObject; break; }    /* Object (using System) */
             if (ci < 0) {

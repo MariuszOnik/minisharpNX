@@ -8,6 +8,7 @@ Szczegóły i ćwiczenia są w rozdziałach podanych w nawiasach.
 
 ```text
 int  long  float  double  bool  char  string  byte  sbyte  short  ushort   (rozdział 2, 22)
+String  Int32  Int64  Single  Double  Boolean  Char  Byte   nazwy z .NET (to samo co string, int...)
 var x = 5;              typ zgadnięty z wartości
 const int Max = 10;     stała
 object o = 5;           cokolwiek; z powrotem: (int)o, o is int n        (rozdział 27)
@@ -115,6 +116,21 @@ from x in ... select     (składnia zapytań LINQ)   ThenBy  GroupBy  Join  Zip
 record   dynamic   unsafe  Span  stackalloc   goto   checked
 tablica jako IList<T>    System.Text.StringBuilder pisany pełną nazwą (działa z using System.Text;)
 ```
+
+## Czym MiniSharp różni się od C#
+
+```text
+System, kolekcje i LINQ działają bez "using"   (C# wymaga using System; ... – albo ImplicitUsings)
+składowa bez słowa public/private jest publiczna  (w C# prywatna)
+float x = 0.5; działa                            (C# chce 0.5f)
+nowa linia to zawsze "\n", liczby zawsze z kropką  (.NET na Windows: "\r\n", kropka/przecinek wg systemu)
+Path pisze "/"                                   (.NET na Windows "\")
+napisy sortuje po polsku                         (.NET według języka systemu)
+komunikaty błędów VM są dokładniejsze, bez stosu wywołań w e.ToString()
+```
+
+Program poprawny w C# działa tak samo; różnice dotyczą tylko tego, co MiniSharp przepuszcza łagodniej, i ustawień
+systemu.
 
 Gdy program z C# się nie kompiluje, komunikat zwykle mówi, czego brakuje – i to jest dobry kandydat do dopisania
 w kolejnej wersji MiniSharpa.

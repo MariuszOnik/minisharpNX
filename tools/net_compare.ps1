@@ -23,15 +23,19 @@ $csproj = @'
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <InvariantGlobalization>true</InvariantGlobalization>
     <NoWarn>CS0618;CS0168;CS0219;CS0414;CS0649;CS0169</NoWarn>
   </PropertyGroup>
 </Project>
 '@
 [IO.File]::WriteAllText((Join-Path $dir "$name.csproj"), $csproj)
 # MiniSharp zna System, kolekcje i LINQ bez using (łagodność, którą testy wykorzystują); .NET dostaje to samo
+# Kultura niezmienna od startu (liczby z kropką), ale z normalnym porównywaniem napisów (tryb InvariantGlobalization
+# porównywałby je po kodach znaków, czego zwykły .NET nie robi)
 [IO.File]::WriteAllText((Join-Path $dir "__MiniSharpUsings.cs"),
-    "global using System;`nglobal using System.Collections.Generic;`nglobal using System.Linq;`n")
+    "global using System;`nglobal using System.Collections.Generic;`nglobal using System.Linq;`n" +
+    "static class __MiniSharpCulture {`n    [System.Runtime.CompilerServices.ModuleInitializer]`n" +
+    "    internal static void Init() { System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;`n" +
+    "        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture; }`n}`n")
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
 & cmd.exe /c "`"$dotnet`" build `"$dir`" -c Release -v q -o `"$dir\bin`" > `"$dir\build.txt`" 2>&1"
