@@ -160,7 +160,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   zmienia tylko kolejność napisów (w .NET pl-PL dałoby `1,5`). Następny krok: JSON.
 
 ## Do decyzji użytkownika
-- (nic otwartego)
+- 2026-12-08: **„drugie Mono”?** – czy dalej dopisywać C# „bo tak jest w C#”, czy tylko to, czego wymaga konkretny
+  program/gra. Rekomendacja Claude: zamrozić zakres języka (ściąga = kontrakt), przejść do N2, braki języka tylko
+  z konkretnych programów. Wstrzymane do decyzji: `GetType()`/`typeof` (mała rzecz), `int?` (duża: dotyka całego systemu typów).
 
 ## Stan na koniec sesji 2026-12-08 – JSON
 - **`System.Text.Json`** (`lib/json.c`): `JsonSerializer.Serialize<T>` / `Deserialize<T>` + `JsonSerializerOptions`
@@ -255,7 +257,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Następny krok
 1. ~~Serializacja JSON~~ – zrobione 2026-12-08 (zob. „Stan na koniec sesji 2026-12-08 – JSON”).
-   **Teraz:** kolejne sprawdziany na prawdziwych bibliotekach C# i braki z rozdziału 28 („Czego jeszcze nie ma”:
+   2026-12-08: zrobione `Queue<T>`/`Stack<T>` (`lib/collections.c`) i argumenty po nazwie (`bind_named` w
+   `comp_call.c`: kopia wywołania w kolejności parametrów, luka = wartość domyślna; przy zmianie kolejności argumenty
+   z efektami ubocznymi najpierw do slotów tymczasowych; funkcje wbudowane i delegaty – czytelny błąd; wnioskowanie
+   typów generyków nie zna nazw). Dalej – zob. „Do decyzji użytkownika” (drugie Mono).
+   **Wcześniej planowane:** kolejne sprawdziany na prawdziwych bibliotekach C# i braki z rozdziału 28 („Czego jeszcze nie ma”:
    `int?`, `Queue`/`Stack`, argumenty po nazwie, `DateTime`, modyfikator `new`, `GetType()`…); przy JSON-ie zostały:
    odczyt przez konstruktor z parametrami, `HashSet` jako tablica, `Deserialize<object>`.
 2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.

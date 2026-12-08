@@ -1,0 +1,16 @@
+dx=2 dy=1
+dx=3 dy=4
+dx=5 dy=6
+Gra 640x720
+Menu 640x480 pelny
+X 800x600 pelny
+P(0, 3)
+Q(9, 0)
+boss/7
+int 1 | string x | int,int 1 2
+17/4 = 4
+s:6
+ab-ab-ab x+x
+instancja 1 B
+y1 x2 dx=2 dy=1
+n3 x4 N3(4, 0)

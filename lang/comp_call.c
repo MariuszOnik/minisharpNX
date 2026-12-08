@@ -16,7 +16,15 @@ static void one_arg(C* c, Expr* e, int i, Type* pt, const char* what, uint32_t r
     coerce(c, t, pt, e->args[i]->line, buf);
     if (!(i < 32 && (ro >> i & 1))) copy_struct(c, e->args[i], pt);
 }
+static int has_named(Expr* e) {
+    for (int i = 0; i < e->nargs; i++) if (e->args[i] && e->args[i]->argName) return 1;
+    return 0;
+}
 void args_for_ro(C* c, Expr* e, Type** params, int np, const char* what, uint32_t ro) {
+    for (int i = 0; i < e->nargs; i++)
+        if (e->args[i]->argName)
+            cfail(c, e->args[i]->line, "'%.*s:' - %s does not take arguments by name; pass them in order, without names",
+                  e->args[i]->argNameLen, e->args[i]->argName, what);
     if (e->nargs != np) cfail(c, e->line, "%s takes %d argument%s, but %d were given", what, np, np == 1 ? "" : "s", e->nargs);
     for (int i = 0; i < np; i++) one_arg(c, e, i, params[i], what, ro);
 }
@@ -63,14 +71,116 @@ static int params_expanded(C* c, CMethod* m, Expr* e, Type* last) {
     if (!last) last = e->args[e->nargs - 1]->k == E_LAMBDA ? NULL : peek_type(c, e->args[e->nargs - 1]);
     return last && last->k != T_NULL && !assignable(last, m->params[m->np - 1]);
 }
+/* Named arguments, Ruch(1, dy: 2): call e with its arguments in the order of the parameters of m, written into *out
+   (a shallow copy of e; a parameter left out = NULL in args, its default value). C# rules: a name must be a parameter,
+   no parameter twice, a positional argument after a named one only when that one is in its own place, every
+   parameter without a default value given. Returns 0 and a message in err when the arguments do not fit m. */
+static int bind_named(C* c, Expr* e, CMethod* m, Expr* out, char* err, int errsz) {
+    int np = m->np;
+    *out = *e;
+    if (!m->decl) { snprintf(err, errsz, "this method does not take arguments by name"); return 0; }
+    Expr** a = (Expr**)arena_alloc(&c->A, sizeof(Expr*) * (size_t)(np ? np : 1));
+    for (int j = 0; j < np; j++) a[j] = NULL;
+    int outOfPlace = 0, last = -1;
+    for (int i = 0; i < e->nargs; i++) {
+        Expr* x = e->args[i];
+        int j = i;
+        if (x->argName) {
+            for (j = 0; j < np; j++) {
+                Param* p = &m->decl->params[j];
+                if (nameeq(p->name, p->nlen, x->argName, x->argNameLen)) break;
+            }
+            if (j == np) { snprintf(err, errsz, "there is no parameter named '%.*s'", x->argNameLen, x->argName); return 0; }
+            if (j != i) outOfPlace = 1;
+        } else {
+            if (outOfPlace) { snprintf(err, errsz, "an argument without a name cannot come after a named one that is not in its own place"); return 0; }
+            if (j >= np) { snprintf(err, errsz, "too many arguments"); return 0; }
+        }
+        if (a[j]) {
+            Param* p = &m->decl->params[j];
+            snprintf(err, errsz, "parameter '%.*s' is given twice", p->nlen, p->name);
+            return 0;
+        }
+        a[j] = x;
+        if (j > last) last = j;
+    }
+    int req = nreq(m);
+    for (int j = 0; j < np; j++)
+        if (!a[j] && j < req && !(has_params(m) && j == np - 1)) {
+            Param* p = &m->decl->params[j];
+            snprintf(err, errsz, "no argument for parameter '%.*s'", p->nlen, p->name);
+            return 0;
+        }
+    if (has_params(m) && !a[np - 1] && last >= 0 && last < np - 1) last = np - 2;   /* params left out: an empty array */
+    out->args = a;
+    out->nargs = last + 1;
+    return 1;
+}
+
+/* is a an argument whose value does not depend on when it is evaluated (no calls, no assignments)? */
+static int arg_pure(Expr* a) {
+    switch (a->k) {
+        case E_INT: case E_FLOAT: case E_BOOL: case E_STRING: case E_NULL: case E_NAME: case E_THIS: case E_CHAR:
+        case E_LAMBDA: case E_OUT: case E_DEFAULT: return 1;
+        case E_UNARY: case E_CAST: return arg_pure(a->a);
+        case E_MEMBER: return !a->prefix && arg_pure(a->a);
+        case E_BINARY: case E_LOGIC: return arg_pure(a->a) && arg_pure(a->b);
+        default: return 0;
+    }
+}
+
+static void emit_default_arg(C* c, CMethod* m, int i, int line) {
+    Expr* d = m->defs ? m->defs[i] : NULL;
+    Type* pt = m->params[i];
+    if (!d) { push_default(c, pt); return; }
+    if (pt->k == T_ENUM) emit_op1(c, OP_ICONST, d->ival);
+    else if (d->k == E_INT && pt->k == T_FLOAT) emit_fconst(c, (float)d->ival);
+    else if (d->k == E_INT && pt->k == T_DOUBLE) emit_dconst(c, (double)d->ival);
+    else expr_to(c, d, pt, line, "default value");
+}
+
+static void args_for_m_(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro, int* temps);
 void args_for_m(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro) {
+    if (!has_named(e)) { args_for_m_(c, e, m, what, ro, NULL); return; }
+    Expr ne; char err[160];
+    if (!bind_named(c, e, m, &ne, err, sizeof err)) cfail(c, e->line, "%s: %s", what, err);
+    /* C# evaluates the arguments in the order they are written: when named ones change the order, the ones with side
+       effects (calls, ++, assignments) are evaluated first, in the written order, into temporary slots */
+    int temps[32], moved = 0, impure = 0;
+    for (int i = 0; i < e->nargs; i++) {
+        int j = 0; while (ne.args[j] != e->args[i]) j++;
+        if (j != i) moved = 1;
+        if (!arg_pure(e->args[i])) impure++;
+    }
+    if (!moved || impure < 2 || ne.nargs > 32) { args_for_m_(c, &ne, m, what, ro, NULL); return; }
+    for (int j = 0; j < ne.nargs; j++) temps[j] = -1;
+    for (int i = 0; i < e->nargs; i++) {
+        if (arg_pure(e->args[i])) continue;
+        int j = 0; while (ne.args[j] != e->args[i]) j++;
+        if (pmode(m, j) || (has_params(m) && j == m->np - 1)) continue;
+        one_arg(c, &ne, j, m->params[j], what, ro);
+        temps[j] = alloc_temp(c);
+        emit_op1(c, OP_STORE, temps[j]);
+        emit_op(c, OP_POP);
+    }
+    args_for_m_(c, &ne, m, what, ro, temps);
+}
+
+/* one argument i of a call of m in the parameters' order: from a temporary slot, the default value or compiled */
+static void arg_m(C* c, Expr* e, CMethod* m, int i, const char* what, uint32_t ro, int* temps) {
+    if (temps && temps[i] >= 0) { emit_op1(c, OP_LOAD, temps[i]); return; }
+    Expr* a = e->args[i];
+    if (!a) { emit_default_arg(c, m, i, e->line); c->line = e->line; return; }
+    int mode = pmode(m, i);
+    if (mode) { ref_arg(c, a, i, m->params[i], mode, what); c->line = e->line; return; }
+    if (a->k == E_OUT) cfail(c, a->line, "parameter %d has no '%s' in %s; remove '%s' from the argument", i + 1, a->op ? "ref" : "out", what, a->op ? "ref" : "out");
+    one_arg(c, e, i, m->params[i], what, ro);
+}
+
+static void args_for_m_(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro, int* temps) {
     if (params_expanded(c, m, e, NULL)) {
         int fixed = m->np - 1;
-        for (int i = 0; i < fixed; i++) {
-            int mode = pmode(m, i);
-            if (mode) { ref_arg(c, e->args[i], i, m->params[i], mode, what); c->line = e->line; continue; }
-            one_arg(c, e, i, m->params[i], what, ro);
-        }
+        for (int i = 0; i < fixed; i++) arg_m(c, e, m, i, what, ro, temps);
         Type* el = m->params[fixed]->elem;
         c->line = e->line;
         emit_op1(c, OP_ICONST, e->nargs - fixed);
@@ -90,21 +200,8 @@ void args_for_m(C* c, Expr* e, CMethod* m, const char* what, uint32_t ro) {
         cfail(c, e->line, "%s takes %d argument%s, but %d were given", what, m->np, m->np == 1 ? "" : "s", e->nargs);
     if (e->nargs < req || e->nargs > m->np)
         cfail(c, e->line, "%s takes %d to %d arguments, but %d %s given", what, req, m->np, e->nargs, e->nargs == 1 ? "was" : "were");
-    for (int i = 0; i < e->nargs; i++) {
-        int mode = pmode(m, i);
-        Expr* a = e->args[i];
-        if (mode) { ref_arg(c, a, i, m->params[i], mode, what); c->line = e->line; continue; }
-        if (a->k == E_OUT) cfail(c, a->line, "parameter %d has no '%s' in %s; remove '%s' from the argument", i + 1, a->op ? "ref" : "out", what, a->op ? "ref" : "out");
-        one_arg(c, e, i, m->params[i], what, ro);
-    }
-    for (int i = e->nargs; i < m->np; i++) {
-        Expr* d = m->defs[i];
-        Type* pt = m->params[i];
-        if (pt->k == T_ENUM) emit_op1(c, OP_ICONST, d->ival);
-        else if (d->k == E_INT && pt->k == T_FLOAT) emit_fconst(c, (float)d->ival);
-        else if (d->k == E_INT && pt->k == T_DOUBLE) emit_dconst(c, (double)d->ival);
-        else expr_to(c, d, pt, e->line, "default value");
-    }
+    for (int i = 0; i < e->nargs; i++) arg_m(c, e, m, i, what, ro, temps);
+    for (int i = e->nargs; i < m->np; i++) emit_default_arg(c, m, i, e->line);
     c->line = e->line;
 }
 
@@ -169,26 +266,43 @@ int is_method_group(C* c, Expr* e) {
 /* Picks one of n methods with the same name for the arguments of call e: by the number of arguments, then the
    one whose parameter types match best. With only one left it is taken without looking at the arguments, so
    its own error messages stay as clear as for a method without overloads. */
+/* the types of the arguments of call e for choosing an overload; special: 1 lambda, 2 method name, 3 ref / out,
+   4 left out (named arguments) */
+static void arg_info(C* c, Expr* e, Type** at, int* special) {
+    for (int i = 0; i < e->nargs && i < 32; i++) {
+        Expr* a = e->args[i];
+        special[i] = !a ? 4 : a->k == E_OUT ? 3 : a->k == E_LAMBDA ? 1 : is_method_group(c, a) ? 2 : 0;
+        at[i] = special[i] == 4 ? NULL : special[i] == 3 ? (a->prefix ? (a->tn ? resolve_typenode(c, a->tn, 0) : NULL) : peek_type(c, a->a))
+              : special[i] ? NULL : peek_type(c, a);
+    }
+}
 CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
     if (n == 1) return cand[0];
     CMethod* m[64]; int nc = 0;
-    for (int i = 0; i < n; i++)
-        if (((nreq(cand[i]) <= e->nargs && e->nargs <= cand[i]->np) || (has_params(cand[i]) && e->nargs >= cand[i]->np - 1)) && nc < 64)
-            m[nc++] = cand[i];
-    if (nc == 1) return m[0];
     const char* vof = strncmp(what, "constructor", 11) ? "version of " : "";
+    int named = has_named(e);
+    Expr bound[64];                     /* named arguments: the call's arguments in the order of each candidate's parameters */
+    if (named) {
+        char err[160], first[160]; first[0] = 0;
+        for (int i = 0; i < n && nc < 64; i++) {
+            if (bind_named(c, e, cand[i], &bound[nc], err, sizeof err)) m[nc++] = cand[i];
+            else if (!first[0]) snprintf(first, sizeof first, "%s", err);
+        }
+        if (nc == 0) cfail(c, e->line, "no %s%s fits these arguments (%s)", vof, what, first);
+    } else
+        for (int i = 0; i < n; i++)
+            if (((nreq(cand[i]) <= e->nargs && e->nargs <= cand[i]->np) || (has_params(cand[i]) && e->nargs >= cand[i]->np - 1)) && nc < 64)
+                m[nc++] = cand[i];
+    if (nc == 1) return m[0];
     if (nc == 0) cfail(c, e->line, "no %s%s takes %d argument%s", vof, what, e->nargs, e->nargs == 1 ? "" : "s");
     if (e->nargs > 32) cfail(c, e->line, "too many arguments");
-    Type* at[32]; int special[32];            /* special: 1 lambda, 2 method name, 3 ref / out */
-    for (int i = 0; i < e->nargs; i++) {
-        Expr* a = e->args[i];
-        special[i] = a->k == E_OUT ? 3 : a->k == E_LAMBDA ? 1 : is_method_group(c, a) ? 2 : 0;
-        at[i] = special[i] == 3 ? (a->prefix ? (a->tn ? resolve_typenode(c, a->tn, 0) : NULL) : peek_type(c, a->a))
-              : special[i] ? NULL : peek_type(c, a);
-    }
+    Type* at[32]; int special[32];
+    if (!named) arg_info(c, e, at, special);
     int best = -1, bestScore = -2;      /* equal score: the one with fewer default values used wins (as in C#) */
     for (int k = 0; k < nc; k++) {
         int ok = 1, score = 0;
+        Expr* e0 = e;
+        if (named) { e = &bound[k]; arg_info(c, e, at, special); }
         int ex = params_expanded(c, m[k], e, e->nargs ? at[e->nargs - 1 < 32 ? e->nargs - 1 : 31] : NULL);
         for (int i = 0; i < e->nargs && i < 32 && ok; i++) {
             Type* pt = ex && i >= m[k]->np - 1 ? m[k]->params[m[k]->np - 1]->elem : m[k]->params[i];
@@ -210,15 +324,18 @@ CMethod* pick_overload(C* c, CMethod** cand, int n, Expr* e, const char* what) {
                 }
             }
             else if (special[i] == 2) ok = pt->k == T_FUNC;
+            else if (special[i] == 4) { }
             else if (plain_type(at[i]) == pt) score++;
             else ok = assignable(at[i], pt) || small_const(pt, e->args[i]) || conv_op(c, at[i], pt, 0, e->line);
         }
         /* equal score: a method that is not generic wins over a generic one (as in C#), then fewer default values */
         score = score * 2 - (ex ? 1 : 0);   /* f(int a, int b) wins over f(params int[] xs) for f(1, 2), as in C# */
+        e = e0;
         if (ok && (score > bestScore || (score == bestScore && ((m[best]->gen && !m[k]->gen) ||
                                                                 (!m[best]->gen == !m[k]->gen && m[k]->np < m[best]->np))))) { best = k; bestScore = score; }
     }
     if (best < 0) {
+        if (named) cfail(c, e->line, "no %s%s fits these arguments", vof, what);
         char list[160]; int len = 0; list[0] = 0;
         for (int i = 0; i < e->nargs && len < 140; i++)
             len += snprintf(list + len, sizeof list - len, "%s%s", i ? ", " : "", special[i] == 1 ? "lambda" : special[i] == 2 ? "method" : special[i] == 3 ? (e->args[i]->op ? "ref" : "out") : type_name(c, at[i]));

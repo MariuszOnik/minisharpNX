@@ -1,0 +1,15 @@
+10 1 1 4
+9,16,25,36,49,64,81,100,100 | True False
+9,16,25,36,49,64,81,100,100 sum=480
+64 81 100 100 empty=True False 0
+Queue empty.
+Ala Ola Ela Iza Ala
+3 c cba cba
+cb left 1 True
+False True
+Stack empty.
+(a[b]{c}) True
+(] False
+(( False
+E at distance 4
+5 4 3 2 1 5

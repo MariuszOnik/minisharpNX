@@ -97,6 +97,7 @@ struct Expr {
     const char *s0, *s1;            /* source text [s0, s1) this node was parsed from (NULL: made up by the parser) */
     TypeNode** targs; int ntargs;   /* E_NAME / E_MEMBER called as a generic method with its type arguments: Max<int>(...) */
     const char** enames; int* enlens;   /* E_TUPLE: element names (see E_TUPLE) */
+    const char* argName; int argNameLen;    /* an argument of a call written with a name: Ruch(dy: 1) (NULL: positional) */
 };
 
 enum { S_BLOCK, S_VAR, S_EXPR, S_IF, S_WHILE, S_DO, S_FOR, S_RETURN, S_BREAK, S_CONTINUE,

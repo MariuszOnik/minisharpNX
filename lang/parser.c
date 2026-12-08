@@ -361,7 +361,14 @@ static Expr* parse_ternary(P* p) { int st = p->pos; return espan(p, parse_ternar
 static Expr* parse_coalesce(P* p) { int st = p->pos; return espan(p, parse_coalesce_(p), st); }
 static Expr* parse_binary(P* p, int minprec) { int st = p->pos; return espan(p, parse_binary_(p, minprec), st); }
 static Expr* parse_unary(P* p) { int st = p->pos; return espan(p, parse_unary_(p), st); }
-static Expr* parse_arg(P* p) { int st = p->pos; return espan(p, parse_arg_(p), st); }
+static Expr* parse_arg(P* p) {                 /* also a named argument 'dy: 1' (the span is the value's) */
+    Token* id = NULL;
+    if (peek(p)->kind == TK_IDENT && peekn(p, 1)->kind == TK_COLON) { id = next(p); next(p); }
+    int st = p->pos;
+    Expr* e = espan(p, parse_arg_(p), st);
+    if (id) { e->argName = id->start; e->argNameLen = id->len; }
+    return e;
+}
 static Stmt* parse_stmt(P* p) { int st = p->pos; return sspan(p, parse_stmt_(p), st); }
 static Stmt* parse_block(P* p) { int st = p->pos; return sspan(p, parse_block_(p), st); }
 static Stmt* parse_simple(P* p) { int st = p->pos; return sspan(p, parse_simple_(p), st); }

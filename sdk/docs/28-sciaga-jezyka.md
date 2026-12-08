@@ -77,6 +77,7 @@ namespace Gra.Mapy { }   using Gra.Mapy;   using M = Gra.Mapy;            (rozdz
 
 ```text
 void Ruch(int dx, int dy = 0)               parametry domyślne
+Ruch(dy: 1, dx: 2)   Okno("Gra", wys: 720)    argumenty po nazwie (kolejność obliczania jak napisano)
 void Zamien(ref int a, ref int b)   bool Sprobuj(string s, out int n)   out var n
 int Suma(params int[] liczby)   static int Kwadrat(int x) => x * x;
 static T Max<T>(T a, T b) where T : IComparable<T>        generyki (rozdział 23)
@@ -93,6 +94,7 @@ nameof(x)
 List<T>: Add Insert Remove RemoveAt Contains IndexOf Sort() Sort((a, b) => ...) Find FindAll ForEach
 Dictionary<K, V>: d[k]  Add  ContainsKey  TryGetValue  Remove  Keys  Values  foreach (var p in d)
 HashSet<T>: Add  Contains  Remove  UnionWith  IntersectWith  ExceptWith  IsSubsetOf  Overlaps
+Queue<T>: Enqueue  Dequeue  Peek  TryDequeue  Count     Stack<T>: Push  Pop  Peek  TryPop  (foreach od góry)
 IList<T>  ICollection<T>  IReadOnlyList<T>  IReadOnlyCollection<T>   (działają jak List<T>)
 using System.Linq;  Where Select SelectMany OrderBy OrderByDescending First FirstOrDefault Any All
                     Count Sum Min Max MinBy MaxBy Distinct Contains ToList ToArray   (rozdział 24)
@@ -138,8 +140,8 @@ działanie programu (np. `[Conditional("DEBUG")]`), daje błąd – lepiej błą
 ## Czego jeszcze nie ma
 
 ```text
-Ruch(dy: 1, dx: 2)       (argumenty po nazwie)
-int? (typy z ?)          Queue<T>  Stack<T>  PriorityQueue  SortedSet  LinkedList
+Console.WriteLine(value: 5)   (argumenty po nazwie do funkcji wbudowanych i delegatów)
+int? (typy z ?)          PriorityQueue  SortedSet  LinkedList
 DateTime  TimeSpan       GetType()  typeof  refleksja z programu
 async / await  Task      wątki  lock
 from x in ... select     (składnia zapytań LINQ)   ThenBy  GroupBy  Join  Zip

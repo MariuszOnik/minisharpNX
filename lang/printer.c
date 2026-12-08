@@ -148,7 +148,11 @@ static void print_char_escaped(MsBuf* b, int ch, char quote) {
 }
 
 static void args(MsBuf* b, Expr** a, int n, int level) {
-    for (int i = 0; i < n; i++) { if (i) puts_(b, ", "); expr(b, a[i], P_ASSIGN, level); }
+    for (int i = 0; i < n; i++) {
+        if (i) puts_(b, ", ");
+        if (a[i]->argName) { put(b, a[i]->argName, a[i]->argNameLen); puts_(b, ": "); }
+        expr(b, a[i], P_ASSIGN, level);
+    }
 }
 
 /* <int, string> after the name of a generic method that is called: Max<int>(...) */
