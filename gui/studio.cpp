@@ -65,7 +65,9 @@ void out_write(const char* s) {
 }
 
 /* ---------- files: programs (*.cs) and projects (folders) of the app folder ---------- */
-struct Entry { std::string name, path; bool dir; std::vector<Entry> kids; };
+/* in a project folder every file is listed: text files open in the editor, the rest (pictures, sounds...) are shown
+   dimmed with their kind and size */
+struct Entry { std::string name, path; bool dir; bool text = true; long size = 0; std::vector<Entry> kids; };
 std::vector<Entry> g_tree;
 
 bool ends_with(const std::string& s, const char* e) {
@@ -73,8 +75,29 @@ bool ends_with(const std::string& s, const char* e) {
     return s.size() >= n && s.compare(s.size() - n, n, e) == 0;
 }
 bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
+long file_size(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 ? (long)st.st_size : 0; }
 
-std::vector<Entry> scan(const std::string& dir, bool root) {
+std::string lower_ext(const std::string& n) {
+    size_t d = n.find_last_of('.');
+    std::string e = d == std::string::npos ? "" : n.substr(d + 1);
+    for (char& c : e) c = (char)tolower((unsigned char)c);
+    return e;
+}
+bool is_text_file(const std::string& n) {
+    static const char* T[] = { "cs", "txt", "json", "md", "csv", "xml", "ini", "cfg", "lua", "glsl" };
+    std::string e = lower_ext(n);
+    for (const char* t : T) if (e == t) return true;
+    return false;
+}
+std::string size_text(long b) {
+    char s[32];
+    if (b < 1024) snprintf(s, sizeof s, "%ld B", b);
+    else if (b < 1024 * 1024) snprintf(s, sizeof s, "%ld KB", (b + 512) / 1024);
+    else snprintf(s, sizeof s, "%.1f MB", b / (1024.0 * 1024.0));
+    return s;
+}
+
+std::vector<Entry> scan(const std::string& dir, bool root, int depth = 0) {
     std::vector<Entry> v;
     DIR* d = opendir(dir.c_str());
     if (!d) return v;
@@ -83,9 +106,15 @@ std::vector<Entry> scan(const std::string& dir, bool root) {
         if (n.empty() || n[0] == '.') continue;
         Entry x; x.name = n; x.path = dir + "/" + n; x.dir = is_dir(x.path);
         if (x.dir) {
-            if (!root || n == "tests" || n == "themes" || n == "docs" || n == "logs" || n == "lib") continue;
-            x.kids = scan(x.path, false);
-        } else if (!ends_with(n, ".cs") && (root || !ends_with(n, ".txt"))) continue;
+            if (root && (n == "tests" || n == "themes" || n == "docs" || n == "logs" || n == "lib")) continue;
+            if (depth >= 4) continue;
+            x.kids = scan(x.path, false, depth + 1);
+        } else if (root) {
+            if (!ends_with(n, ".cs")) continue;      /* the app folder: only programs (no studio.cfg, log.txt, openai.key) */
+        } else {
+            x.text = is_text_file(n);
+            x.size = file_size(x.path);
+        }
         v.push_back(x);
     }
     closedir(d);
@@ -474,7 +503,14 @@ void tree_ui(const std::vector<Entry>& v) {
                 tree_ui(e.kids);
                 ImGui::TreePop();
             }
-        } else if (ImGui::Selectable(e.name.c_str(), e.path == g_path, 0, ImVec2(0, ImGui::GetFontSize() * 1.7f))) open_file(e.path);
+        } else if (e.text) {
+            if (ImGui::Selectable(e.name.c_str(), e.path == g_path, 0, ImVec2(0, ImGui::GetFontSize() * 1.7f))) open_file(e.path);
+        } else {   /* picture, sound...: not for the editor, only shown */
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::Selectable((e.name + "  " + size_text(e.size) + "##" + e.path).c_str(),
+                              false, ImGuiSelectableFlags_Disabled, ImVec2(0, ImGui::GetFontSize() * 1.7f));
+            ImGui::PopStyleColor();
+        }
     }
 }
 
