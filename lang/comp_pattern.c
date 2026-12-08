@@ -249,12 +249,31 @@ Type* compile_switch_expr(C* c, Expr* e) {
     Expr* msg = (Expr*)arena_alloc(&c->A, sizeof(Expr));
     memset(msg, 0, sizeof *msg);
     msg->k = E_STRING; msg->line = e->line;
-    msg->name = "Non-exhaustive switch expression failed to match its input."; msg->nlen = (int)strlen(msg->name);
+    msg->name = "Non-exhaustive switch expression failed to match its input.\nUnmatched value was "; msg->nlen = (int)strlen(msg->name);
+    /* as in .NET: "...its input.\nUnmatched value was 5." – the value from its slot, through a hidden local "$sw" */
+    if (c->nlocals >= 256) cfail(c, e->line, "too many local variables in one method");
+    Local* lo = &c->locals[c->nlocals++];
+    memset(lo, 0, sizeof *lo);
+    lo->name = "$sw"; lo->nlen = 3; lo->type = st; lo->slot = slot; lo->depth = c->fdepth;
+    Expr* val = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+    memset(val, 0, sizeof *val);
+    val->k = E_NAME; val->name = "$sw"; val->nlen = 3; val->line = e->line;
+    Expr* dot = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+    memset(dot, 0, sizeof *dot);
+    dot->k = E_STRING; dot->name = "."; dot->nlen = 1; dot->line = e->line;
+    Expr* cat1 = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+    memset(cat1, 0, sizeof *cat1);
+    cat1->k = E_BINARY; cat1->op = TK_PLUS; cat1->a = msg; cat1->b = val; cat1->line = e->line;
+    Expr* cat2 = (Expr*)arena_alloc(&c->A, sizeof(Expr));
+    memset(cat2, 0, sizeof *cat2);
+    cat2->k = E_BINARY; cat2->op = TK_PLUS; cat2->a = cat1; cat2->b = dot; cat2->line = e->line;
+    msg = cat2;
     Expr* ne = (Expr*)arena_alloc(&c->A, sizeof(Expr));
     memset(ne, 0, sizeof *ne);
     ne->k = E_NEW; ne->line = e->line; ne->tn = tn;
     ne->args = (Expr**)arena_alloc(&c->A, sizeof(Expr*)); ne->args[0] = msg; ne->nargs = 1;
     compile_throw(c, ne, e->line);
+    c->nlocals--;                                       /* the hidden "$sw" */
     for (int i = 0; i < e->nargs; i++) patch_jump(c, ends[i]);
     return rt;
 }

@@ -20,6 +20,7 @@ nie koło
 BOSS
 mała
 Non-exhaustive switch expression failed to match its input.
+Unmatched value was 5.
 ala/ela
 def
 1

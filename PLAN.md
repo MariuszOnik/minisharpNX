@@ -165,6 +165,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   `List.Sort()` na typach z `CompareTo` (syntetyczna lambda w `comp_call.c`). Test języka: `tests/csharp_compat.cs`.
   Braki: tablica jako `IList<T>`/`IReadOnlyList<T>`; „Color Color” przy przypisaniu do statycznej składowej;
   `Comparer<T>`, `PriorityQueue`, `SortedSet`, `Queue`/`Stack` (sprawdzić).
+- **.NET 10 jako wzorzec**: `tools\net_compare.ps1` / `net_survey.ps1` (zob. CLAUDE.md). A* i `csharp_compat`
+  identyczne bajt w bajt z .NET. Znane różnice (decyzja użytkownika potrzebna przy komunikatach):
+  komunikaty błędów VM są przyjaźniejsze niż w .NET (`index 5 is outside the array (length 2)` zamiast
+  `Index was outside the bounds of the array.`), `e.ToString()` bez stosu wywołań, `'Exception'` zamiast
+  `'System.Exception'` w domyślnym `Message`; `Path` pisze `/` (Windows .NET `\`), `sdmc:/x` to ścieżka bezwzględna.
+  MiniSharp zna `System`, kolekcje i LINQ bez `using` (łagodniej niż C#; nie łamie zasady „poprawny C# działa”).
+- Ściąga języka dla użytkownika: `sdk/docs/28-sciaga-jezyka.md` (co działa / czego jeszcze nie ma) – aktualizować
+  przy każdej nowej rzeczy w języku.
 - Testy wybiórcze: `tools\test.ps1 'paths|bajty'` (zmienna `ONLY` w `tests/run_tests.sh`, kawałki nazw rozdzielone `|`);
   przed commitem zawsze pełny przebieg.
 
@@ -202,9 +210,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. (propozycja 2026-12-08, czeka na decyzję) **Serializacja**: `JsonSerializer.Serialize(obj)` / `Deserialize<T>(text)`
-   na refleksji z C (pola i właściwości publiczne, listy, słowniki, enumy) – zapis stanu gry jednym wywołaniem.
-   Do rozważenia też kolejne sprawdziany na prawdziwych bibliotekach C# (np. `PriorityQueue`, parser JSON, generator lochów).
+1. **Serializacja JSON** (zatwierdzona 2026-12-08, robić w nowej sesji): `JsonSerializer.Serialize(obj)` /
+   `Deserialize<T>(text)` (System.Text.Json) na refleksji z C (publiczne właściwości, listy, słowniki, enumy, struktury)
+   – zapis stanu gry jednym wywołaniem. Wynik porównać z .NET (`tools\net_compare.ps1`), także opcje
+   `WriteIndented`. Potem kolejne sprawdziany na prawdziwych bibliotekach C# i braki z rozdziału 28 („Czego jeszcze nie
+   ma”: `int?`, `Queue`/`Stack`, argumenty po nazwie, `DateTime`…).
 2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

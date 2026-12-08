@@ -28,6 +28,11 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
   Uruchamiaj z narzędzia PowerShell, nie z Git Bash (mieszanie msys z Git i z MSYS2 raz zawiesiło testy).
   Każdy program ma limit 30 s; `build\test_progress.txt` = co uruchamiano (ostatnia linia = gdzie utknęło);
   rzeczywisty wynik nieudanego testu w `build\fail\<nazwa>.txt`.
+- **Porównanie z prawdziwym C#** (.NET 10 SDK zainstalowany 2026-12-08, `C:\Program Files\dotnet`):
+  `tools\net_compare.ps1 <plik.cs | folder projektu>` – ten sam program w .NET i w MiniSharpie, kod 0 = identyczne
+  (kultura niezmienna, UTF-8, bez ImplicitUsings; dokłada `global using System/Collections.Generic/Linq`, bo MiniSharp
+  zna je bez `using`). `tools\net_survey.ps1` = wszystkie `tests/*.cs`, podsumowanie w `build\net\survey.txt`.
+  Nowy test języka: najpierw sprawdź go w .NET, wtedy `expected/` to wynik z .NET, nie nasz.
 - **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
 - **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
   `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.
