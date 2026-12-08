@@ -40,6 +40,8 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
   najpierw `SetProcessDPIAware`, inaczej zrzut jest ucięty). `studio.exe` potrzebuje `C:\msys64\mingw64\bin` w PATH (SDL2.dll).
   Zmienna `MS_STUDIO_SCREEN` = start od ekranu: `api`, `words`, `help`, `keys`, `menu`; `apicheck` = bez okna wypisuje
   klasy Spisu API bez opisu (kod 2) – nowa klasa w bibliotece dostaje opis w `DESC` w `gui/studio_api.cpp`.
+  `MS_STUDIO_TYPE` = tekst (`\n` = nowa linia) wpisany na starcie na końcu linii 6 otwartego `main.cs`, np. `\nConsole.Wr`
+  do zrzutu listy podpowiedzi. Strzałki do testu wysyłaj przez `keybd_event` z flagą EXTENDED (SendKeys `{DOWN}` dochodzi jako numeryczne 2).
 - **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
 - **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
   `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.

@@ -97,6 +97,28 @@ public:
 	}
 	// MiniSharpNX: true = a finger dragged over the code selects text (false: it scrolls); a long press sets it
 	bool mTouchSelect = false;
+	// MiniSharpNX (suggestions): the cursor as a line and a byte index in it
+	inline void GetCursorCharIndex(int& outLine, int& outIndex) const
+	{
+		auto c = GetSanitizedCursorCoordinates();
+		outLine = c.mLine;
+		outIndex = GetCharacterIndexR(c);
+	}
+	// select the n bytes before the cursor on its line (the typed part of a word, replaced by Paste)
+	inline void SelectBeforeCursor(int n)
+	{
+		int l, i; GetCursorCharIndex(l, i);
+		SetSelection(l, i - n < 0 ? 0 : i - n, l, i);
+	}
+	// set by Render: the cursor's screen position (top-left of its line) and whether its line was drawn
+	ImVec2 mCursorScreen = ImVec2(0, 0);
+	bool mCursorShown = false;
+	float GetLineHeight() const { return mCharAdvance.y; }
+	// true = the suggestion list owns Up / Down / Enter / Tab (the editor does not move or type on them)
+	bool mPopupKeys = false;
+	// give the keyboard focus back to the editor (after a tap on the suggestion list)
+	void Focus() { mWantFocus = true; }	// in the next Render
+	bool mWantFocus = false;
 
 	void SetText(const std::string& aText);
 	std::string GetText() const;

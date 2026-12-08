@@ -141,7 +141,13 @@ void Osk::Input(float dt) {
     if (Repeat(2, btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT), dt)) Emit(OSK_MOVE, "", 1, 0);
     if (Repeat(3, btn(SDL_CONTROLLER_BUTTON_DPAD_UP), dt)) Emit(OSK_MOVE, "", 0, -1);
     if (Repeat(4, btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN), dt)) Emit(OSK_MOVE, "", 0, 1);
-    if (!visible) { prevZR = zr; prevA = a; prevY = y; prevX = x; return; }
+    if (!visible) {             /* the keyboard hidden: A takes a suggestion, B closes the list (Studio ignores them otherwise) */
+        static bool prevB;
+        bool b = btn(SDL_CONTROLLER_BUTTON_B);
+        if (a && !prevA) Emit(OSK_ACCEPT);
+        if (b && !prevB) Emit(OSK_CANCEL);
+        prevB = b; prevZR = zr; prevA = a; prevY = y; prevX = x; return;
+    }
 
     /* the shadow cursor: the stronger of the two sticks */
     float lx = axis(SDL_CONTROLLER_AXIS_LEFTX), ly = axis(SDL_CONTROLLER_AXIS_LEFTY);

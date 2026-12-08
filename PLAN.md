@@ -292,7 +292,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    stuknięcie stawia kursor), [x] krzyżak/L/R przesuwa kursor w kodzie zawsze, [x] klawiatura: duże litery, wysoki kontrast,
    konsola chowa się na czas pisania, [x] Pomoc: zakładki „Spis API” (z tablic funkcji, stałych i klas biblioteki –
    zawsze aktualny, opisy systemów ręczne) i „Słowa kluczowe”.
-   **Następne:** podpowiedzi (`lang/service.h` → okienko autouzupełniania), zakładki plików, motywy kolorów i układ klawiszy,
+   [x] podpowiedzi (2026-12-08): po `wyrażenie.` lista członków z `svc_complete` (`gui/studio.cpp`, `sug_*`), filtrowana
+   przy pisaniu; dotyk = stuknięcie, pad = krzyżak góra/dół + A lub ZR (B zamyka), PC = strzałki + Enter/Tab (Esc zamyka);
+   w nawiasie wywołania sygnatura nad linią (`svc_signature`). W projekcie usługa zna też pozostałe pliki `.cs` folderu.
+   Lista otwiera się tylko przy pisaniu (sam ruch kursora jej nie otwiera – krzyżak zostaje wolny). Pomysły użytkownika:
+   `edytor.Pomysly.md`. **Następne:** zakładki plików, motywy kolorów i układ klawiszy,
    potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

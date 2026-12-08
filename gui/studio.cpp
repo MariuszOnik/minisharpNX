@@ -32,6 +32,7 @@ extern "C" {
 #include "lib.h"
 #include "gfx.h"
 #include "project.h"
+#include "service.h"
 }
 
 /* the font, built into the program (FONT_FILE: the Makefile gives its full path) */
@@ -120,6 +121,165 @@ int g_savedUndo;                    /* undo index when it was loaded or saved: d
 std::string g_status;
 bool g_showFiles = true, g_showOut = true;     /* the side panels; hidden = a narrow tab that opens them */
 
+/* ---------- suggestions: after "expr." a list of its members (lang/service.h), the call's signature above ---------- */
+MsService* g_svc;                   /* text 0 = the editor, then the project's other files */
+struct Sug {
+    bool open = false, skip = false; /* skip: the next text change (taking a suggestion) does not open the list again */
+    int sel = 0, n = 0, start = 0, cursor = 0;      /* start..cursor = the typed part of the word (bytes in g_svcText) */
+    bool scrollToSel = false;
+    char words[64][SVC_WORD];
+    char sig[256] = ""; int sigArg = 0;
+    int undo = -1, lines = -1, cl = -1, ci = -1;    /* what was seen last frame: a change = look again */
+} g_sug;
+std::string g_svcText;
+
+void svc_load(const std::string& path, const std::string& text) {
+    /* a file of a project: the other .cs files of its folder too (their classes and methods are suggested) */
+    if (!g_svc) g_svc = svc_new();
+    std::vector<std::string> others;
+    std::string dir = path.substr(0, path.find_last_of('/'));
+    if (dir != g_cfg->appDir)
+        if (DIR* d = opendir(dir.c_str())) {
+            while (struct dirent* e = readdir(d)) {
+                std::string p = dir + "/" + e->d_name;
+                bool ok;
+                if (ends_with(p, ".cs") && p != path) { std::string t = read_file(p, &ok); if (ok) others.push_back(t); }
+            }
+            closedir(d);
+        }
+    std::vector<const char*> all{ text.c_str() };
+    for (const std::string& o : others) all.push_back(o.c_str());
+    svc_set_texts(g_svc, all.data(), (int)all.size());
+    g_svcText = text;
+    g_sug = Sug();
+}
+
+void sug_close() { g_sug.open = false; g_edp->mPopupKeys = false; }
+
+void sug_take(int i) {
+    if (!g_sug.open || i < 0 || i >= g_sug.n) return;
+    g_ed.SelectBeforeCursor(g_sug.cursor - g_sug.start);    /* the typed part is replaced by the whole name */
+    std::string old = ImGui::GetClipboardText() ? ImGui::GetClipboardText() : "";
+    ImGui::SetClipboardText(g_sug.words[i]);
+    g_ed.Paste();
+    ImGui::SetClipboardText(old.c_str());
+    sug_close();
+    g_sug.skip = true;
+    g_ed.Focus();
+}
+
+void sug_move(int d) {
+    if (!g_sug.n) return;
+    g_sug.sel = (g_sug.sel + d + g_sug.n) % g_sug.n;
+    g_sug.scrollToSel = true;
+}
+
+/* after the editor's frame: when the text or the cursor changed, ask the language service again */
+void sug_update() {
+    int cl, ci;
+    g_ed.GetCursorCharIndex(cl, ci);
+    int undo = g_ed.GetUndoIndex(), lines = g_ed.GetLineCount();
+    bool textChanged = undo != g_sug.undo || lines != g_sug.lines;
+    if (!textChanged && cl == g_sug.cl && ci == g_sug.ci) return;
+    g_sug.undo = undo; g_sug.lines = lines; g_sug.cl = cl; g_sug.ci = ci;
+    if (textChanged) { g_svcText = g_ed.GetText(); svc_set_text(g_svc, 0, g_svcText.c_str()); }
+    size_t off = 0;
+    for (int l = 0; l < cl && off < g_svcText.size(); l++) {
+        size_t nl = g_svcText.find('\n', off);
+        if (nl == std::string::npos) { off = g_svcText.size(); break; }
+        off = nl + 1;
+    }
+    int cursor = (int)std::min(off + ci, g_svcText.size());
+    if (!svc_signature(g_svc, 0, cursor, g_sug.sig, sizeof g_sug.sig, &g_sug.sigArg)) g_sug.sig[0] = 0;
+    /* the list opens when typing (not when only the cursor moves: the D-pad must stay free), and stays while
+       the cursor is in the same word */
+    bool skip = textChanged && g_sug.skip;
+    if (textChanged) g_sug.skip = false;
+    if (!textChanged && !g_sug.open) return;
+    if (skip) { sug_close(); return; }
+    int start = cursor;
+    int n = svc_complete(g_svc, 0, cursor, &start, g_sug.words, 64);
+    bool member = start > 0 && g_svcText[start - 1] == '.';
+    int typed = cursor - start;
+    if (n == 1 && (int)strlen(g_sug.words[0]) == typed && !strncmp(g_sug.words[0], g_svcText.c_str() + start, typed)) n = 0;  /* already whole */
+    if (!member || n <= 0) { sug_close(); return; }
+    if (!g_sug.open || start != g_sug.start) g_sug.sel = 0;
+    g_sug.n = n; g_sug.start = start; g_sug.cursor = cursor;
+    if (g_sug.sel >= n) g_sug.sel = 0;
+    g_sug.open = true; g_edp->mPopupKeys = true;
+    g_sug.scrollToSel = true;
+}
+
+/* the list under the cursor (above it when there is no room below), and the signature above the cursor's line;
+   area = the editor's rectangle */
+void sug_ui(ImVec2 areaMin, ImVec2 areaMax) {
+    if (!g_edp->mCursorShown) return;
+    float lh = g_ed.GetLineHeight(), fs = ImGui::GetFontSize();
+    ImVec2 c = g_edp->mCursorScreen;
+    if (g_sug.sig[0] && !g_sug.open) {      /* "void WriteLine(string)" while typing the arguments */
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        ImVec2 ts = ImGui::CalcTextSize(g_sug.sig);
+        ImVec2 p(std::min(c.x, areaMax.x - ts.x - 12), c.y - ts.y - 10);
+        if (p.y < areaMin.y) p.y = c.y + lh + 4;
+        p.x = std::max(p.x, areaMin.x);
+        dl->AddRectFilled(ImVec2(p.x - 6, p.y - 4), ImVec2(p.x + ts.x + 6, p.y + ts.y + 4), IM_COL32(40, 44, 58, 235), 4);
+        dl->AddRect(ImVec2(p.x - 6, p.y - 4), ImVec2(p.x + ts.x + 6, p.y + ts.y + 4), IM_COL32(110, 120, 150, 255), 4);
+        dl->AddText(p, IM_COL32(220, 225, 240, 255), g_sug.sig);
+    }
+    if (!g_sug.open) return;
+    ImGuiIO& io = ImGui::GetIO();
+    /* the PC keyboard: Up / Down choose, Enter / Tab take, Esc closes (the editor leaves these keys alone) */
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) sug_move(1);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) sug_move(-1);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { sug_close(); return; }
+    if (!io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) || ImGui::IsKeyPressed(ImGuiKey_Tab))) {
+        sug_take(g_sug.sel); return;
+    }
+    float rowH = fs * 1.7f, pad = ImGui::GetStyle().WindowPadding.y;
+    float w = 0;
+    for (int i = 0; i < g_sug.n; i++) w = std::max(w, ImGui::CalcTextSize(g_sug.words[i]).x);
+    w += fs * 2.5f + ImGui::GetStyle().ScrollbarSize;
+    int rows = std::min(g_sug.n, 7);
+    float h = rows * (rowH + ImGui::GetStyle().ItemSpacing.y) - ImGui::GetStyle().ItemSpacing.y + pad * 2;
+    /* the list starts under the first letter of the word */
+    ImVec2 p(c.x - ImGui::CalcTextSize(g_svcText.c_str() + g_sug.start, g_svcText.c_str() + g_sug.cursor).x - fs * 0.4f -
+             ImGui::GetStyle().WindowPadding.x, c.y + lh + 2);
+    /* below the line, or above it when there is more room there; shorter when neither side has room (the typed
+       line stays visible) */
+    float below = areaMax.y - (c.y + lh + 2), above = c.y - 2 - areaMin.y;
+    if (h > below && above > below) { h = std::min(h, above); p.y = c.y - 2 - h; }
+    else h = std::min(h, std::max(below, rowH + pad * 2));
+    p.x = std::max(areaMin.x, std::min(p.x, areaMax.x - w));
+    ImGui::SetNextWindowPos(p);
+    ImGui::SetNextWindowSize(ImVec2(w, h));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.12f, 0.13f, 0.18f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.45f, 0.5f, 0.65f, 1));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2);
+    ImGui::Begin("##podpowiedzi", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                 ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
+    touch_scroll();
+    int typed = g_sug.cursor - g_sug.start;
+    for (int i = 0; i < g_sug.n; i++) {
+        ImGui::PushID(i);
+        bool sel = i == g_sug.sel;
+        if (ImGui::Selectable("##w", sel, 0, ImVec2(0, rowH))) sug_take(i);
+        /* the typed letters bright, the rest of the name in the list's colour */
+        ImVec2 r = ImGui::GetItemRectMin();
+        ImVec2 tp(r.x + fs * 0.4f, r.y + (rowH - fs) * 0.5f);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const char* wd = g_sug.words[i];
+        int k = std::min(typed, (int)strlen(wd));
+        dl->AddText(tp, IM_COL32(255, 210, 90, 255), wd, wd + k);
+        dl->AddText(ImVec2(tp.x + ImGui::CalcTextSize(wd, wd + k).x, tp.y), sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 205, 220, 255), wd + k);
+        if (sel && g_sug.scrollToSel) { ImGui::SetScrollHereY(0.5f); g_sug.scrollToSel = false; }
+        ImGui::PopID();
+    }
+    if (ImGui::IsWindowFocused() && !ImGui::IsMouseDown(0)) g_ed.Focus();   /* a finger scrolled the list: typing goes on in the code */
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+}
+
 bool modified() { return !g_path.empty() && g_ed.GetUndoIndex() != g_savedUndo; }
 void save() {
     if (g_path.empty()) return;
@@ -133,6 +293,7 @@ void open_file(const std::string& p) {
     if (!ok) { g_status = "nie da sie otworzyc " + p; return; }
     g_ed.SetText(s);
     g_ed.SetCursorPosition(0, 0);
+    svc_load(p, s);
     g_path = p;
     g_savedUndo = g_ed.GetUndoIndex();
     g_status = "";
@@ -351,6 +512,13 @@ void osk_events() {
             continue;
         }
         if (g_path.empty() || g_help) continue;
+        if (g_sug.open) {           /* the suggestion list: D-pad up / down chooses, A or ZR (Enter) takes, B closes */
+            if (e.kind == OSK_MOVE && e.dy) { sug_move(e.dy); continue; }
+            if (e.kind == OSK_ENTER || e.kind == OSK_ACCEPT) { sug_take(g_sug.sel); continue; }
+            if (e.kind == OSK_CANCEL) { sug_close(); continue; }
+            if (e.kind == OSK_MOVE) sug_close();
+        }
+        if (e.kind == OSK_ACCEPT || e.kind == OSK_CANCEL) continue;
         if (e.kind == OSK_TEXT) {
             const char* t = e.text.c_str();
             while (*t) { unsigned int c; t += ImTextCharFromUtf8(&c, t, nullptr); g_ed.TypeCharacter((ImWchar)c); }
@@ -517,7 +685,12 @@ bool frame_ui() {
         float tabH = ImGui::GetFrameHeight() * 1.2f;   /* the console's tab: open / hide */
         float outH = !g_showOut ? 0 : g_osk.visible ? mainH * 0.25f : mainH * 0.32f;
         float edH = mainH - outH - tabH - sp * (g_showOut ? 2 : 1);
-        if (!g_path.empty()) g_ed.Render("kod", false, ImVec2(0, edH), true);
+        if (!g_path.empty()) {
+            g_ed.Render("kod", false, ImVec2(0, edH), true);
+            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            sug_update();
+            sug_ui(a, b);
+        }
         else {
             ImGui::BeginChild("kod0", ImVec2(0, edH), ImGuiChildFlags_Borders);
             ImGui::TextWrapped("Wybierz program z listy po lewej albo utworz nowy. Pomoc: przycisk Pomoc.");
@@ -606,6 +779,13 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         FILE* f = fopen(m.c_str(), "rb");
         if (f) { fclose(f); open_file(m); }
     }
+    if (const char* t = getenv("MS_STUDIO_TYPE"))       /* for screenshots: typed at the end of line 6 as from the keyboard */
+        if (!g_path.empty()) {
+            g_ed.SetCursorPosition(5, 999);
+            std::string s;
+            for (const char* p = t; *p; p++) s += (p[0] == '\\' && p[1] == 'n') ? (p++, '\n') : *p;
+            g_osk.events.push_back({ OSK_TEXT, s, 0, 0 });
+        }
 
     bool quit = false;
     while (!quit) {
@@ -650,6 +830,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     if (running()) run_end(nullptr);
     if (modified()) save();
     delete g_edp; g_edp = nullptr;
+    if (g_svc) { svc_free(g_svc); g_svc = nullptr; }
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();

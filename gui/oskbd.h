@@ -3,6 +3,7 @@
  * nearest key when it moves slowly or stops. A presses the key under the cursor. Buttons (Switch labels):
  *   A key   B backspace   Y space   X next layer (abc / symbols / Polish letters)   L / R text cursor left / right
  *   ZR Enter   ZL hide / show   D-pad text cursor   (held B and the D-pad repeat)
+ *   With the keyboard hidden: A / B = take / close the suggestion list (D-pad up / down chooses in it).
  * The D-pad and L / R move the text cursor also while the keyboard is hidden (the code is edited with the pad).
  * The pad is read from SDL directly (not through ImGui navigation, which Studio turns off while the keyboard is
  * shown). What was typed comes out as events; Studio sends them to the editor or to the Console.ReadLine line. */
@@ -14,7 +15,7 @@
 
 struct ImFont;
 
-enum OskKind { OSK_TEXT, OSK_BACKSPACE, OSK_ENTER, OSK_MOVE };
+enum OskKind { OSK_TEXT, OSK_BACKSPACE, OSK_ENTER, OSK_MOVE, OSK_ACCEPT, OSK_CANCEL };   /* ACCEPT / CANCEL: A / B with the keyboard hidden */
 struct OskEvent { OskKind kind; std::string text; int dx, dy; };   /* OSK_TEXT: UTF-8 text; OSK_MOVE: dx / dy */
 
 /* tuning (one place, to be adjusted on the console) */
