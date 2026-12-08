@@ -36,7 +36,10 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
 - **Studio na PC** (edytor jak na Switchu: `gui/studio.cpp`, Dear ImGui + SDL2 z msys64 `mingw-w64-x86_64-SDL2`):
   `tools\studio.ps1` (buduje `build\studio.exe` przez `make studio` i uruchamia; folder programów `build\studio_home`),
   `-NoRun` = tylko build. Biblioteki w `gui/third_party/` (README.txt: wersje), czcionka `gui/fonts/` (`.incbin`).
-  Wygląd sprawdzaj zrzutem okna: PowerShell `Drawing.Bitmap` + `CopyFromScreen` (FindWindow z `[NullString]::Value`).
+  Wygląd sprawdzaj zrzutem okna: PowerShell `Drawing.Bitmap` + `CopyFromScreen` (FindWindow z `[NullString]::Value`,
+  najpierw `SetProcessDPIAware`, inaczej zrzut jest ucięty). `studio.exe` potrzebuje `C:\msys64\mingw64\bin` w PATH (SDL2.dll).
+  Zmienna `MS_STUDIO_SCREEN` = start od ekranu: `api`, `words`, `help`, `keys`, `menu`; `apicheck` = bez okna wypisuje
+  klasy Spisu API bez opisu (kod 2) – nowa klasa w bibliotece dostaje opis w `DESC` w `gui/studio_api.cpp`.
 - **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
 - **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
   `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.

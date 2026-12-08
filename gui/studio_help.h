@@ -16,5 +16,7 @@ void help_rescan();
 void api_ui();
 void keywords_ui();
 void help_set_tab(int tab);     /* 0 chapters, 1 API, 2 keywords */
+/* classes of the API list without a description (names: space separated); MS_STUDIO_SCREEN=apicheck prints them */
+int api_missing(std::string* names);
 
 #endif

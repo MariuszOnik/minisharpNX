@@ -537,6 +537,13 @@ bool frame_ui() {
 
 extern "C" int studio_run(const StudioConfig* cfg) {
     g_cfg = cfg;
+    if (const char* sc = getenv("MS_STUDIO_SCREEN"))     /* a check without a window: classes of Help's API list without a description */
+        if (!strcmp(sc, "apicheck")) {
+            std::string names;
+            int n = api_missing(&names);
+            printf("api bez opisu: %d %s\n", n, names.c_str());
+            return n ? 2 : 0;
+        }
     lib_set_output(out_write);
     ms_set_clock(frame_millis);
     ms_set_interrupt(stop_pressed);
