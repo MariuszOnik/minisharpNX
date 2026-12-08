@@ -337,13 +337,27 @@ static void drop_shadowed(CodeIndex* ci, int ncls, int nm, int nr) {
 void ci_build(CodeIndex* ci, const char** texts, int ntexts) {
     ci->n = 0; ci->nclasses = 0; ci->nns = 0;
     ci->nranges = 0;
-    int total = ntexts + ms_nsources;
+    /* the C# classes of modules too (IsoWorld...): all of them for the API list (no texts), else those the program
+       turns on with 'using Name;' */
+    const char* mods[MS_MAX_MODULES];
+    int nmods = 0;
+    for (int i = 0; i < ms_module_count(); i++) {
+        const MsModule* m = ms_module_at(i);
+        if (!m->source) continue;
+        int on = ntexts == 0;
+        char u[80];
+        snprintf(u, sizeof u, "using %s;", m->name);
+        for (int t = 0; t < ntexts && !on; t++) if (texts[t] && strstr(texts[t], u)) on = 1;
+        if (on) mods[nmods++] = m->source;
+    }
+    int total = ntexts + ms_nsources + nmods;
     const char** all = (const char**)realloc(ci->all, sizeof(char*) * (total > 0 ? total : 1));
     if (!all) total = ntexts;
     else {
         ci->all = all;
         for (int t = 0; t < ntexts; t++) all[t] = texts[t];
-        for (int t = ntexts; t < total; t++) all[t] = ms_sources[t - ntexts];
+        for (int t = 0; t < ms_nsources; t++) all[ntexts + t] = ms_sources[t];
+        for (int t = 0; t < nmods; t++) all[ntexts + ms_nsources + t] = mods[t];
         texts = all;
     }
     ci->texts = texts; ci->ntexts = total;

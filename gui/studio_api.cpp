@@ -66,6 +66,8 @@ const std::map<std::string, const char*> DESC = {
     {"Gfx", "Grafika gry: rysowanie prostokątów, kół, linii, tekstu i obrazków w Draw()."},
     {"Color", "Kolory do Gfx: gotowe nazwy (Color.Red) albo Color.Rgb(r, g, b)."},
     {"Btn", "Nazwy przycisków pada do Input: Btn.A, Btn.Left…"},
+    {"IsoWorld", "Świat izometryczny: dodawanie klocków, sortowanie głębokości (Sort), kamera, zoom, rysowanie (rozdział 30)."},
+    {"IsoObject", "Klocek świata izometrycznego: pozycja X/Y/Z, rozmiar, MoveTo, kolor i Tag na Twoje dane."},
     {"Input", "Pad i dotyk w grze: Input.Held(Btn.A), Input.Pressed(…), pozycja dotyku."},
     {"Time", "Czas gry: Time.Delta (sekundy od poprzedniej klatki), czas od startu."},
     {"Screen", "Rozmiar ekranu gry."},
