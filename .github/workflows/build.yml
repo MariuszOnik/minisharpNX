@@ -16,7 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Testy na PC
-        run: make test
+        # przy błędzie: nieudane testy jako adnotacje (czytelne bez logowania: API .../check-runs/<id>/annotations)
+        run: |
+          make test > test.log 2>&1 && { tail -3 test.log; exit 0; }
+          tail -40 test.log
+          grep -E '^(FAIL|.*error)' test.log | head -10 | while IFS= read -r l; do echo "::error title=test::$l"; done
+          for f in build/fail/*.txt; do [ -f "$f" ] && echo "::error title=$(basename "$f")::$(head -c 900 "$f" | tr '\n' '|')"; done
+          exit 1
 
   build-switch:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
