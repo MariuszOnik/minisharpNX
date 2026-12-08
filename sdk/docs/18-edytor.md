@@ -61,7 +61,11 @@ Plik możesz przygotować na komputerze albo telefonie i wgrać na kartę (np. p
 **Menu → Asystent AI** otwiera rozmowę z modelem OpenAI, który zna MiniSharp: dostaje ściągi z Pomocy i listę
 wszystkich wbudowanych klas. Możesz zapytać o błąd, poprosić o wyjaśnienie albo o cały program.
 
-- Zaznaczone „dołącz mój kod” wysyła razem z pytaniem otwarty plik.
+- Plik nie jest wysyłany sam z siebie, więc możesz zwyczajnie pogadać. Zaznaczone „dołącz mój kod do tego pytania”
+  wysyła otwarty plik raz, z tym jednym pytaniem (potem pole samo się odznacza).
+- Pytanie piszesz klawiaturą ekranową Studio (przycisk **Klawiatura**), tak jak kod; na PC – zwykłą klawiaturą.
+- Kod w odpowiedzi można zaznaczyć, przeciągając po nim palcem albo myszą; **Kopiuj** bierze zaznaczony kawałek
+  (bez zaznaczenia – cały kod).
 - Kod z odpowiedzi Studio od razu kompiluje. Napis pod kodem mówi, czy się kompiluje; gdy nie, Studio samo prosi
   model o poprawkę (jeden raz).
 - Przyciski pod kodem: **Wstaw w kursor**, **Zastąp plik** (Cofnij przywraca stary), **Kopiuj**, **Zapisz jako...**

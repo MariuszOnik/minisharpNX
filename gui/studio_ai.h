@@ -21,7 +21,14 @@ struct AiHost {
     std::function<void(const std::string&)> setModel;
     std::function<std::string()> folder;                          /* where pictures go: the open file's folder */
     std::function<void()> refresh;                                /* a new file appeared: the file list again */
+    std::function<void()> keyboard;                               /* show / hide the Studio's on-screen keyboard */
+    std::function<bool()> keyboardShown;
 };
+
+/* the Studio's on-screen keyboard typing on this screen: into the question (or the file name while saving) */
+enum { AI_KEY_TEXT, AI_KEY_BACKSPACE, AI_KEY_ENTER };
+void ai_type(int kind, const char* text);
+void ai_demo();             /* a sample question and answer without the network (MS_STUDIO_AI_DEMO, for screenshots) */
 
 void ai_init(const AiHost& host);
 void ai_fix_error();        /* asks about the open file and the error in the console (opens the screen) */

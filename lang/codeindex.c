@@ -177,7 +177,7 @@ static int member(CodeIndex* ci, int cls, const char* s, int p, int access) {
     if (!nlen) return q;
     if (nlen == 8 && !strncmp(head + ns, "operator", 8)) return q;     /* 'V2 operator +(...)': not a member to suggest */
     i = skip_sp(head, i);
-    char sig[100];
+    char sig[160];
     if (head[i] == '(') {                       /* method: "void Hit(int dmg)" */
         int e = i, d = 0;
         for (; head[e]; e++) { if (head[e] == '(') d++; else if (head[e] == ')' && --d == 0) { e++; break; } }

@@ -12,7 +12,7 @@ enum { CI_PUBLIC, CI_PRIVATE, CI_PROTECTED };   /* no keyword = CI_PUBLIC, like 
 typedef struct {
     char cls[32], name[32];
     char type[48];                      /* field type or method return type, e.g. "List<Bullet>" */
-    char sig[100];                      /* "void Hit(int dmg)" or "float x" */
+    char sig[160];                      /* "void Hit(int dmg)" or "float x" */
     char isMethod, access;              /* access: CI_* */
 } CIMember;
 

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <sys/stat.h>
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <zlib.h>
 extern "C" {
@@ -27,11 +28,12 @@ struct Seg { bool code = false; std::string text; int check = 0; std::string err
 struct Msg {
     int role = 0;                       /* 0 the user, 1 the model, 2 a note of Studio (not sent) */
     std::string shown, sent;            /* sent: what the model gets (the question with the code) */
+    std::string sentShort;              /* the same without the attached code: for the older questions in the history */
     std::vector<Seg> segs;
 };
 std::vector<Msg> g_chat;
 char g_q[4096];
-bool g_withCode = true, g_scrollDown;
+bool g_withCode, g_scrollDown;          /* "dołącz mój kod": for one question, then off again */
 int g_tokIn, g_tokOut;                  /* this conversation */
 std::string g_system;                   /* the instructions: built once */
 
@@ -89,8 +91,18 @@ const std::string& system_text() {
         "- komentarze w kodzie po polsku, nazwy zmiennych mogą być polskie bez ogonków.\n\n"
         "=== Ściąga języka ===\n" + doc("28-sciaga-jezyka.md") +
         "\n\n=== Ściąga: grafika i przyciski ===\n" + doc("19-sciaga-grafika-i-przyciski.md") +
-        "\n\n=== Wbudowane klasy i ich metody ===\n" + api_text();
+        "\n\n=== Świat izometryczny (moduł Iso: na początku pliku using Iso;) ===\n" + doc("30-swiat-izometryczny.md") +
+        "\n\n=== Wbudowane klasy i ich metody (\"(using X;)\" = klasa modułu, wymaga using X; na początku pliku) ===\n" + api_text();
     return g_system;
+}
+/* a longer chapter only when the conversation is about it (the cost of every question stays small) */
+std::string extra_docs(const std::string& talk) {
+    std::string low;
+    for (char c : talk) low += (char)tolower((unsigned char)c);
+    std::string x;
+    if (low.find("iso") != std::string::npos || low.find("sprajt") != std::string::npos || low.find("sprite") != std::string::npos)
+        x += "\n\n=== Sprajty izometryczne, pudełka sortowania, iso.json ===\n" + doc("32-sprajty-iso.md");
+    return x;
 }
 
 /* the answer cut into text and ```code blocks */
@@ -160,12 +172,19 @@ void send(bool autoFix) {
     std::string m = model();
     std::string b = "{\"model\":" + json_quote(m) + ",";
     if (m.compare(0, 5, "gpt-5") == 0) b += "\"reasoning_effort\":\"low\",";      /* faster and cheaper; enough here */
-    b += "\"messages\":[{\"role\":\"system\",\"content\":" + json_quote(system_text()) + "}";
     std::vector<const Msg*> hist;
     for (const Msg& x : g_chat) if (x.role != 2) hist.push_back(&x);
     size_t from = hist.size() > 10 ? hist.size() - 10 : 0;      /* the last 10: the cost stays small */
-    for (size_t i = from; i < hist.size(); i++)
-        b += std::string(",{\"role\":\"") + (hist[i]->role ? "assistant" : "user") + "\",\"content\":" + json_quote(hist[i]->sent) + "}";
+    std::string talk;
+    for (size_t i = from; i < hist.size(); i++) talk += hist[i]->sent;
+    b += "\"messages\":[{\"role\":\"system\",\"content\":" + json_quote(system_text() + extra_docs(talk)) + "}";
+    /* the attached code goes once: only with the newest question that has it, the older ones without it */
+    size_t withCode = hist.size();
+    for (size_t i = from; i < hist.size(); i++) if (!hist[i]->role && !hist[i]->sentShort.empty()) withCode = i;
+    for (size_t i = from; i < hist.size(); i++) {
+        const std::string& c = !hist[i]->role && !hist[i]->sentShort.empty() && i != withCode ? hist[i]->sentShort : hist[i]->sent;
+        b += std::string(",{\"role\":\"") + (hist[i]->role ? "assistant" : "user") + "\",\"content\":" + json_quote(c) + "}";
+    }
     b += "]}";
     g_job.autoFix = autoFix;
     g_job.imgPath.clear();
@@ -270,6 +289,7 @@ void ask(const std::string& question, bool withCode) {
     std::string code = withCode && g_h.code ? g_h.code() : "";
     if (!code.empty()) {
         std::string name = g_h.fileName ? g_h.fileName() : "";
+        u.sentShort = u.sent + "\n\n(dołączyłem wtedy plik " + name + ")";
         u.sent += "\n\nMój kod (plik " + name + "):\n```cs\n" + code + "\n```";
         u.shown += "\n[+ kod: " + name + "]";
     }
@@ -352,7 +372,8 @@ void finished() {
 /* ---------- saving an answer's code as a new file ---------- */
 char g_saveName[128];
 std::string g_saveCode;
-bool g_openSave;
+bool g_saving, g_focusName;             /* the "Zapisz jako" row is shown / its field gets the focus once */
+bool g_qActive, g_nameActive;           /* an ImGui field is being typed in (last frame): the keyboard goes there */
 
 bool save_as() {
     std::string n = g_saveName;
@@ -379,28 +400,69 @@ void text_block(const std::string& s, ImVec4 col) {
     ImGui::PopStyleColor();
 }
 
+bool g_codeHover, g_selecting;         /* a finger / the mouse is selecting in a code field: the chat does not scroll */
+
+/* the code: a read-only text field, so a part of it can be selected (drag) and copied */
 void code_block(Seg& s, int id) {
     ImGui::PushID(id);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.09f, 0.12f, 1));
-    ImGui::BeginChild("kod", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_HorizontalScrollbar);
-    ImGui::TextUnformatted(s.text.c_str(), s.text.c_str() + s.text.size());
-    ImGui::EndChild();
+    int lines = 1;
+    for (char c : s.text) lines += c == '\n';
+    const ImGuiStyle& st = ImGui::GetStyle();
+    float h = std::min(lines, 40) * ImGui::GetTextLineHeight() + st.FramePadding.y * 2 + st.ScrollbarSize;
+    ImGuiID fid = ImGui::GetID("##kod");
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.09f, 0.12f, 1));
+    ImGui::InputTextMultiline("##kod", &s.text[0], s.text.size() + 1, ImVec2(-1, h),
+                              ImGuiInputTextFlags_ReadOnly);
     ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) g_codeHover = true;
     if (s.check == 1) ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1), "kompiluje się w MiniSharp");
     else if (s.check == 2) text_block("nie kompiluje się: " + s.err, ImVec4(1, 0.45f, 0.4f, 1));
     if (ImGui::Button("Wstaw w kursor") && g_h.insert) g_h.insert(s.text);
     ImGui::SameLine();
     if (ImGui::Button("Zastąp plik") && g_h.replaceAll) g_h.replaceAll(s.text);
     ImGui::SameLine();
-    if (ImGui::Button("Kopiuj")) ImGui::SetClipboardText(s.text.c_str());
+    if (ImGui::Button("Kopiuj")) {      /* the selected part, or everything */
+        ImGuiInputTextState* ts = ImGui::GetInputTextState(fid);
+        if (ts && ts->HasSelection()) {
+            int a = std::max(0, std::min(ts->GetSelectionStart(), (int)s.text.size()));
+            int b = std::max(a, std::min(ts->GetSelectionEnd(), (int)s.text.size()));
+            ImGui::SetClipboardText(s.text.substr(a, b - a).c_str());
+        } else ImGui::SetClipboardText(s.text.c_str());
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("zaznaczony kawałek (przeciągnij po kodzie), bez zaznaczenia cały kod");
     ImGui::SameLine();
-    if (ImGui::Button("Zapisz jako...")) { g_saveCode = s.text; g_saveName[0] = 0; g_openSave = true; }
+    if (ImGui::Button("Zapisz jako...")) { g_saveCode = s.text; g_saveName[0] = 0; g_saving = g_focusName = true; }
     ImGui::PopID();
 }
 
 } // namespace
 
 void ai_init(const AiHost& host) { g_h = host; SDL_AtomicSet(&g_job.done, 0); }
+
+void ai_demo() {
+    Msg u; u.role = 0; u.shown = u.sent = "Jak narysować kółko?";
+    u.segs.push_back(Seg()); u.segs.back().text = u.shown;
+    g_chat.push_back(u);
+    Msg a; a.role = 1;
+    a.shown = a.sent = "Użyj Gfx.Circle w Draw:\n```cs\nclass Gra\n{\n    static void Draw()\n    {\n        Gfx.Clear(Color.DarkBlue);\n"
+                       "        Gfx.Circle(200, 120, 30, Color.Yellow);\n    }\n}\n```\nPierwsze dwie liczby to środek, trzecia to promień.";
+    a.segs = split(a.shown);
+    for (Seg& s : a.segs) if (s.code && g_h.compile) { std::string e; s.check = g_h.compile(s.text, e) ? 1 : 2; s.err = e; }
+    g_chat.push_back(a);
+}
+
+void ai_type(int kind, const char* text) {
+    /* straight into the buffer: an ImGui field still being edited would overwrite it, so it lets go first */
+    if (g_qActive || g_nameActive) { ImGui::ClearActiveID(); g_qActive = g_nameActive = false; }
+    char* buf = g_saving ? g_saveName : g_q;
+    size_t cap = g_saving ? sizeof g_saveName : sizeof g_q, n = strlen(buf);
+    if (kind == AI_KEY_TEXT && text) { if (n + strlen(text) < cap) strcat(buf, text); }
+    else if (kind == AI_KEY_BACKSPACE && n) { do n--; while (n && ((unsigned char)buf[n] & 0xC0) == 0x80); buf[n] = 0; }
+    else if (kind == AI_KEY_ENTER) {
+        if (g_saving) { if (save_as()) g_saving = false; }
+        else if (n + 1 < cap) strcat(buf, "\n");
+    }
+}
 
 void ai_fix_error() {
     std::string tail = g_h.consoleTail ? g_h.consoleTail() : "";
@@ -466,9 +528,17 @@ bool ai_ui(int (*askText)(const char* header, char* out, int cap)) {
     ImGui::TextDisabled("tokeny: %d wysłane, %d odebrane", g_tokIn, g_tokOut);
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    float inH = ImGui::GetFrameHeightWithSpacing() * 4.2f;
+    float rowH = ImGui::GetFrameHeightWithSpacing();
+    /* typing on the on-screen keyboard: compact (the question 2 lines, the buttons in one row), the chat keeps room */
+    bool compact = g_h.keyboardShown && g_h.keyboardShown();
+    float inH = compact ? rowH * 3 : rowH * 5 + ImGui::GetStyle().ItemSpacing.y;   /* else 4 buttons beside the question */
+    if (g_saving) inH += rowH;
     ImGui::BeginChild("czat", ImVec2(0, avail.y - inH), ImGuiChildFlags_Borders);
-    touch_scroll();
+    /* a drag that starts on a code field selects in it; anywhere else it scrolls the chat */
+    if (ImGui::IsMouseClicked(0)) g_selecting = g_codeHover;
+    if (!ImGui::IsMouseDown(0) && !ImGui::IsMouseReleased(0)) g_selecting = false;
+    g_codeHover = false;
+    if (!g_selecting) touch_scroll();
     if (g_chat.empty())
         text_block("Zadaj pytanie o MiniSharp albo poproś o program, np. \"napisz grę, w której łapię spadające gwiazdki\". "
                    "Z zaznaczonym \"dołącz mój kod\" model widzi otwarty plik. Kod z odpowiedzi od razu sprawdzam kompilatorem. "
@@ -487,33 +557,47 @@ bool ai_ui(int (*askText)(const char* header, char* out, int cap)) {
     if (g_scrollDown) { ImGui::SetScrollHereY(1); g_scrollDown = false; }
     ImGui::EndChild();
 
+    /* saving an answer's code: a row, not a popup (a popup would close at the first tap on the on-screen keyboard) */
+    if (g_saving) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Nazwa nowego pliku:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(fs * 12);
+        if (g_focusName) { ImGui::SetKeyboardFocusHere(); g_focusName = false; }
+        bool enter = ImGui::InputText("##n", g_saveName, sizeof g_saveName, ImGuiInputTextFlags_EnterReturnsTrue);
+        g_nameActive = ImGui::IsItemActive();
+        ImGui::SameLine();
+        if ((ImGui::Button("Zapisz") || enter) && save_as()) g_saving = false;
+        ImGui::SameLine();
+        if (ImGui::Button("Anuluj")) g_saving = false;
+    }
     /* the question */
-    float btnW = fs * 8;
+    float sp = ImGui::GetStyle().ItemSpacing.x;
+    float btnW = compact ? 0 : fs * 8;             /* compact: the buttons as wide as their labels, in a row */
     bool sendNow = false;
-    ImGui::InputTextMultiline("##q", g_q, sizeof g_q, ImVec2(-btnW - ImGui::GetStyle().ItemSpacing.x, inH - ImGui::GetFrameHeightWithSpacing() * 1.1f));
+    ImGui::InputTextMultiline("##q", g_q, sizeof g_q, compact ? ImVec2(-1, rowH * 2 - ImGui::GetStyle().ItemSpacing.y)
+                                                             : ImVec2(-btnW - sp, rowH * 4 - ImGui::GetStyle().ItemSpacing.y));
+    g_qActive = ImGui::IsItemActive();
     if (ImGui::IsItemFocused() && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Enter)) sendNow = true;
-    ImGui::SameLine();
-    ImGui::BeginGroup();
+    auto next = [&] { if (compact) ImGui::SameLine(); };
+    if (!compact) { ImGui::SameLine(); ImGui::BeginGroup(); }
     if (busy()) { if (ImGui::Button("Stop", ImVec2(btnW, 0))) g_job.cancel = true; }
     else if (ImGui::Button("Wyślij", ImVec2(btnW, 0))) sendNow = true;
-    if (askText && ImGui::Button("Klawiatura", ImVec2(btnW, 0))) askText("Pytanie do AI", g_q, sizeof g_q);
+    next();
+    if (g_h.keyboard && ImGui::Button(compact ? "Schowaj klaw." : "Klawiatura", ImVec2(btnW, 0)))
+        g_h.keyboard();                 /* the Studio's on-screen keyboard: it types into the question (ai_type) */
+    next();
     if (ImGui::Button("Napraw błąd", ImVec2(btnW, 0)) && !busy()) ai_fix_error();
+    next();
     if (ImGui::Button("Obrazek", ImVec2(btnW, 0)) && !busy() && g_q[0]) { image(g_q); g_q[0] = 0; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("rysuje obrazek z opisu w polu (PNG 1024 x 1024 w folderze pliku)");
-    ImGui::EndGroup();
+    if (!compact) ImGui::EndGroup();
+    else ImGui::SameLine();
     std::string fname = g_h.fileName ? g_h.fileName() : "";
-    ImGui::Checkbox(fname.empty() ? "dołącz mój kod (brak otwartego pliku)" : ("dołącz mój kod: " + fname).c_str(), &g_withCode);
-    if (sendNow && !busy() && g_q[0]) { ask(g_q, g_withCode); g_q[0] = 0; }
+    std::string label = fname.empty() ? "dołącz mój kod (brak pliku)" : compact ? "dołącz " + fname : "dołącz mój kod do tego pytania: " + fname;
+    ImGui::Checkbox(label.c_str(), &g_withCode);
+    if (sendNow && !busy() && g_q[0]) { ask(g_q, g_withCode); g_q[0] = 0; g_withCode = false; }
 
-    if (g_openSave) { ImGui::OpenPopup("zapisz_ai"); g_openSave = false; }
-    if (ImGui::BeginPopup("zapisz_ai")) {
-        ImGui::Text("Nazwa nowego pliku (.cs):");
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-        bool enter = ImGui::InputText("##n", g_saveName, sizeof g_saveName, ImGuiInputTextFlags_EnterReturnsTrue);
-        if (askText) { ImGui::SameLine(); if (ImGui::Button("...")) askText("Nazwa pliku", g_saveName, sizeof g_saveName); }
-        if ((enter || ImGui::Button("Zapisz")) && save_as()) ImGui::CloseCurrentPopup();
-        ImGui::SameLine(); if (ImGui::Button("Anuluj")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
+    (void)askText;                      /* the system keyboard is not used here: the Studio's own one types */
     return open;
 }

@@ -184,6 +184,12 @@ void build() {
         const MsModule* m = ms_module_at(i);
         for (int j = 0; j < m->nnatives; j++) modOf[m->natives[j].cls] = m->name;
         for (int j = 0; j < m->nconsts; j++) modOf[m->consts[j].cls] = m->name;
+        for (const char* s = m->source; s && (s = strstr(s, "class ")); ) {     /* the module's C# classes: IsoWorld... */
+            s += 6;
+            const char* e = s;
+            while ((*e >= 'A' && *e <= 'Z') || (*e >= 'a' && *e <= 'z') || (*e >= '0' && *e <= '9') || *e == '_') e++;
+            if (e > s) modOf[std::string(s, e - s)] = m->name;
+        }
     }
     for (int i = 0; i < ms_native_count(); i++) {
         const NativeDef* d = ms_native_at(i);
@@ -354,7 +360,13 @@ std::string api_text() {
         t += c.name;
         if (!c.module.empty()) t += " (using " + c.module + ";)";
         t += ":";
-        for (size_t i = 0; i < c.members.size(); i++) t += (i ? "; " : " ") + c.members[i];
+        int n = 0;
+        for (const std::string& m : c.members) {
+            /* a field with a small letter (x, objects) is the class' inside: C# hides it, so the model must not use it */
+            size_t sp = m.rfind(' ');
+            if (m.find('(') == std::string::npos && sp != std::string::npos && m[sp + 1] >= 'a' && m[sp + 1] <= 'z') continue;
+            t += (n++ ? "; " : " ") + m;
+        }
         t += "\n";
     }
     return t;

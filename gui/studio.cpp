@@ -644,7 +644,13 @@ void osk_events() {
             else if (e.kind == OSK_ENTER) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
             continue;
         }
-        if (g_isoScreen || g_aiScreen) {    /* the on-screen keyboard types into the field being edited */
+        if (g_aiScreen) {                   /* the assistant: into the question (studio_ai.cpp) */
+            if (e.kind == OSK_TEXT) ai_type(AI_KEY_TEXT, e.text.c_str());
+            else if (e.kind == OSK_BACKSPACE) ai_type(AI_KEY_BACKSPACE, nullptr);
+            else if (e.kind == OSK_ENTER) ai_type(AI_KEY_ENTER, nullptr);
+            continue;
+        }
+        if (g_isoScreen) {          /* the on-screen keyboard types into the number field being edited */
             ImGuiIO& io = ImGui::GetIO();
             if (!io.WantTextInput) continue;
             if (e.kind == OSK_TEXT) io.AddInputCharactersUTF8(e.text.c_str());
@@ -855,7 +861,7 @@ bool frame_ui() {
             ImGui::CloseCurrentPopup();
         }
         if (M("Asystent AI")) {     /* a chat with an OpenAI model about MiniSharp (the key: <appDir>/openai.key) */
-            g_aiScreen = true; g_isoScreen = false; g_help = false; g_padScreen = false;
+            g_aiScreen = true; g_isoScreen = false; g_help = false; g_padScreen = false; g_showFiles = false;
             ImGui::CloseCurrentPopup();
         }
         if (g_cfg->askText && M("Klaw. systemowa")) {
@@ -984,6 +990,8 @@ void ai_setup() {
     h.setModel = [](const std::string& m) { g_aiModel = m; save_settings(); };
     h.folder = [] { return g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/')); };
     h.refresh = [] { rescan(); };
+    h.keyboard = [] { g_osk.visible = !g_osk.visible; };
+    h.keyboardShown = [] { return g_osk.visible; };
     ai_init(h);
 }
 
@@ -997,6 +1005,9 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             int n = api_missing(&names);
             printf("api bez opisu: %d %s\n", n, names.c_str());
             return n ? 2 : 0;
+        } else if (!strcmp(sc, "apitext")) {             /* the class list exactly as the AI assistant gets it */
+            fputs(api_text().c_str(), stdout);
+            return 0;
         } else if (!strcmp(sc, "aitest")) {              /* one question to the AI assistant, the answer on stdout */
             load_settings();
             ai_setup();
@@ -1091,7 +1102,10 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (v == "keys") g_osk.visible = true;
         if (v == "menu") openMenu = true;
         if (v == "pad") g_padScreen = true;
-        if (v == "ai") g_aiScreen = true;
+        if (v == "ai") {
+            g_aiScreen = true; g_showFiles = false;
+            if (const char* d = getenv("MS_STUDIO_AI_DEMO")) { ai_demo(); g_osk.visible = strcmp(d, "2") != 0; }   /* 2 = without the keyboard */
+        }
         if (v == "iso") { iso_editor_open(getenv("MS_STUDIO_ISO") ? getenv("MS_STUDIO_ISO") : cfg->appDir, cfg->appDir); g_isoScreen = true; g_showFiles = false; }
     }
     {   /* start with main.cs when it is there */
