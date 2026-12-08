@@ -1,12 +1,12 @@
 /* MiniSharpNX Studio - the on-screen keyboard: touch, and a "shadow" cursor moved over the keys with a stick
  * (left or right), like on consoles: it speeds up while the stick is held and is pulled gently to the middle of the
- * nearest key when it moves slowly or stops. A presses the key under the cursor. Buttons (Switch labels):
- *   A key   B backspace   Y space   X next layer (abc / symbols / Polish letters)   L / R text cursor left / right
- *   ZR Enter   ZL hide / show   D-pad text cursor   (held B and the D-pad repeat)
- *   With the keyboard hidden: A / B = take / close the suggestion list (D-pad up / down chooses in it).
- * The D-pad and L / R move the text cursor also while the keyboard is hidden (the code is edited with the pad).
- * The pad is read from SDL directly (not through ImGui navigation, which Studio turns off while the keyboard is
- * shown). What was typed comes out as events; Studio sends them to the editor or to the Console.ReadLine line. */
+ * nearest key when it moves slowly or stops. The pad's buttons are assigned to actions (PadAct) and can be changed
+ * on Studio's "Przyciski" screen (kept in studio.cfg). Held ZL or ZR + a button = a shortcut (another action).
+ * Defaults (Switch labels): B key under the cursor  A Enter  X backspace  Y space  L / R text cursor left / right
+ *   ZL+B shift  ZL+A next layer  ZL+X A-  ZL+Y A+  ZL+L undo  ZL+R redo  ZR+X Menu  ZR+Y keyboard  ZR+A Run / Stop
+ *   ZR+B save. The D-pad always moves the text cursor (and chooses in the suggestion list); held buttons repeat.
+ * The pad is read from SDL directly (not through ImGui navigation). What was typed comes out as events; Studio sends
+ * them to the editor or to the Console.ReadLine line, and does the Studio actions (OSK_ACTION). */
 #ifndef MS_OSKBD_H
 #define MS_OSKBD_H
 
@@ -15,8 +15,23 @@
 
 struct ImFont;
 
-enum OskKind { OSK_TEXT, OSK_BACKSPACE, OSK_ENTER, OSK_MOVE, OSK_ACCEPT, OSK_CANCEL };   /* ACCEPT / CANCEL: A / B with the keyboard hidden */
-struct OskEvent { OskKind kind; std::string text; int dx, dy; };   /* OSK_TEXT: UTF-8 text; OSK_MOVE: dx / dy */
+enum OskKind { OSK_TEXT, OSK_BACKSPACE, OSK_ENTER, OSK_MOVE, OSK_ACTION };
+struct OskEvent { OskKind kind; std::string text; int dx, dy; };   /* OSK_TEXT: UTF-8 text; OSK_MOVE: dx / dy; OSK_ACTION: dx = PadAct */
+
+/* what a pad button can do; the first group is done by the keyboard itself, from PA_MENU on Studio gets OSK_ACTION */
+enum PadAct {
+    PA_KEY, PA_ENTER, PA_BACKSPACE, PA_SPACE, PA_LEFT, PA_RIGHT, PA_SHIFT, PA_LAYER, PA_KEYBOARD,
+    PA_MENU, PA_ZOOM_OUT, PA_ZOOM_IN, PA_RUN, PA_SAVE, PA_UNDO, PA_REDO, PA_HELP, PA_SELECT, PA_FILES,
+    PA_COUNT
+};
+struct PadActInfo { const char* id; const char* label; };   /* id: the name in studio.cfg; label: Polish, for the screen */
+extern const PadActInfo PAD_ACTS[PA_COUNT];
+/* a binding = modifier * 100 + button (PAD_BUTTONS index), -1 = none; modifier 0 none, 1 ZL, 2 ZR */
+enum { PAD_NBUTTONS = 10 };
+extern const char* PAD_BUTTONS[PAD_NBUTTONS];               /* "A", "B", ... (Switch labels) */
+std::string pad_binding_name(int b);                         /* "ZL+B", "A", "" */
+int pad_binding_parse(const std::string& s);                 /* the other way; -1 when unknown */
+void pad_default_bindings(int* bind);                        /* bind[PA_COUNT] */
 
 /* tuning (one place, to be adjusted on the console) */
 struct OskTuning {
@@ -37,8 +52,13 @@ public:
     OskTuning tune;
     ImFont* font = nullptr;  /* the labels' font (a large one), nullptr = the current one */
     std::vector<OskEvent> events;   /* filled by Frame, emptied by the caller */
+    int bind[PA_COUNT];             /* the pad's buttons (pad_default_bindings at the start) */
+    int capture = -1;               /* >= 0: the next button press (with ZL / ZR held: a shortcut) is assigned to this action */
+    bool captured = false;          /* set when a capture took a button: Studio saves the settings */
+    bool padSeen = false;           /* a pad is connected */
+    Osk();
 
-    /* once per frame before the ImGui frame is drawn: reads the pad (ZL toggles even when hidden) */
+    /* once per frame before the ImGui frame is drawn: reads the pad (the buttons work also while it is hidden) */
     void Input(float dt);
     /* draws the keyboard in the current ImGui window, in a box w x h at the cursor; touch on the keys */
     void Draw(float w, float h);
@@ -51,7 +71,10 @@ private:
     float holdTime = 0;             /* how long the stick has been tilted */
     float boxW = 0, boxH = 0;
     bool stickActive = false;       /* the cursor is shown only after the stick was used */
-    float repeatT[8] = {};
+    float repeatT[8 + PAD_NBUTTONS] = {};
+    bool prevBtn[PAD_NBUTTONS] = {};
+    int heldAct[PAD_NBUTTONS];      /* the action a held button started (it repeats), -1 none */
+    void Do(int act);
     void *pad = nullptr;            /* SDL_GameController* */
     std::vector<Key> keys;
     int builtLayer = -1; bool builtShift = false; float builtW = 0;

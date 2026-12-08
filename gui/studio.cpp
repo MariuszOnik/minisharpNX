@@ -476,34 +476,88 @@ bool g_openMenu;                        /* open Menu in the next frame */
 #define g_select (g_edp->mTouchSelect)
 float g_fps = 60;
 
-/* ---------- zoom: the size of all text, kept in <appDir>/studio.cfg ---------- */
-int g_zoom = 24, g_zoomWanted = 24;     /* font pixels; A- / A+ change g_zoomWanted, the loop rebuilds the font */
+/* ---------- zoom: each panel has its own text size; A- / A+ change the panel touched last (g_zoomOf) ----------
+   kept in <appDir>/studio.cfg with the pad's buttons */
+enum { Z_UI, Z_CODE, Z_HELP, Z_OUT, Z_N };
+const char* Z_NAMES[Z_N] = { "ui", "code", "help", "out" };
+const char* Z_LABELS[Z_N] = { "przyciski i listy", "kod", "pomoc", "konsola" };
+int g_zoom[Z_N] = { 24, 24, 24, 24 }, g_zoomWanted[Z_N] = { 24, 24, 24, 24 };   /* font pixels; the loop rebuilds the fonts */
+ImFont* g_font[Z_N];
+int g_zoomOf = Z_CODE;                  /* the panel A- / A+ work on: the one touched last (its frame is lit) */
+bool g_padScreen;                       /* the "Przyciski" screen */
 std::string settings_path() { return std::string(g_cfg->appDir) + "/studio.cfg"; }
 void load_settings() {
     FILE* f = fopen(settings_path().c_str(), "rb");
     if (!f) return;
-    int z;
-    if (fscanf(f, "zoom=%d", &z) == 1 && z >= 14 && z <= 56) g_zoom = g_zoomWanted = z;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line;
+        while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        size_t eq = l.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = l.substr(0, eq), v = l.substr(eq + 1);
+        int z = atoi(v.c_str());
+        if (k == "zoom" && z >= 14 && z <= 56)          /* the older file: one size for everything */
+            for (int i = 0; i < Z_N; i++) g_zoom[i] = g_zoomWanted[i] = z;
+        for (int i = 0; i < Z_N; i++)
+            if (k == std::string("zoom.") + Z_NAMES[i] && z >= 14 && z <= 56) g_zoom[i] = g_zoomWanted[i] = z;
+        if (k.compare(0, 4, "pad.") == 0)
+            for (int a = 0; a < PA_COUNT; a++)
+                if (k.substr(4) == PAD_ACTS[a].id) g_osk.bind[a] = v.empty() ? -1 : pad_binding_parse(v);
+    }
     fclose(f);
 }
 void save_settings() {
     FILE* f = fopen(settings_path().c_str(), "wb");
-    if (f) { fprintf(f, "zoom=%d\n", g_zoom); fclose(f); }
+    if (!f) return;
+    for (int i = 0; i < Z_N; i++) fprintf(f, "zoom.%s=%d\n", Z_NAMES[i], g_zoom[i]);
+    for (int a = 0; a < PA_COUNT; a++) fprintf(f, "pad.%s=%s\n", PAD_ACTS[a].id, pad_binding_name(g_osk.bind[a]).c_str());
+    fclose(f);
 }
-/* the font made at the exact size (sharp letters at every zoom), and a large one for the keyboard's labels */
-void build_fonts(int px) {
+/* the fonts made at the exact sizes (sharp letters at every zoom): one per panel, and a large one for the keyboard */
+void build_fonts() {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
     /* Latin with Polish letters (Latin Extended-A), punctuation, arrows, box lines */
     static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2500, 0x257F, 0 };
     ImFontConfig fc; fc.FontDataOwnedByAtlas = false;
-    io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), (float)px, &fc, ranges);
+    for (int i = 0; i < Z_N; i++)       /* the first = the default font (the bar, the lists, the menus) */
+        g_font[i] = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), (float)g_zoom[i], &fc, ranges);
     g_osk.font = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), 44.0f, &fc, ranges);
+}
+void zoom_by(int d) {
+    int& z = g_zoomWanted[g_zoomOf];
+    z = std::max(14, std::min(56, z + d));
+    g_status = std::string("tekst: ") + Z_LABELS[g_zoomOf] + " " + std::to_string(z);
+}
+/* call right after a panel's child window ended: a touch in it makes it the panel A- / A+ work on; the lit frame */
+void zoom_panel(int which, ImVec2 a, ImVec2 b) {
+    bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+    if (ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(a, b) && !popup) g_zoomOf = which;
+    /* over the panel's own window (a child is drawn after its parent), not over an open menu */
+    if (g_zoomOf == which && !popup) ImGui::GetForegroundDrawList()->AddRect(a, b, IM_COL32(255, 200, 70, 230), 4, 0, 3);
+}
+
+/* what a pad button asked for (the Studio actions; typing comes as text events) */
+void pad_action(int act) {
+    switch (act) {
+        case PA_MENU: g_openMenu = true; break;
+        case PA_ZOOM_OUT: zoom_by(-2); break;
+        case PA_ZOOM_IN: zoom_by(2); break;
+        case PA_RUN: if (!running()) run_start(); else { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; } break;
+        case PA_SAVE: save(); break;
+        case PA_UNDO: if (!g_path.empty()) g_ed.Undo(); break;
+        case PA_REDO: if (!g_path.empty()) g_ed.Redo(); break;
+        case PA_HELP: g_help = !g_help; break;
+        case PA_SELECT: if (g_edp) g_select = !g_select; break;
+        case PA_FILES: { bool any = g_showFiles || g_showOut; g_showFiles = g_showOut = !any; } break;
+    }
 }
 
 /* what the on-screen keyboard typed: into the Console.ReadLine line while a program waits, else into the editor */
 void osk_events() {
     for (const OskEvent& e : g_osk.events) {
+        if (e.kind == OSK_ACTION) { pad_action(e.dx); continue; }
         if (g_run.waiting) {
             size_t n = strlen(g_input);
             if (e.kind == OSK_TEXT && n + e.text.size() < sizeof g_input) strcat(g_input, e.text.c_str());
@@ -511,14 +565,12 @@ void osk_events() {
             else if (e.kind == OSK_ENTER) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
             continue;
         }
-        if (g_path.empty() || g_help) continue;
-        if (g_sug.open) {           /* the suggestion list: D-pad up / down chooses, A or ZR (Enter) takes, B closes */
+        if (g_path.empty() || g_help || g_padScreen) continue;
+        if (g_sug.open) {           /* the suggestion list: D-pad up / down chooses, Enter takes, left / right closes */
             if (e.kind == OSK_MOVE && e.dy) { sug_move(e.dy); continue; }
-            if (e.kind == OSK_ENTER || e.kind == OSK_ACCEPT) { sug_take(g_sug.sel); continue; }
-            if (e.kind == OSK_CANCEL) { sug_close(); continue; }
+            if (e.kind == OSK_ENTER) { sug_take(g_sug.sel); continue; }
             if (e.kind == OSK_MOVE) sug_close();
         }
-        if (e.kind == OSK_ACCEPT || e.kind == OSK_CANCEL) continue;
         if (e.kind == OSK_TEXT) {
             const char* t = e.text.c_str();
             while (*t) { unsigned int c; t += ImTextCharFromUtf8(&c, t, nullptr); g_ed.TypeCharacter((ImWchar)c); }
@@ -527,6 +579,47 @@ void osk_events() {
         else g_ed.TypeMove(e.dx, e.dy, g_select);
     }
     g_osk.events.clear();
+}
+
+/* the "Przyciski" screen: every action with its button; a tap on the button = press the new one on the pad */
+void pad_screen_ui() {
+    ImGui::BeginChild("przyciski", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    touch_scroll();
+    float big = ImGui::GetFrameHeight() * 1.4f, fs = ImGui::GetFontSize();
+    if (ImGui::Button("Zamknij", ImVec2(fs * 8, big))) { g_padScreen = false; g_osk.capture = -1; }
+    ImGui::SameLine();
+    if (ImGui::Button("Domyślne", ImVec2(fs * 8, big))) { pad_default_bindings(g_osk.bind); g_osk.capture = -1; save_settings(); }
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    ImGui::TextWrapped("Stuknij przycisk przy czynności i wciśnij nowy na padzie. Trzymaj ZL albo ZR, żeby ustawić skrót "
+                       "(np. ZL+X). Krzyżak zawsze przesuwa kursor; gałka = kursor na klawiaturze.%s",
+                       g_osk.padSeen ? "" : "  (Nie widzę pada.)");
+    ImGui::EndGroup();
+    ImGui::Separator();
+    if (ImGui::BeginTable("akcje", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, fs * 9);
+        ImGui::TableSetupColumn("c", ImGuiTableColumnFlags_WidthFixed, fs * 4);
+        for (int a = 0; a < PA_COUNT; a++) {
+            ImGui::PushID(a);
+            ImGui::TableNextRow(0, big + 4);
+            ImGui::TableNextColumn();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (big - fs) * 0.5f);
+            ImGui::TextUnformatted(PAD_ACTS[a].label);
+            ImGui::TableNextColumn();
+            bool cap = g_osk.capture == a;
+            std::string name = pad_binding_name(g_osk.bind[a]);
+            if (cap) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.55f, 0.1f, 1));
+            if (ImGui::Button(cap ? "wciśnij..." : name.empty() ? "-" : name.c_str(), ImVec2(-1, big))) g_osk.capture = cap ? -1 : a;
+            if (cap) ImGui::PopStyleColor();
+            ImGui::TableNextColumn();
+            if (ImGui::Button("brak", ImVec2(-1, big))) { g_osk.bind[a] = -1; g_osk.capture = -1; save_settings(); }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndChild();
+    if (g_osk.captured) { g_osk.captured = false; save_settings(); }
 }
 
 /* a Help example: a copy in pomoc.cs next to the programs, opened in the editor */
@@ -542,6 +635,7 @@ void try_example(const std::string& code) {
 }
 
 void output_ui(float h) {
+    ImGui::PushFont(g_font[Z_OUT]);
     ImGui::BeginChild("wynik", ImVec2(0, h), ImGuiChildFlags_Borders);
     float inputH = g_run.waiting ? ImGui::GetFrameHeightWithSpacing() : 0;
     ImGui::BeginChild("tekst", ImVec2(0, -inputH));
@@ -561,6 +655,8 @@ void output_ui(float h) {
         }
     }
     ImGui::EndChild();
+    ImGui::PopFont();
+    zoom_panel(Z_OUT, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 }
 
 bool frame_ui() {
@@ -598,8 +694,8 @@ bool frame_ui() {
     }
     if (B(g_osk.visible ? "Schowaj klaw." : "Klawiatura")) g_osk.visible = !g_osk.visible;
     if (B(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
-    if (B(" A- ")) g_zoomWanted = std::max(14, g_zoom - 2);
-    if (B(" A+ ")) g_zoomWanted = std::min(56, g_zoom + 2);
+    if (B(" A- ")) zoom_by(-2);     /* the panel with the lit frame (touched last) */
+    if (B(" A+ ")) zoom_by(2);
     if (B("Menu") || g_openMenu) { ImGui::OpenPopup("menu"); g_openMenu = false; }
     ImGui::SameLine();
     ImGui::BeginGroup();
@@ -625,6 +721,7 @@ bool frame_ui() {
             ImGui::CloseCurrentPopup();
         }
         if (M("Odśwież pliki")) { rescan(); ImGui::CloseCurrentPopup(); }
+        if (M("Przyciski pada")) { g_padScreen = true; g_help = false; ImGui::CloseCurrentPopup(); }
         if (g_cfg->askText && M("Klaw. systemowa")) {
             ImGui::CloseCurrentPopup();
             char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t);
@@ -664,6 +761,7 @@ bool frame_ui() {
         if (ImGui::Button("\xe2\x86\x90 schowaj", ImVec2(-1, ImGui::GetFrameHeight() * 1.3f))) g_showFiles = false;
         tree_ui(g_tree);
         ImGui::EndChild();
+        zoom_panel(Z_UI, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   /* the files' size = the bar's and the menus' */
     } else {
         ImGui::BeginChild("pliki_tab", ImVec2(ImGui::GetFontSize() * 2.2f, avail.y), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
         if (ImGui::Button("\xe2\x86\x92", ImVec2(-1, ImGui::GetFontSize() * 3))) g_showFiles = true;
@@ -676,20 +774,30 @@ bool frame_ui() {
     float sp = ImGui::GetStyle().ItemSpacing.y;
     float kbH = g_osk.visible ? avail.y * 0.44f : 0;
     float mainH = avail.y - (kbH > 0 ? kbH + sp : 0);
-    if (g_help) {
+    if (g_padScreen) {
+        ImGui::BeginChild("przyciski_box", ImVec2(0, mainH));
+        pad_screen_ui();
+        ImGui::EndChild();
+    } else if (g_help) {
+        ImGui::PushFont(g_font[Z_HELP]);
         ImGui::BeginChild("pomoc", ImVec2(0, mainH));
         help_ui(g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs", try_example);
         ImGui::EndChild();
+        ImGui::PopFont();
+        zoom_panel(Z_HELP, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     } else if (g_osk.visible && running()) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
     else {
         float tabH = ImGui::GetFrameHeight() * 1.2f;   /* the console's tab: open / hide */
         float outH = !g_showOut ? 0 : g_osk.visible ? mainH * 0.25f : mainH * 0.32f;
         float edH = mainH - outH - tabH - sp * (g_showOut ? 2 : 1);
         if (!g_path.empty()) {
+            ImGui::PushFont(g_font[Z_CODE]);
             g_ed.Render("kod", false, ImVec2(0, edH), true);
             ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             sug_update();
             sug_ui(a, b);
+            ImGui::PopFont();
+            zoom_panel(Z_CODE, a, b);
         }
         else {
             ImGui::BeginChild("kod0", ImVec2(0, edH), ImGuiChildFlags_Borders);
@@ -754,7 +862,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     io.MouseDoubleClickMaxDist = 30;                /* a double tap (selects a word in the code): two taps of a finger */
     io.MouseDoubleClickTime = 0.45f;
     load_settings();
-    build_fonts(g_zoom);
+    build_fonts();
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
 #ifdef __SWITCH__
@@ -773,6 +881,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (v == "api" || v == "words" || v == "help") { g_help = true; help_set_tab(v == "api" ? 1 : v == "words" ? 2 : 0); }
         if (v == "keys") g_osk.visible = true;
         if (v == "menu") openMenu = true;
+        if (v == "pad") g_padScreen = true;
     }
     {   /* start with main.cs when it is there */
         std::string m = std::string(cfg->appDir) + "/main.cs";
@@ -803,9 +912,9 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             if (dt > 0.1f) dt = 0.1f;
             g_osk.Input(dt);
         }
-        if (g_zoomWanted != g_zoom) {   /* A- / A+: the font again at the new size (outside the frame) */
-            g_zoom = g_zoomWanted;
-            build_fonts(g_zoom);
+        if (memcmp(g_zoomWanted, g_zoom, sizeof g_zoom)) {   /* A- / A+: the fonts again at the new sizes (outside the frame) */
+            memcpy(g_zoom, g_zoomWanted, sizeof g_zoom);
+            build_fonts();
             ImGui_ImplSDLRenderer2_DestroyFontsTexture();   /* NewFrame makes it again */
             save_settings();
         }

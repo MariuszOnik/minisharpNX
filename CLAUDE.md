@@ -38,7 +38,7 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
   `-NoRun` = tylko build. Biblioteki w `gui/third_party/` (README.txt: wersje), czcionka `gui/fonts/` (`.incbin`).
   Wygląd sprawdzaj zrzutem okna: PowerShell `Drawing.Bitmap` + `CopyFromScreen` (FindWindow z `[NullString]::Value`,
   najpierw `SetProcessDPIAware`, inaczej zrzut jest ucięty). `studio.exe` potrzebuje `C:\msys64\mingw64\bin` w PATH (SDL2.dll).
-  Zmienna `MS_STUDIO_SCREEN` = start od ekranu: `api`, `words`, `help`, `keys`, `menu`; `apicheck` = bez okna wypisuje
+  Zmienna `MS_STUDIO_SCREEN` = start od ekranu: `api`, `words`, `help`, `keys`, `menu`, `pad` (ekran przycisków); `apicheck` = bez okna wypisuje
   klasy Spisu API bez opisu (kod 2) – nowa klasa w bibliotece dostaje opis w `DESC` w `gui/studio_api.cpp`.
   `MS_STUDIO_TYPE` = tekst (`\n` = nowa linia) wpisany na starcie na końcu linii 6 otwartego `main.cs`, np. `\nConsole.Wr`
   do zrzutu listy podpowiedzi. Strzałki do testu wysyłaj przez `keybd_event` z flagą EXTENDED (SendKeys `{DOWN}` dochodzi jako numeryczne 2).

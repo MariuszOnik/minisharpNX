@@ -296,7 +296,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    przy pisaniu; dotyk = stuknięcie, pad = krzyżak góra/dół + A lub ZR (B zamyka), PC = strzałki + Enter/Tab (Esc zamyka);
    w nawiasie wywołania sygnatura nad linią (`svc_signature`). W projekcie usługa zna też pozostałe pliki `.cs` folderu.
    Lista otwiera się tylko przy pisaniu (sam ruch kursora jej nie otwiera – krzyżak zostaje wolny). Pomysły użytkownika:
-   `edytor.Pomysly.md`. **Następne:** zakładki plików, motywy kolorów i układ klawiszy,
+   `edytor.Pomysly.md`.
+   [x] przyciski pada do ustawienia (2026-12-08, prośba użytkownika): `PadAct` w `gui/oskbd.h`, ekran Menu → „Przyciski pada”
+   (stuknij, wciśnij przycisk; trzymane ZL/ZR = skrót; zajęty przycisk zamienia się miejscami), zapis `pad.<id>=ZL+B`
+   w `studio.cfg`. Domyślnie B znak spod kursora, A Enter, X Backspace, Y spacja, L/R kursor, ZL+B shift, ZL+A warstwa,
+   ZL+X/Y A-/A+, ZL+L/R cofnij/ponów, ZR+X Menu, ZR+Y klawiatura, ZR+A Run/Stop, ZR+B zapisz. Krzyżak stały (kursor).
+   [x] zoom osobno dla paneli (kod, pomoc, konsola, pliki+pasek = `zoom.code/help/out/ui`): A-/A+ działa na panel dotknięty
+   ostatnio (żółta ramka), osobna czcionka ImGui dla każdego panelu. Na konsoli jeszcze niesprawdzone (build-62+).
+   **Następne:** zakładki plików, motywy kolorów,
    potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

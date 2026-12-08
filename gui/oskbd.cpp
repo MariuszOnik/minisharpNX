@@ -122,32 +122,107 @@ bool Osk::Repeat(int slot, bool held, float dt) {
     return false;
 }
 
+/* ---------- the pad's buttons ---------- */
+const PadActInfo PAD_ACTS[PA_COUNT] = {
+    { "key", "Wpisz znak spod kursora klawiatury" }, { "enter", "Enter (nowa linia, wybór podpowiedzi)" },
+    { "backspace", "Usuń znak (Backspace)" }, { "space", "Spacja" }, { "left", "Kursor w lewo" }, { "right", "Kursor w prawo" },
+    { "shift", "Shift (wielkie litery)" }, { "layer", "Następna warstwa klawiatury (abc / #+= / ąę)" },
+    { "keyboard", "Pokaż / schowaj klawiaturę" }, { "menu", "Menu" }, { "zoomout", "A- (mniejszy tekst)" },
+    { "zoomin", "A+ (większy tekst)" }, { "run", "Run / Stop" }, { "save", "Zapisz" }, { "undo", "Cofnij" },
+    { "redo", "Ponów" }, { "help", "Pomoc" }, { "select", "Zaznaczanie tak / nie" }, { "files", "Panele: sam kod / pokaż" },
+};
+const char* PAD_BUTTONS[PAD_NBUTTONS] = { "A", "B", "X", "Y", "L", "R", "+", "-", "L3", "R3" };
+namespace {
+const SDL_GameControllerButton PAD_SDL[PAD_NBUTTONS] = {
+    SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+    SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_START,
+    SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK };
+const char* PAD_MODS[3] = { "", "ZL+", "ZR+" };
+bool repeats(int act) { return act == PA_BACKSPACE || act == PA_LEFT || act == PA_RIGHT || act == PA_SPACE; }
+}
+
+std::string pad_binding_name(int b) {
+    if (b < 0 || b / 100 > 2 || b % 100 >= PAD_NBUTTONS) return "";
+    return std::string(PAD_MODS[b / 100]) + PAD_BUTTONS[b % 100];
+}
+int pad_binding_parse(const std::string& s) {
+    for (int m = 0; m < 3; m++)
+        for (int i = 0; i < PAD_NBUTTONS; i++)
+            if (s == std::string(PAD_MODS[m]) + PAD_BUTTONS[i]) return m * 100 + i;
+    return -1;
+}
+void pad_default_bindings(int* bind) {
+    for (int i = 0; i < PA_COUNT; i++) bind[i] = -1;
+    enum { A, B, X, Y, L, R };
+    bind[PA_KEY] = B; bind[PA_ENTER] = A; bind[PA_BACKSPACE] = X; bind[PA_SPACE] = Y; bind[PA_LEFT] = L; bind[PA_RIGHT] = R;
+    bind[PA_SHIFT] = 100 + B; bind[PA_LAYER] = 100 + A; bind[PA_ZOOM_OUT] = 100 + X; bind[PA_ZOOM_IN] = 100 + Y;
+    bind[PA_UNDO] = 100 + L; bind[PA_REDO] = 100 + R;
+    bind[PA_MENU] = 200 + X; bind[PA_KEYBOARD] = 200 + Y; bind[PA_RUN] = 200 + A; bind[PA_SAVE] = 200 + B;
+}
+
+Osk::Osk() {
+    pad_default_bindings(bind);
+    for (int& a : heldAct) a = -1;
+}
+
+void Osk::Do(int act) {
+    switch (act) {
+        case PA_KEY:
+            if (visible && boxW > 0 && !keys.empty()) { stickActive = true; int k = KeyAt(cx, cy); if (k >= 0) Press(keys[k]); }
+            break;
+        case PA_ENTER: Emit(OSK_ENTER); break;
+        case PA_BACKSPACE: Emit(OSK_BACKSPACE); break;
+        case PA_SPACE: Emit(OSK_TEXT, " "); break;
+        case PA_LEFT: Emit(OSK_MOVE, "", -1, 0); break;
+        case PA_RIGHT: Emit(OSK_MOVE, "", 1, 0); break;
+        case PA_SHIFT: shift = !shift; break;
+        case PA_LAYER: layer = (layer + 1) % 3; shift = false; break;
+        case PA_KEYBOARD: visible = !visible; break;
+        default: if (act >= 0 && act < PA_COUNT) Emit(OSK_ACTION, "", act); break;
+    }
+}
+
 void Osk::Input(float dt) {
     SDL_GameController* gc = (SDL_GameController*)pad;
     if (gc && !SDL_GameControllerGetAttached(gc)) { SDL_GameControllerClose(gc); gc = nullptr; pad = nullptr; }
     if (!gc)
         for (int i = 0; i < SDL_NumJoysticks() && !gc; i++)
             if (SDL_IsGameController(i)) { gc = SDL_GameControllerOpen(i); pad = gc; }
+    padSeen = gc != nullptr;
     if (!gc) return;
     auto btn = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(gc, b) != 0; };
     auto axis = [&](SDL_GameControllerAxis a) { return SDL_GameControllerGetAxis(gc, a) / 32767.0f; };
-    static bool prevZL, prevZR, prevA, prevY, prevX;
+    /* ZL / ZR held = the modifier of the button pressed now (ZL wins when both are held) */
     bool zl = axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.5f, zr = axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 0.5f;
-    if (zl && !prevZL) visible = !visible;
-    prevZL = zl;
-    bool a = btn(SDL_CONTROLLER_BUTTON_A), y = btn(SDL_CONTROLLER_BUTTON_Y), x = btn(SDL_CONTROLLER_BUTTON_X);
-    /* the text cursor: D-pad and L / R, also while the keyboard is hidden */
-    if (Repeat(1, btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT), dt)) Emit(OSK_MOVE, "", -1, 0);
-    if (Repeat(2, btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) || btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT), dt)) Emit(OSK_MOVE, "", 1, 0);
+    int mod = zl ? 1 : zr ? 2 : 0;
+    /* the D-pad: the text cursor (and the suggestion list), also while the keyboard is hidden */
+    if (Repeat(1, btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT), dt)) Emit(OSK_MOVE, "", -1, 0);
+    if (Repeat(2, btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT), dt)) Emit(OSK_MOVE, "", 1, 0);
     if (Repeat(3, btn(SDL_CONTROLLER_BUTTON_DPAD_UP), dt)) Emit(OSK_MOVE, "", 0, -1);
     if (Repeat(4, btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN), dt)) Emit(OSK_MOVE, "", 0, 1);
-    if (!visible) {             /* the keyboard hidden: A takes a suggestion, B closes the list (Studio ignores them otherwise) */
-        static bool prevB;
-        bool b = btn(SDL_CONTROLLER_BUTTON_B);
-        if (a && !prevA) Emit(OSK_ACCEPT);
-        if (b && !prevB) Emit(OSK_CANCEL);
-        prevB = b; prevZR = zr; prevA = a; prevY = y; prevX = x; return;
+    /* the assigned buttons */
+    for (int i = 0; i < PAD_NBUTTONS; i++) {
+        bool held = btn(PAD_SDL[i]);
+        bool pressed = held && !prevBtn[i];
+        prevBtn[i] = held;
+        if (pressed && capture >= 0) {      /* the "Przyciski" screen: this button goes to the action being set */
+            int nb = mod * 100 + i, old = bind[capture];
+            for (int a = 0; a < PA_COUNT; a++) if (a != capture && bind[a] == nb) bind[a] = old;   /* swap */
+            bind[capture] = nb;
+            capture = -1; captured = true;
+            heldAct[i] = -1;
+            continue;
+        }
+        if (pressed) {
+            heldAct[i] = -1;
+            for (int a = 0; a < PA_COUNT; a++) if (bind[a] == mod * 100 + i) { heldAct[i] = a; break; }
+            if (heldAct[i] >= 0 && !repeats(heldAct[i])) Do(heldAct[i]);
+        }
+        if (!held) heldAct[i] = -1;
+        bool rep = held && heldAct[i] >= 0 && repeats(heldAct[i]);
+        if (Repeat(8 + i, rep, dt)) Do(heldAct[i]);
     }
+    if (!visible) return;
 
     /* the shadow cursor: the stronger of the two sticks */
     float lx = axis(SDL_CONTROLLER_AXIS_LEFTX), ly = axis(SDL_CONTROLLER_AXIS_LEFTY);
@@ -177,13 +252,7 @@ void Osk::Input(float dt) {
                 cy += ((keys[k].row + 0.5f) * rowH - cy) * f;
             }
         }
-        if (a && !prevA) { stickActive = true; int k = KeyAt(cx, cy); if (k >= 0) Press(keys[k]); }
     }
-    if (Repeat(0, btn(SDL_CONTROLLER_BUTTON_B), dt)) Emit(OSK_BACKSPACE);
-    if (y && !prevY) Emit(OSK_TEXT, " ");
-    if (x && !prevX) { layer = (layer + 1) % 3; shift = false; }
-    if (zr && !prevZR) Emit(OSK_ENTER);
-    prevZR = zr; prevA = a; prevY = y; prevX = x;
 }
 
 void Osk::Draw(float w, float h) {
