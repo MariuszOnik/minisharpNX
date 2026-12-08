@@ -279,6 +279,18 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
+0. **NA JUTRO (ustalone z użytkownikiem 2026-12-08 wieczorem)** – stan: asystent AI i ekran „Sprajty iso” w Studio
+   gotowe i wypchnięte (commit 60d1c4e), `.nro` z nimi już na konsoli, folder `SprajtyGra` na SD i w `build/studio_home`.
+   (a) **Ekran GitHub w Studio** (Menu → GitHub): szukanie repo (`api.github.com/search/repositories`, ~10/min bez
+       logowania), drzewo folderów/plików (`/repos/{o}/{r}/contents/{path}`, 60 zapytań/h bez tokena; opcjonalny token
+       w pliku `github.token` obok `openai.key`, w `.gitignore`), podgląd kodu, pobieranie pliku (.cs/.png/.wav) albo
+       folderu jako projektu do folderu programów, licencja repo widoczna przy pobieraniu, pobrany `.cs` od razu
+       kompilowany + przycisk „Przerób na MiniSharp” (wysyła do asystenta AI). Użyć `http.cpp` + `json_mini.h`.
+   (b) **„Dołącz…” w panelu AI**: przykład z `sdk/examples`, rozdział Pomocy albo plik z GitHuba (link
+       `github.com/.../blob/...` w pytaniu → Studio pobiera z `raw.githubusercontent.com` i dokleja treść).
+   (c) Test na konsoli: panel AI (dotyk, swkbd, sieć; użytkownik wgrywa `sdmc:/minisharpnx/openai.key` przez FTP –
+       zapytać, czy mam to zrobić), ekran „Sprajty iso” na `SprajtyGra`.
+   Potem: pomysł 6 z `edytor.Pomysly.md` (API ImGui dla programów MiniSharp) – do decyzji użytkownika.
 1. ~~Serializacja JSON~~ – zrobione 2026-12-08 (zob. „Stan na koniec sesji 2026-12-08 – JSON”).
    2026-12-08: zrobione `Queue<T>`/`Stack<T>` (`lib/collections.c`) i argumenty po nazwie (`bind_named` w
    `comp_call.c`: kopia wywołania w kolejności parametrów, luka = wartość domyślna; przy zmianie kolejności argumenty
