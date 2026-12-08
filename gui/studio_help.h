@@ -18,5 +18,7 @@ void keywords_ui();
 void help_set_tab(int tab);     /* 0 chapters, 1 API, 2 keywords */
 /* classes of the API list without a description (names: space separated); MS_STUDIO_SCREEN=apicheck prints them */
 int api_missing(std::string* names);
+/* the list of classes and members as plain text, one class a line (the AI assistant sends it to the model) */
+std::string api_text();
 
 #endif

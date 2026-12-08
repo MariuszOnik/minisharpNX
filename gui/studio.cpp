@@ -15,6 +15,8 @@
 #include "touch.h"
 #include "http.h"
 #include "studio_iso.h"
+#include "studio_ai.h"
+#include "json_mini.h"
 #include <cfloat>
 #include <string>
 #include <vector>
@@ -340,6 +342,7 @@ struct Run {
     bool waiting = false;           /* stopped in Console.ReadLine */
     std::string file;               /* the file whose errors move the editor's cursor */
 } g_run;
+bool g_lastError;                   /* the last run ended with an error (the console offers the AI's help) */
 double g_ms;                        /* the game's clock: 1/60 s per Update step, as on the other hosts */
 char g_input[512];
 bool g_focusInput;
@@ -374,6 +377,7 @@ void run_end(const char* error) {
         const char* body = strncmp(m, "runtime error: ", 15) == 0 ? m + 15 : strncmp(m, "compile error: ", 15) == 0 ? m + 15 : m;
         jump_to_error(body);
         g_status = "blad - kursor na linii z bledem";
+        g_lastError = true;
     } else g_status = "koniec programu";
     lib_audio_stop_all();               /* the program ended: its sounds stop with it */
     if (g_run.vm) vm_free(g_run.vm);
@@ -402,6 +406,7 @@ void after(int r) {
 
 void run_start() {
     if (g_path.empty() || running()) return;
+    g_lastError = false;
     g_showOut = true;
     save();
     g_out.clear();
@@ -525,6 +530,8 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 Osk g_osk;
 bool g_help;
 bool g_isoScreen;                       /* Menu -> Sprajty iso (studio_iso.cpp) */
+bool g_aiScreen;                        /* Menu -> Asystent AI (studio_ai.cpp) */
+std::string g_aiModel;                  /* ai.model in studio.cfg; "" = the default */
 bool g_openMenu;                        /* open Menu in the next frame */
 /* selecting: a finger drag and the D-pad select text instead of scrolling / moving; a long press in the code turns it on,
    a short tap off (TextEditor keeps it), the Zaznacz button toggles it */
@@ -571,6 +578,7 @@ void load_settings() {
             for (int i = 0; i < Z_N; i++) g_zoom[i] = g_zoomWanted[i] = z;
         for (int i = 0; i < Z_N; i++)
             if (k == std::string("zoom.") + Z_NAMES[i] && z >= 14 && z <= 56) g_zoom[i] = g_zoomWanted[i] = z;
+        if (k == "ai.model") g_aiModel = v;
         if (k.compare(0, 4, "pad.") == 0)
             for (int a = 0; a < PA_COUNT; a++)
                 if (k.substr(4) == PAD_ACTS[a].id) g_osk.bind[a] = v.empty() ? -1 : pad_binding_parse(v);
@@ -581,6 +589,7 @@ void save_settings() {
     FILE* f = fopen(settings_path().c_str(), "wb");
     if (!f) return;
     for (int i = 0; i < Z_N; i++) fprintf(f, "zoom.%s=%d\n", Z_NAMES[i], g_zoom[i]);
+    if (!g_aiModel.empty()) fprintf(f, "ai.model=%s\n", g_aiModel.c_str());
     for (int a = 0; a < PA_COUNT; a++) fprintf(f, "pad.%s=%s\n", PAD_ACTS[a].id, pad_binding_name(g_osk.bind[a]).c_str());
     fclose(f);
 }
@@ -635,7 +644,7 @@ void osk_events() {
             else if (e.kind == OSK_ENTER) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
             continue;
         }
-        if (g_isoScreen) {          /* the on-screen keyboard types into the number field being edited */
+        if (g_isoScreen || g_aiScreen) {    /* the on-screen keyboard types into the field being edited */
             ImGuiIO& io = ImGui::GetIO();
             if (!io.WantTextInput) continue;
             if (e.kind == OSK_TEXT) io.AddInputCharactersUTF8(e.text.c_str());
@@ -845,6 +854,10 @@ bool frame_ui() {
             g_isoScreen = true; g_help = false; g_padScreen = false; g_showFiles = false;   /* the editor needs the width */
             ImGui::CloseCurrentPopup();
         }
+        if (M("Asystent AI")) {     /* a chat with an OpenAI model about MiniSharp (the key: <appDir>/openai.key) */
+            g_aiScreen = true; g_isoScreen = false; g_help = false; g_padScreen = false;
+            ImGui::CloseCurrentPopup();
+        }
         if (g_cfg->askText && M("Klaw. systemowa")) {
             ImGui::CloseCurrentPopup();
             char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t);
@@ -897,7 +910,11 @@ bool frame_ui() {
     float sp = ImGui::GetStyle().ItemSpacing.y;
     float kbH = g_osk.visible ? avail.y * 0.44f : 0;
     float mainH = avail.y - (kbH > 0 ? kbH + sp : 0);
-    if (g_isoScreen) {
+    if (g_aiScreen) {
+        ImGui::BeginChild("ai_box", ImVec2(0, mainH));
+        if (!ai_ui(g_cfg->askText)) g_aiScreen = false;
+        ImGui::EndChild();
+    } else if (g_isoScreen) {
         ImGui::BeginChild("iso_box", ImVec2(0, mainH));
         if (!iso_editor_ui(g_cfg->askText)) g_isoScreen = false;
         ImGui::EndChild();
@@ -933,12 +950,41 @@ bool frame_ui() {
         }
         if (ImGui::Button(g_showOut ? "\xe2\x86\x93 Konsola (schowaj)" : "\xe2\x86\x91 Konsola", ImVec2(0, tabH))) g_showOut = !g_showOut;
         if (!g_showOut && !g_out.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(jest wynik)"); }
+        if (g_lastError && !running()) {    /* the program ended with an error: ask the assistant about it */
+            ImGui::SameLine();
+            if (ImGui::Button("Zapytaj AI o błąd", ImVec2(0, tabH))) { g_aiScreen = true; g_help = false; ai_fix_error(); }
+        }
         if (g_showOut) output_ui(outH);
     }
     if (g_osk.visible) g_osk.Draw(ImGui::GetContentRegionAvail().x, kbH);
     ImGui::EndChild();
     ImGui::End();
     return quit;
+}
+
+/* the AI assistant (studio_ai.cpp): what it may see and do in the editor */
+void ai_setup() {
+    AiHost h;
+    h.appDir = g_cfg->appDir;
+    h.docsDir = g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs";
+    h.key = [] { return ai_key_load(); };
+    h.code = [] { return g_path.empty() ? std::string() : g_ed.GetText(); };
+    h.fileName = [] { return g_path.empty() ? std::string() : g_path.substr(g_path.find_last_of('/') + 1); };
+    h.consoleTail = [] { return g_out.size() > 1500 ? g_out.substr(g_out.size() - 1500) : g_out; };
+    h.insert = [](const std::string& t) { if (!g_path.empty()) insert_text(t.c_str()); };
+    h.replaceAll = [](const std::string& t) { if (!g_path.empty()) { g_ed.SelectAll(); insert_text(t.c_str()); } };
+    h.compile = [](const std::string& src, std::string& err) {
+        char e[1024] = "";
+        Program* p = ms_compile(src.c_str(), e, sizeof e);
+        if (p) ms_free_program(p); else err = e;
+        return p != nullptr;
+    };
+    h.opened = [](const std::string& path) { rescan(); open_file(path); g_aiScreen = false; };
+    h.model = [] { return g_aiModel; };
+    h.setModel = [](const std::string& m) { g_aiModel = m; save_settings(); };
+    h.folder = [] { return g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/')); };
+    h.refresh = [] { rescan(); };
+    ai_init(h);
 }
 
 } // namespace
@@ -951,6 +997,20 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             int n = api_missing(&names);
             printf("api bez opisu: %d %s\n", n, names.c_str());
             return n ? 2 : 0;
+        } else if (!strcmp(sc, "aitest")) {              /* one question to the AI assistant, the answer on stdout */
+            load_settings();
+            ai_setup();
+            const char* qf = getenv("MS_STUDIO_AI_QFILE");     /* the question in a UTF-8 file (Windows' getenv is not UTF-8) */
+            bool ok = false;
+            std::string q = qf ? read_file(qf, &ok) : "";
+            return ai_test(ok && !q.empty() ? q : "Napisz krótki program, który wypisuje tabliczkę mnożenia do 5.");
+        } else if (!strcmp(sc, "imgtest")) {             /* one picture from MS_STUDIO_AI_QFILE into appDir */
+            load_settings();
+            ai_setup();
+            const char* qf = getenv("MS_STUDIO_AI_QFILE");
+            bool ok = false;
+            std::string q = qf ? read_file(qf, &ok) : "";
+            return ai_image_test(ok && !q.empty() ? q : "a small red apple, pixel art game sprite");
         } else if (!strcmp(sc, "nettest")) {             /* HTTPS to OpenAI + the key from <appDir>/openai.key */
             std::string key = ai_key_load();
             std::vector<std::string> h;
@@ -961,6 +1021,14 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             if (!r.status) printf("brak polaczenia: %s\n", r.error.c_str());
             else printf("HTTP %ld - %s\n", r.status, r.status == 200 ? "polaczenie i klucz OK"
                         : r.status == 401 ? "polaczenie OK, klucz zly albo brak" : "polaczenie OK, inny blad");
+            JVal j;
+            if (r.status == 200 && json_parse(r.body, j))       /* the chat models this key may use */
+                if (const JVal* d = j.get("data")) {
+                    std::vector<std::string> ids;
+                    for (const JVal& m : d->a) { std::string id = m.str("id"); if (id.compare(0, 3, "gpt") == 0) ids.push_back(id); }
+                    std::sort(ids.begin(), ids.end());
+                    for (auto& id : ids) printf("  %s\n", id.c_str());
+                }
             return r.status == 200 ? 0 : 3;
         }
     lib_set_output(out_write);
@@ -1005,6 +1073,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     ImGui_ImplSDLRenderer2_Init(ren);
     game_init(ren);                     /* Gfx draws on the game screen (studio_game.cpp) */
     iso_editor_init(ren);
+    ai_setup();
 #ifdef __SWITCH__
     ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;   /* no system keyboard popping up on its own */
 #endif
@@ -1022,6 +1091,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (v == "keys") g_osk.visible = true;
         if (v == "menu") openMenu = true;
         if (v == "pad") g_padScreen = true;
+        if (v == "ai") g_aiScreen = true;
         if (v == "iso") { iso_editor_open(getenv("MS_STUDIO_ISO") ? getenv("MS_STUDIO_ISO") : cfg->appDir, cfg->appDir); g_isoScreen = true; g_showFiles = false; }
     }
     {   /* start with main.cs when it is there */
@@ -1079,6 +1149,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     }
     if (running()) run_end(nullptr);
     if (modified()) save();
+    ai_shutdown();
     delete g_edp; g_edp = nullptr;
     game_shutdown();
     if (g_svc) { svc_free(g_svc); g_svc = nullptr; }

@@ -55,3 +55,25 @@ z kursorem), `currentline` (tło tej linii), `selection`, `cursor`, `errorline` 
 
 Plik możesz przygotować na komputerze albo telefonie i wgrać na kartę (np. przez FTP), a potem wybrać go przyciskiem
 **Col**.
+
+## Asystent AI
+
+**Menu → Asystent AI** otwiera rozmowę z modelem OpenAI, który zna MiniSharp: dostaje ściągi z Pomocy i listę
+wszystkich wbudowanych klas. Możesz zapytać o błąd, poprosić o wyjaśnienie albo o cały program.
+
+- Zaznaczone „dołącz mój kod” wysyła razem z pytaniem otwarty plik.
+- Kod z odpowiedzi Studio od razu kompiluje. Napis pod kodem mówi, czy się kompiluje; gdy nie, Studio samo prosi
+  model o poprawkę (jeden raz).
+- Przyciski pod kodem: **Wstaw w kursor**, **Zastąp plik** (Cofnij przywraca stary), **Kopiuj**, **Zapisz jako...**
+  (nowy plik w folderze programów).
+- **Napraw błąd** wysyła kod i koniec konsoli. Gdy program skończył się błędem, przy konsoli pojawia się też
+  przycisk „Zapytaj AI o błąd”.
+- **Obrazek** rysuje obrazek z opisu wpisanego w pole (np. „żółta gwiazdka, pixel art”): plik `obrazekN.png`
+  1024 × 1024 z przezroczystym tłem trafia do folderu otwartego programu. W grze wczytujesz go przez `Gfx.LoadImage`,
+  a rozmiar podają `Gfx.ImageWidth` i `Gfx.ImageHeight`; duży obrazek rysuj ze skalą, np. `Gfx.Image(obr, x, y, 0.05f)`.
+- Lista u góry wybiera model: mini jest tani i szybki, nano najtańszy, 5.5 mądrzejszy i droższy. Licznik tokenów
+  pokazuje, ile tekstu poszło w tej rozmowie (za to płaci się OpenAI; saldo konta widać tylko na stronie OpenAI).
+
+Potrzebny jest własny klucz API z platform.openai.com: jedna linia w pliku `openai.key` (albo `openai.key.txt`) w
+folderze programów, na konsoli `sdmc:/minisharpnx/openai.key` (najłatwiej wgrać przez FTP). Klucz jest jak hasło:
+nie wklejaj go do programów ani nikomu nie wysyłaj. Konsola musi być połączona z internetem.

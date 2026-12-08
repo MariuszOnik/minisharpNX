@@ -1,6 +1,7 @@
 /* MiniSharpNX Studio - the editor of isometric sprites' sorting boxes, see studio_iso.h. */
 #include "studio_iso.h"
 #include "touch.h"
+#include "json_mini.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <string>
@@ -43,69 +44,6 @@ bool g_fit = true;
 int g_drag = -1;                        /* the handle being dragged */
 Spr g_dragStart;
 ImVec2 g_dragFrom;
-
-/* ---------- a small JSON reader (objects, arrays, numbers, strings: enough for iso.json) ---------- */
-struct JVal {
-    int t = 0;                          /* 0 null, 1 number, 2 string, 3 array, 4 object, 5 bool */
-    double n = 0; std::string s;
-    std::vector<JVal> a;
-    std::vector<std::pair<std::string, JVal>> o;
-    const JVal* get(const char* k) const { for (auto& p : o) if (p.first == k) return &p.second; return nullptr; }
-    double num(const char* k, double def) const { const JVal* v = get(k); return v && v->t == 1 ? v->n : def; }
-};
-struct JParse {
-    const char* p;
-    void ws() { while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t') p++; }
-    bool str(std::string& out) {
-        if (*p != '"') return false;
-        p++;
-        while (*p && *p != '"') {
-            if (*p == '\\' && p[1]) { p++; out += *p == 'n' ? '\n' : *p == 't' ? '\t' : *p; p++; }
-            else out += *p++;
-        }
-        if (*p != '"') return false;
-        p++;
-        return true;
-    }
-    bool val(JVal& v) {
-        ws();
-        if (*p == '{') {
-            v.t = 4; p++; ws();
-            if (*p == '}') { p++; return true; }
-            for (;;) {
-                ws(); std::string k;
-                if (!str(k)) return false;
-                ws(); if (*p != ':') return false; p++;
-                JVal x; if (!val(x)) return false;
-                v.o.push_back({ k, x });
-                ws();
-                if (*p == ',') { p++; continue; }
-                if (*p == '}') { p++; return true; }
-                return false;
-            }
-        }
-        if (*p == '[') {
-            v.t = 3; p++; ws();
-            if (*p == ']') { p++; return true; }
-            for (;;) {
-                JVal x; if (!val(x)) return false;
-                v.a.push_back(x);
-                ws();
-                if (*p == ',') { p++; continue; }
-                if (*p == ']') { p++; return true; }
-                return false;
-            }
-        }
-        if (*p == '"') { v.t = 2; return str(v.s); }
-        if (!strncmp(p, "true", 4)) { v.t = 5; v.n = 1; p += 4; return true; }
-        if (!strncmp(p, "false", 5)) { v.t = 5; p += 5; return true; }
-        if (!strncmp(p, "null", 4)) { p += 4; return true; }
-        char* e; v.n = strtod(p, &e);
-        if (e == p) return false;
-        v.t = 1; p = e;
-        return true;
-    }
-};
 
 bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 bool ends_png(const std::string& n) {

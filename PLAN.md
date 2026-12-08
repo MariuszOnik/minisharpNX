@@ -327,11 +327,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    **Asystent AI (OpenAI) w Studio** (prośba użytkownika 2026-12-08, `edytor.Pomysly.md` pkt 5): [x] warstwa HTTPS
    `gui/http.cpp` (libcurl: PC `mingw-w64-x86_64-curl` z certyfikatami Windows, Switch `switch-curl` = systemowy SSL,
    gniazda tylko na czas zapytania), klucz w `<appDir>/openai.key` (`ai_key_load`, w `.gitignore`), sprawdzian
-   `MS_STUDIO_SCREEN=nettest` (PC bez klucza: HTTP 401 = połączenie OK). Dalej: [ ] panel „AI” (czat, pytanie przez
-   klawiaturę, „dołącz mój kod”, opis języka z `sdk/docs` w instrukcji systemowej, zapytanie w wątku z „czekam…” i Stop),
-   [ ] przyciski przy bloku kodu: Wstaw / Zastąp plik / Zapisz jako, [ ] „Napraw błąd” (kod + ostatni błąd kompilatora),
-   [ ] kompilacja odpowiedzi przed pokazaniem (1 automatyczna poprawka), [ ] wybór modelu w Menu (domyślnie tani „mini”),
-   [ ] test na konsoli (yuzu raczej bez sieci); później obrazki (PNG na SD) i `HttpClient` dla programów MiniSharp
+   `MS_STUDIO_SCREEN=nettest` (PC bez klucza: HTTP 401 = połączenie OK; z kluczem wypisuje modele gpt*).
+   [x] panel `gui/studio_ai.cpp` (Menu → Asystent AI): czat, „dołącz mój kod”, instrukcja = ściągi 28 i 19 + `api_text()`
+   (~40 tys. znaków, ~11 tys. tokenów na pytanie), wątek SDL z „czekam…” i Stop, [x] Wstaw / Zastąp plik / Kopiuj /
+   Zapisz jako, [x] „Napraw błąd” + „Zapytaj AI o błąd” przy konsoli, [x] kompilacja kodu z odpowiedzi (1 automatyczna
+   poprawka), [x] wybór modelu (`ai.model` w studio.cfg, domyślnie `gpt-5.4-mini`), [x] licznik tokenów (salda API nie
+   daje), sprawdzian bez okna `MS_STUDIO_SCREEN=aitest` (+ `MS_STUDIO_AI_QFILE`). [x] „Obrazek”: `gpt-image-2.6-flare`
+   z `background: transparent` → `obrazekN.png` w folderze pliku (zapasowo `gpt-image-2` + tło magenta wycinane w
+   Studio, PNG przez zlib), test `MS_STUDIO_SCREEN=imgtest`. [ ] test na konsoli (dotyk, swkbd, sieć);
+   później `HttpClient` dla programów MiniSharp
    **Sprajty iso w Studio** (2026-12-08): [x] ekran `gui/studio_iso.cpp` (Menu → Sprajty iso, `MS_STUDIO_SCREEN=iso` +
    `MS_STUDIO_ISO=<folder>`): obrys z uchwytami, pola −/+/klawiatura, miniatury, podgląd 3×3, zapis `iso.json`
    (rozdział 32). [x] SprajtyFT: wszystkie `*.spr`, kotwica z prostokąta klatki. [ ] sprawdzić na konsoli (dotyk, OSK)

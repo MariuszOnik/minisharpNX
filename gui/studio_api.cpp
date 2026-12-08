@@ -344,3 +344,18 @@ int api_missing(std::string* names) {
         if (!DESC.count(c.name)) { n++; if (names) *names += c.name + " "; }
     return n;
 }
+
+/* the whole list as plain text (the AI assistant's instructions): "Class (using X;): member; member; ..." */
+std::string api_text() {
+    if (!g_built) build();
+    std::string t;
+    for (const ApiClass& c : g_api) {
+        if (c.members.empty() && c.name.size() > 9 && c.name.compare(c.name.size() - 9, 9, "Exception") == 0) continue;
+        t += c.name;
+        if (!c.module.empty()) t += " (using " + c.module + ";)";
+        t += ":";
+        for (size_t i = 0; i < c.members.size(); i++) t += (i ? "; " : " ") + c.members[i];
+        t += "\n";
+    }
+    return t;
+}
