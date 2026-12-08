@@ -282,7 +282,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    `std::regex` zamiast boost) + JetBrains Mono z polskimi literami) – lista programów/projektów, edytor C#, Run/Stop,
    wynik i `Console.ReadLine` w panelu, nowy plik/projekt, skok do linii błędu, przycisk „Klawiatura” (swkbd).
    Na PC `tools\studio.ps1`, na Switchu ekran startowy `.nro` (testy z pliku `auto` dalej tekstowo; gdy SDL padnie –
-   stare menu tekstowe). Sprawdzone: PC (Run + ReadLine), yuzu (ekran, dotyk). **Następne:** test na konsoli
+   stare menu tekstowe). Sprawdzone: PC (Run + ReadLine), yuzu (ekran, dotyk). Testy w yuzu: 408 ok, 1 błąd `paths` – yuzu nie umie
+   `File.Move` (rename na emulowanej karcie); na prawdziwej konsoli ten test przechodził – nie błąd MiniSharpa. **Następne:** test na konsoli
    (dotyk, pad, klawiatura USB), klawiatura ekranowa z kursorem-cieniem jako widżet ImGui, większe kontrolki pod palec,
    potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
