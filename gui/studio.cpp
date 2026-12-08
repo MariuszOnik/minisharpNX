@@ -310,7 +310,9 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 Osk g_osk;
 bool g_help;
 bool g_openMenu;                        /* open Menu in the next frame */
-bool g_select;                          /* selecting: a finger drag and the D-pad select text instead of scrolling / moving */
+/* selecting: a finger drag and the D-pad select text instead of scrolling / moving; a long press in the code turns it on,
+   a short tap off (TextEditor keeps it), the Zaznacz button toggles it */
+#define g_select (g_edp->mTouchSelect)
 float g_fps = 60;
 
 /* ---------- zoom: the size of all text, kept in <appDir>/studio.cfg ---------- */
@@ -426,7 +428,6 @@ bool frame_ui() {
         if (B("Wytnij")) { g_ed.Cut(); g_select = false; }
         if (B("Wklej")) { g_ed.Paste(); g_select = false; }
     }
-    g_ed.mTouchSelect = g_select;
     if (B(g_osk.visible ? "Schowaj klaw." : "Klawiatura")) g_osk.visible = !g_osk.visible;
     if (B(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
     if (B(" A- ")) g_zoomWanted = std::max(14, g_zoom - 2);
@@ -628,7 +629,8 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (openMenu) { g_openMenu = true; openMenu = false; }
         if (frame_ui()) quit = true;
         if (io.MouseDown[0] && io.MouseSource == ImGuiMouseSource_TouchScreen)   /* a dot where the finger is: the touch got here */
-            ImGui::GetForegroundDrawList()->AddCircleFilled(io.MousePos, 14, IM_COL32(255, 220, 80, 140), 20);
+            ImGui::GetForegroundDrawList()->AddCircleFilled(io.MousePos, g_select ? 22.0f : 14.0f,
+                                                            g_select ? IM_COL32(255, 140, 30, 170) : IM_COL32(255, 220, 80, 140), 20);
         g_fps = g_fps * 0.95f + (io.DeltaTime > 0 ? 1.0f / io.DeltaTime : 60) * 0.05f;
         osk_events();
         ImGui::Render();

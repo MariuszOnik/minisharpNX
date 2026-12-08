@@ -2094,6 +2094,27 @@ void TextEditor::HandleMouseInputs()
 		mLastMousePos = currentMousePos;
 	}
 
+	// MiniSharpNX: touch. Holding a finger still for half a second starts selecting at that point (then moving it
+	// extends the selection); a short tap while selecting ends selecting.
+	bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
+	if (touch && mTouchPressed && ImGui::IsMouseDown(0))
+	{
+		if (Distance(io.MousePos, mTouchDownPos) > 18.0f)
+			mTouchMoved = true;
+		if (!mTouchSelect && !mTouchMoved && ImGui::GetTime() - mTouchDownTime > 0.5)
+		{
+			mTouchSelect = true;
+			mTouchLong = true;
+			SetCursorPosition(ScreenPosToCoordinates(mTouchDownPos), mState.GetLastAddedCursorIndex(), true);
+		}
+	}
+	if (touch && mTouchPressed && ImGui::IsMouseReleased(0))
+	{
+		if (mTouchSelect && !mTouchLong && !mTouchMoved && ImGui::GetTime() - mTouchDownTime < 0.5)
+			mTouchSelect = false;
+		mTouchPressed = false;
+	}
+
 	// Mouse left button dragging (=> update selection)
 	mDraggingSelection &= ImGui::IsMouseDown(0);
 	if (mDraggingSelection && ImGui::IsMouseDragging(0) && io.MouseSource == ImGuiMouseSource_TouchScreen && !mTouchSelect)
@@ -2121,7 +2142,13 @@ void TextEditor::HandleMouseInputs()
 					Distance(io.MousePos, mLastClickPos) < 0.01f);
 
 			if (click)
+			{
 				mDraggingSelection = true;
+				mTouchPressed = io.MouseSource == ImGuiMouseSource_TouchScreen;
+				mTouchMoved = mTouchLong = false;
+				mTouchDownTime = ImGui::GetTime();
+				mTouchDownPos = io.MousePos;
+			}
 
 			/*
 			Pan with middle mouse button

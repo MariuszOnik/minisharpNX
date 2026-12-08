@@ -95,7 +95,7 @@ public:
 		if (aDy < 0) MoveUp(1, aSelect); else if (aDy > 0) MoveDown(1, aSelect);
 		EnsureCursorVisible();
 	}
-	// MiniSharpNX: true = a finger dragged over the code selects text (false: it scrolls)
+	// MiniSharpNX: true = a finger dragged over the code selects text (false: it scrolls); a long press sets it
 	bool mTouchSelect = false;
 
 	void SetText(const std::string& aText);
@@ -452,6 +452,10 @@ private:
 	float mScrollY = 0.0f;
 	bool mPanning = false;
 	bool mDraggingSelection = false;
+	// MiniSharpNX: a long press of a finger starts selecting (mTouchSelect), a short tap ends it
+	bool mTouchPressed = false, mTouchMoved = false, mTouchLong = false;
+	double mTouchDownTime = 0;
+	ImVec2 mTouchDownPos;
 	ImVec2 mLastMousePos;
 	bool mCursorPositionChanged = false;
 	bool mCursorOnBracket = false;
