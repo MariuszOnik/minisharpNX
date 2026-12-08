@@ -113,8 +113,61 @@ False
 - `File.ReadAllText` / `File.WriteAllText` – cały tekst; `File.AppendAllText` dopisuje na końcu.
 - `File.ReadAllLines` / `File.WriteAllLines` – tablica linii (`string[]`).
 - `File.ReadAllBytes` / `File.WriteAllBytes` – bajty (`byte[]`), np. obrazek albo plik z innej gry.
-- `File.Exists`, `File.Delete`; foldery: `Directory.Exists`, `Directory.CreateDirectory("zapisy/slot1")`,
-  `Directory.Delete` (tylko pusty folder).
+- `File.Exists`, `File.Delete`, `File.Copy(skąd, dokąd)` (z `true` na końcu nadpisuje), `File.Move`.
+
+## Foldery i ścieżki
+
+`Path` składa i rozbiera ścieżki – to tylko praca na tekście, niczego nie czyta z karty. `Directory` tworzy foldery
+i wypisuje, co w nich jest.
+
+```cs
+using System.IO;
+
+class Program
+{
+    static void Main()
+    {
+        string plik = Path.Combine("zapisy", "slot1", "gra.sav");
+        Console.WriteLine(plik);
+        Console.WriteLine(Path.GetFileName(plik));
+        Console.WriteLine(Path.GetFileNameWithoutExtension(plik) + " | " + Path.GetExtension(plik));
+        Console.WriteLine(Path.GetDirectoryName(plik));
+        Console.WriteLine(Path.ChangeExtension(plik, ".bak"));
+
+        Directory.CreateDirectory("zapisy/slot1");
+        Directory.CreateDirectory("zapisy/slot2");
+        File.WriteAllText(plik, "poziom 3");
+        File.WriteAllText("zapisy/slot2/gra.sav", "poziom 7");
+        foreach (string f in Directory.GetFiles("zapisy", "*.sav", SearchOption.AllDirectories))
+            Console.WriteLine(f + ": " + File.ReadAllText(f));
+        Console.WriteLine(Directory.GetDirectories("zapisy").Length + " foldery");
+        Directory.Delete("zapisy", true);
+    }
+}
+```
+
+```wynik
+zapisy/slot1/gra.sav
+gra.sav
+gra | .sav
+zapisy/slot1
+zapisy/slot1/gra.bak
+zapisy/slot1/gra.sav: poziom 3
+zapisy/slot2/gra.sav: poziom 7
+2 foldery
+```
+
+- `Path.Combine(a, b, ...)` – łączy części znakiem `/`; część zaczynająca się od `/` (albo `sdmc:/`) zaczyna od nowa.
+  `Path.Join` tylko skleja.
+- `Path.GetFileName`, `GetFileNameWithoutExtension`, `GetExtension` (z kropką, `".sav"`), `GetDirectoryName`,
+  `ChangeExtension`, `HasExtension`, `IsPathRooted`. Czytają oba ukośniki (`/` i `\`), piszą `/`
+  (`Path.DirectorySeparatorChar` to `'/'`, jak na Switchu i w Linuksie; C# na Windows pisze `\`).
+- `Directory.GetFiles(folder)` / `GetDirectories(folder)` – tablica ścieżek (`"zapisy/slot1"`), posortowana po nazwie.
+  Drugi argument to wzór: `*` = dowolne znaki, `?` = jeden znak (`"*.png"`, `"poziom?.txt"`); wielkość liter bez
+  znaczenia. `SearchOption.AllDirectories` szuka też w podfolderach. `EnumerateFiles` / `EnumerateDirectories` – to samo.
+- `Directory.Exists`, `Directory.CreateDirectory("zapisy/slot1")` (tworzy też brakujące foldery po drodze),
+  `Directory.Delete(folder)` (tylko pusty) albo `Directory.Delete(folder, true)` (z całą zawartością – ostrożnie!),
+  `Directory.Move`.
 
 ## Gdy pliku nie ma
 

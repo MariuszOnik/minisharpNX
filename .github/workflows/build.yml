@@ -1,6 +1,7 @@
-# Budowanie przy każdym pushu: testy PC i MiniSharpNX.nro (Nintendo Switch).
-# Push na main tworzy wydanie "build-<nr>" z plikiem .nro, oznaczone jako najnowsze
-# (stały link: https://github.com/MariuszOnik/minisharpNX/releases/latest).
+# Przy każdym pushu: tylko testy PC.
+# MiniSharpNX.nro (Nintendo Switch) i wydanie "build-<nr>" (najnowsze, stały link:
+# https://github.com/MariuszOnik/minisharpNX/releases/latest) – tylko na żądanie (decyzja 2026-12-08):
+# commit na main z "[release]" w opisie albo ręcznie "Run workflow" (Actions -> Build) na GitHubie.
 
 name: Build
 
@@ -18,6 +19,7 @@ jobs:
         run: make test
 
   build-switch:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
     runs-on: ubuntu-latest
     container: devkitpro/devkita64
     steps:
@@ -33,7 +35,7 @@ jobs:
           path: MiniSharpNX-*.nro
 
   release:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')))
     needs: [test-pc, build-switch]
     runs-on: ubuntu-latest
     permissions:

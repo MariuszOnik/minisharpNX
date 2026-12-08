@@ -6,8 +6,9 @@ Użytkownik pisze po polsku; odpowiadaj po polsku.
 1. Przeczytaj [PLAN.md](PLAN.md) – jedyne źródło prawdy o stanie prac. Weź **jeden** punkt z „Następny krok”.
 2. Na koniec: testy PC (`tools\test.ps1`) i build Switcha (`tools\nx_build.ps1`) przechodzą → odhacz punkt w PLAN.md,
    1–3 zdania do [docs/DEVLOG.md](docs/DEVLOG.md), commit kluczowych zmian i od razu `git push`
-   na `origin` = https://github.com/MariuszOnik/minisharpNX.git. Actions budują testy PC, `.nro` i wydanie `build-<nr>`;
-   po pushu sprawdź, czy przeszło (bez `gh`: `curl -s https://api.github.com/repos/MariuszOnik/minisharpNX/actions/runs?per_page=1`).
+   na `origin` = https://github.com/MariuszOnik/minisharpNX.git. Actions przy każdym pushu robią testy PC; `.nro` i
+   wydanie `build-<nr>` tylko z `[release]` w opisie commita (gdy użytkownik chce nowe `.nro`) albo „Run workflow”;
+   w trakcie pracy testy wybiórczo: `tools\test.ps1 'paths|bajty'`, przed commitem pełny przebieg; po pushu sprawdź, czy przeszło (bez `gh`: `curl -s https://api.github.com/repos/MariuszOnik/minisharpNX/actions/runs?per_page=1`).
 
 ## Czym jest ten projekt
 MiniSharp (język podobny do C#: kompilator + VM w C) przeniesiony na Nintendo Switch (devkitPro, libnx).

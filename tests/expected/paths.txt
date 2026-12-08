@@ -1,0 +1,47 @@
+[saves/slot1.dat]
+[saves/slot1.dat]
+[a/b/c.txt]
+[a/b/c]
+[/root/x]
+[x/y/z]
+[a/b]
+[a/c]
+Value cannot be null. (Parameter 'path2')
+[las.map]
+[las.map]
+[]
+[las.tar]
+[.gz]
+[]
+[]
+null
+[dane/mapy]
+[]
+[/]
+null
+[sdmc:/minisharpnx]
+[a]
+[las.bak]
+[las.png]
+[las]
+[las.]
+True False False
+True True False
+/ \
+paths_tmp/a.TXT paths_tmp/b.txt paths_tmp/c.dat
+paths_tmp/a.TXT paths_tmp/b.txt
+paths_tmp/c.dat
+paths_tmp/mapy paths_tmp/obrazki
+paths_tmp/mapy/las.map paths_tmp/mapy/stare/gory.map
+paths_tmp/mapy paths_tmp/obrazki paths_tmp/mapy/stare
+3
+las: las
+gory: gory
+b
+The file 'paths_tmp/b2.txt' already exists.
+c
+False c
+Could not find file 'paths_tmp/nie_ma.txt'.
+paths_tmp/grafika paths_tmp/mapy
+Could not find a part of the path 'paths_nie_ma'.
+False

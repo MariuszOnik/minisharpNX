@@ -102,7 +102,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        Zrobione 2026-12-07: inicjalizatory, `params`, `nameof`, formaty liczb + `string.Format` + `StringBuilder`
        (`lib/format.c`), indeksery, sortowanie po polsku, `ReadKey`/`CursorVisible`, krotki (`lang/comp_tuple.c`),
        `object`/`Equals`/`GetHashCode` (szczegóły w „Notatki techniczne”), operatory konwersji `implicit`/`explicit`.
-10. [ ] Biblioteka: `Directory`/`Path` (`Audio` przeniesione do N2 – decyzja 2026-12-07: potrzebuje backendu SDL2).
+10. [x] Biblioteka: `Directory`/`Path` – zrobione 2026-12-08 (`Audio` przeniesione do N2 – decyzja 2026-12-07: potrzebuje backendu SDL2).
+       Braki: `Path.GetFullPath`, `Directory.GetCurrentDirectory`, `FileInfo`/`DirectoryInfo`, daty plików.
 
 ### N2 – platforma Switch (ekran, wejście, dźwięk)
 - [x] Menu hosta (konsola tekstowa): lista programów `.cs` i projektów (folderów) z `sdmc:/minisharpnx`
@@ -146,8 +147,16 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 - 2026-12-07: **logi**: na konsoli `nxlink -s` (`tools\nx_link.ps1`, wyjście na żywo na PC), awaryjnie zawsze plik
   `sdmc:/minisharpnx/log.txt` (dopisywany, `fflush` po każdym wpisie, `log.old.txt` powyżej 512 KB) – zrobione.
 
+- 2026-12-08: **CI**: przy każdym pushu tylko testy PC; `.nro` i wydanie `build-<nr>` tylko z `[release]` w opisie
+  commita na `main` albo ręcznie („Run workflow”). **Sprawdzian na prawdziwej bibliotece C# (A\*)** – zatwierdzony jako następny krok.
+
 ## Do decyzji użytkownika
 - (nic otwartego)
+
+## Stan na koniec sesji 2026-12-08
+- N1.10 `Directory`/`Path` zrobione (`lib/file.c`: natywne + tekst C# `FILE_SRC` z `SearchOption` i przeciążeniami).
+- Testy wybiórcze: `tools\test.ps1 'paths|bajty'` (zmienna `ONLY` w `tests/run_tests.sh`, kawałki nazw rozdzielone `|`);
+  przed commitem zawsze pełny przebieg.
 
 ## Stan na koniec sesji 2026-12-07 (notatka dla następnej sesji)
 - Repo `D:\Programowanie\minisharpNx`, GitHub `MariuszOnik/minisharpNX`.
@@ -183,7 +192,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-1. **N1.10** – biblioteka: `Directory`/`Path`.
+1. **Sprawdzian na prawdziwym kodzie C#** (zatwierdzony 2026-12-08): wziąć gotową bibliotekę wyszukiwania ścieżek
+   (A*) w C#, uruchomić bez zmian i dopisać do N1 to, czego zabraknie.
 2. **N2** – grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 

@@ -669,7 +669,8 @@ static const struct { const char* pre; int k; } EX_MSGS[] = {
     {"SetCursorPosition(", EXK_ARGRANGE}, {"StartCoroutine(null)", EXK_ARGNULL}, {"StopCoroutine(null)", EXK_ARGNULL},
     {"Could not find file ", EXK_FILENOTFOUND}, {"Could not find a part of the path ", EXK_DIRNOTFOUND},
     {"Cannot read file ", EXK_IO}, {"Cannot write file ", EXK_IO}, {"Cannot delete file ", EXK_IO},
-    {"Cannot create directory ", EXK_IO}, {"Cannot delete directory ", EXK_IO}, {"Value cannot be null. ", EXK_ARGNULL}, {"The path is empty. ", EXK_ARG},
+    {"Cannot create directory ", EXK_IO}, {"Cannot delete directory ", EXK_IO},
+    {"The file '", EXK_IO}, {"Cannot create '", EXK_IO}, {"Cannot move ", EXK_IO}, {"Value cannot be null. ", EXK_ARGNULL}, {"The path is empty. ", EXK_ARG},
 };
 static int ex_kind(const char* m) {
     if (!strncmp(m, "index ", 6)) return strstr(m, "outside the list") ? EXK_ARGRANGE : EXK_INDEX;

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <ctype.h>
 #include <sys/stat.h>
 #include <dirent.h>
 #ifdef _WIN32
@@ -248,6 +249,284 @@ static Value n_dirdelete(VM* vm, Value* a) {
     return vnone();
 }
 
+/* ---------- Directory: listing, deleting with everything inside, moving; File.Copy / File.Move ---------- */
+
+/* a search pattern as in .NET: '*' = any characters, '?' = one character; letters without regard to case
+   (as on Windows and on the Switch's FAT card); "*.*" is everything (also names without a dot) */
+static int glob_match(const char* p, const char* s) {
+    while (*p) {
+        if (*p == '*') {
+            while (*p == '*') p++;
+            if (!*p) return 1;
+            for (; *s; s++) if (glob_match(p, s)) return 1;
+            return 0;
+        }
+        if (!*s) return 0;
+        if (*p == '?') {                                        /* one character = one UTF-8 sequence */
+            s++;
+            while (((unsigned char)*s & 0xC0) == 0x80) s++;
+            p++;
+            continue;
+        }
+        unsigned char a = (unsigned char)*p, b = (unsigned char)*s;
+        if (a < 128 && b < 128 ? tolower(a) != tolower(b) : a != b) return 0;
+        p++; s++;
+    }
+    return !*s;
+}
+
+static int is_sep(char ch) { return ch == '/' || ch == '\\'; }
+
+static int cmp_str(const void* a, const void* b) { return strcmp(*(char* const*)a, *(char* const*)b); }
+
+/* the names in folder `name` (kind 0: files, 1: folders) matching the pattern, sorted (ordinal, the same order
+   everywhere; .NET does not promise one), each as path + '/' + name, the way .NET gives them */
+static Value n_dirlist(VM* vm, Value* a) {
+    char full[600];
+    const char* name = path_arg(vm, a[0], full, sizeof full);
+    if (!name) return vnone();
+    if (a[1].t != V_OBJ) { ms_vm_fail(vm, "Value cannot be null. (Parameter 'searchPattern')"); return vnone(); }
+    const char* pat = vstr(a[1]);
+    if (!strcmp(pat, "*.*")) pat = "*";
+    int kind = a[2].as.i;
+    DIR* d = opendir(full);
+    if (!d) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", name); return vnone(); }
+    char** names = NULL; int n = 0, cap = 0;
+    struct dirent* e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || !glob_match(pat, e->d_name)) continue;
+        char p[900]; snprintf(p, sizeof p, "%s/%s", full, e->d_name);
+        if (is_dir(p) != (kind == 1)) continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 16;
+            char** nn = (char**)realloc(names, sizeof(char*) * (size_t)cap);
+            if (!nn) break;
+            names = nn;
+        }
+        size_t nl = strlen(name), el = strlen(e->d_name);
+        int sep = nl && !is_sep(name[nl - 1]);
+        char* s = (char*)malloc(nl + el + 2);
+        if (!s) break;
+        memcpy(s, name, nl); if (sep) s[nl] = '/';
+        memcpy(s + nl + sep, e->d_name, el + 1);
+        names[n++] = s;
+    }
+    closedir(d);
+    if (n > 1) qsort(names, (size_t)n, sizeof(char*), cmp_str);
+    Value arr = vm_make_array(vm, n);
+    if (arr.t != V_NULL) {
+        ms_vm_push_root(vm, arr);
+        for (int i = 0; i < n; i++) {
+            Value s = vm_make_string(vm, names[i], (int)strlen(names[i]));
+            if (s.t == V_NULL) { arr = vnone(); break; }
+            ((ObjArray*)arr.as.o)->items[i] = s;
+        }
+        ms_vm_pop_root(vm);
+    }
+    for (int i = 0; i < n; i++) free(names[i]);
+    free(names);
+    if (arr.t == V_NULL) ms_vm_fail(vm, "out of memory");
+    return arr;
+}
+
+/* a folder with everything in it; 0 on failure */
+static int remove_tree(const char* p) {
+    DIR* d = opendir(p);
+    if (!d) return 0;
+    struct dirent* e; int ok = 1;
+    while (ok && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char c[900]; snprintf(c, sizeof c, "%s/%s", p, e->d_name);
+        ok = is_dir(c) ? remove_tree(c) : remove(c) == 0;
+    }
+    closedir(d);
+    return ok && RMDIR(p) == 0;
+}
+
+/* Directory.Delete(path, recursive): with true also everything inside */
+static Value n_dirdelete2(VM* vm, Value* a) {
+    if (!a[1].as.i) return n_dirdelete(vm, a);
+    char full[600];
+    const char* name = path_arg(vm, a[0], full, sizeof full);
+    if (!name) return vnone();
+    if (!is_dir(full)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", name); return vnone(); }
+    if (!remove_tree(full)) ms_vm_fail(vm, "Cannot delete directory '%.150s'.", name);
+    return vnone();
+}
+
+/* source and destination of Copy / Move; 0 after reporting the error */
+static int two_paths(VM* vm, Value* a, char* src, char* dst, const char** sn, const char** dn) {
+    if (a[0].t != V_OBJ) { ms_vm_fail(vm, "Value cannot be null. (Parameter 'sourceFileName')"); return 0; }
+    if (a[1].t != V_OBJ) { ms_vm_fail(vm, "Value cannot be null. (Parameter 'destFileName')"); return 0; }
+    *sn = vstr(a[0]); *dn = vstr(a[1]);
+    if (!**sn || !**dn) { ms_vm_fail(vm, "The path is empty. (Parameter 'path')"); return 0; }
+    lib_path(*sn, src, 600); lib_path(*dn, dst, 600);
+    return 1;
+}
+
+static Value file_copy(VM* vm, Value* a, int overwrite) {
+    char src[600], dst[600]; const char *sn, *dn;
+    if (!two_paths(vm, a, src, dst, &sn, &dn)) return vnone();
+    if (!is_file(src)) { open_fail(vm, sn, src, 0); return vnone(); }
+    if (!parent_exists(dst)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", dn); return vnone(); }
+    if (is_dir(dst)) { ms_vm_fail(vm, "Cannot write file '%.150s': it is a folder.", dn); return vnone(); }
+    if (!overwrite && is_file(dst)) { ms_vm_fail(vm, "The file '%.150s' already exists.", dn); return vnone(); }
+    long n;
+    char* buf = read_all(vm, a[0], &n);
+    if (!buf) return vnone();
+    write_all(vm, a[1], buf, (size_t)n, "wb");
+    free(buf);
+    return vnone();
+}
+static Value n_filecopy2(VM* vm, Value* a) { return file_copy(vm, a, 0); }
+static Value n_filecopy3(VM* vm, Value* a) { return file_copy(vm, a, a[2].as.i); }
+
+static Value n_filemove(VM* vm, Value* a) {
+    char src[600], dst[600]; const char *sn, *dn;
+    if (!two_paths(vm, a, src, dst, &sn, &dn)) return vnone();
+    if (!is_file(src)) { open_fail(vm, sn, src, 0); return vnone(); }
+    if (!parent_exists(dst)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", dn); return vnone(); }
+    if (is_file(dst) || is_dir(dst)) { ms_vm_fail(vm, "Cannot create '%.150s' because a file or directory with the same name already exists.", dn); return vnone(); }
+    if (rename(src, dst)) ms_vm_fail(vm, "Cannot move file '%.150s'.", sn);
+    return vnone();
+}
+
+static Value n_dirmove(VM* vm, Value* a) {
+    char src[600], dst[600]; const char *sn, *dn;
+    if (!two_paths(vm, a, src, dst, &sn, &dn)) return vnone();
+    if (!is_dir(src)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", sn); return vnone(); }
+    if (!parent_exists(dst)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", dn); return vnone(); }
+    if (is_file(dst) || is_dir(dst)) { ms_vm_fail(vm, "Cannot create '%.150s' because a file or directory with the same name already exists.", dn); return vnone(); }
+    if (rename(src, dst)) ms_vm_fail(vm, "Cannot move directory '%.150s'.", sn);
+    return vnone();
+}
+
+/* ---------- Path: only text, nothing is read from the card. Separators: '/' and '\\' are both read,
+   '/' is written (Path.DirectorySeparatorChar = '/', as on Linux and on the Switch) ---------- */
+
+static Value str_or_fail(VM* vm, const char* s, int len) {
+    Value v = vm_make_string(vm, s, len);
+    if (v.t == V_NULL) ms_vm_fail(vm, "out of memory");
+    return v;
+}
+/* rooted: starts with a separator, or a drive / device before the first separator ("C:", "sdmc:/") */
+static int path_rooted(const char* s) {
+    if (is_sep(s[0])) return 1;
+    for (; *s && !is_sep(*s); s++) if (*s == ':') return 1;
+    return 0;
+}
+/* where the file name starts: after the last separator (or a drive's ':') */
+static int name_start(const char* s) {
+    int st = 0;
+    for (int i = 0; s[i]; i++) if (is_sep(s[i]) || s[i] == ':') st = i + 1;
+    return st;
+}
+/* the extension's '.' in the file name, -1 if none */
+static int ext_pos(const char* s) {
+    int st = name_start(s), pos = -1;
+    for (int i = st; s[i]; i++) if (s[i] == '.') pos = i;
+    return pos;
+}
+
+/* Combine (rooted part starts again; null is an error) and Join (only glues; null = "") */
+static Value path_glue(VM* vm, Value* parts, int n, int combine, int fromArray) {
+    size_t total = 1;
+    for (int i = 0; i < n; i++) {
+        if (parts[i].t != V_OBJ) {
+            if (!combine) continue;
+            if (fromArray) ms_vm_fail(vm, "Value cannot be null. (Parameter 'paths')");
+            else ms_vm_fail(vm, "Value cannot be null. (Parameter 'path%d')", i + 1);
+            return vnone();
+        }
+        total += strlen(vstr(parts[i])) + 1;
+    }
+    char* buf = (char*)malloc(total);
+    if (!buf) { ms_vm_fail(vm, "out of memory"); return vnone(); }
+    size_t o = 0;
+    for (int i = 0; i < n; i++) {
+        const char* s = vstr(parts[i]);
+        if (!*s) continue;
+        if (combine && path_rooted(s)) o = 0;
+        else if (o && !is_sep(buf[o - 1]) && !is_sep(s[0])) buf[o++] = '/';
+        size_t l = strlen(s);
+        memcpy(buf + o, s, l); o += l;
+    }
+    Value r = str_or_fail(vm, buf, (int)o);
+    free(buf);
+    return r;
+}
+static Value n_combine2(VM* vm, Value* a) { return path_glue(vm, a, 2, 1, 0); }
+static Value n_combine3(VM* vm, Value* a) { return path_glue(vm, a, 3, 1, 0); }
+static Value n_combine4(VM* vm, Value* a) { return path_glue(vm, a, 4, 1, 0); }
+static Value n_combinearr(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) { ms_vm_fail(vm, "Value cannot be null. (Parameter 'paths')"); return vnone(); }
+    ObjArray* arr = (ObjArray*)a[0].as.o;
+    return path_glue(vm, arr->items, arr->len, 1, 1);
+}
+static Value n_join2(VM* vm, Value* a) { return path_glue(vm, a, 2, 0, 0); }
+static Value n_join3(VM* vm, Value* a) { return path_glue(vm, a, 3, 0, 0); }
+
+static Value n_getfilename(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) return vnone();
+    const char* s = vstr(a[0]); int st = name_start(s);
+    return str_or_fail(vm, s + st, (int)strlen(s) - st);
+}
+static Value n_getfilenamenoext(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) return vnone();
+    const char* s = vstr(a[0]); int st = name_start(s), e = ext_pos(s);
+    return str_or_fail(vm, s + st, (e < 0 ? (int)strlen(s) : e) - st);
+}
+/* with the dot (".txt"); "" without an extension or when the name ends with a dot */
+static Value n_getextension(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) return vnone();
+    const char* s = vstr(a[0]); int e = ext_pos(s), len = (int)strlen(s);
+    if (e < 0 || e == len - 1) return str_or_fail(vm, "", 0);
+    return str_or_fail(vm, s + e, len - e);
+}
+static Value n_hasextension(VM* vm, Value* a) {
+    (void)vm;
+    if (a[0].t != V_OBJ) return vbool(0);
+    const char* s = vstr(a[0]); int e = ext_pos(s);
+    return vbool(e >= 0 && s[e + 1]);
+}
+static Value n_ispathrooted(VM* vm, Value* a) { (void)vm; return vbool(a[0].t == V_OBJ && path_rooted(vstr(a[0]))); }
+
+/* the length of the root: "/" 1, "C:" 2, "C:/" and "sdmc:/" with the separator, otherwise 0 */
+static int root_len(const char* s) {
+    if (is_sep(s[0])) return 1;
+    for (int i = 0; s[i] && !is_sep(s[i]); i++)
+        if (s[i] == ':') return i + 1 + (is_sep(s[i + 1]) ? 1 : 0);
+    return 0;
+}
+/* as .NET: null for null, "" and a root alone; "" for a bare name; separators before the name are dropped */
+static Value n_getdirectoryname(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) return vnone();
+    const char* s = vstr(a[0]);
+    int root = root_len(s), end = (int)strlen(s);
+    if (end <= root) return vnone();
+    while (end > root && !is_sep(s[--end])) {}
+    while (end > root && is_sep(s[end - 1])) end--;
+    return str_or_fail(vm, s, end);
+}
+/* ChangeExtension(path, ".bak" / "bak"); null takes the extension away, "" leaves the dot */
+static Value n_changeextension(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) return vnone();
+    const char* s = vstr(a[0]);
+    int e = ext_pos(s), base = e < 0 ? (int)strlen(s) : e;
+    if (a[1].t != V_OBJ) return str_or_fail(vm, s, base);
+    const char* x = vstr(a[1]);
+    size_t xl = strlen(x);
+    int dot = !xl || x[0] != '.';
+    char* buf = (char*)malloc((size_t)base + xl + 2);
+    if (!buf) { ms_vm_fail(vm, "out of memory"); return vnone(); }
+    memcpy(buf, s, (size_t)base);
+    if (dot) buf[base] = '.';
+    memcpy(buf + base + dot, x, xl);
+    Value r = str_or_fail(vm, buf, base + dot + (int)xl);
+    free(buf);
+    return r;
+}
+
 static const NativeDef file[] = {
     {"File", "ReadAllBytes", 1, {S}, BA, n_readallbytes},
     {"File", "ReadAllText", 1, {S}, S, n_readalltext},
@@ -261,5 +540,66 @@ static const NativeDef file[] = {
     {"Directory", "Exists", 1, {S}, B, n_direxists},
     {"Directory", "CreateDirectory", 1, {S}, VD, n_dircreate},
     {"Directory", "Delete", 1, {S}, VD, n_dirdelete},
+    {"Directory", "Delete", 2, {S, B}, VD, n_dirdelete2},
+    {"Directory", "Move", 2, {S, S}, VD, n_dirmove},
+    {"Directory", "__List", 3, {S, S, I}, SA, n_dirlist},
+    {"File", "Copy", 2, {S, S}, VD, n_filecopy2},
+    {"File", "Copy", 3, {S, S, B}, VD, n_filecopy3},
+    {"File", "Move", 2, {S, S}, VD, n_filemove},
+    {"Path", "Combine", 2, {S, S}, S, n_combine2},
+    {"Path", "Combine", 3, {S, S, S}, S, n_combine3},
+    {"Path", "Combine", 4, {S, S, S, S}, S, n_combine4},
+    {"Path", "Combine", 1, {SA}, S, n_combinearr},
+    {"Path", "Join", 2, {S, S}, S, n_join2},
+    {"Path", "Join", 3, {S, S, S}, S, n_join3},
+    {"Path", "GetFileName", 1, {S}, S, n_getfilename},
+    {"Path", "GetFileNameWithoutExtension", 1, {S}, S, n_getfilenamenoext},
+    {"Path", "GetExtension", 1, {S}, S, n_getextension},
+    {"Path", "GetDirectoryName", 1, {S}, S, n_getdirectoryname},
+    {"Path", "ChangeExtension", 2, {S, S}, S, n_changeextension},
+    {"Path", "HasExtension", 1, {S}, B, n_hasextension},
+    {"Path", "IsPathRooted", 1, {S}, B, n_ispathrooted},
 };
-void lib_register_file(void) { MS_REGISTER(file); }
+
+/* What is easier in MiniSharp: SearchOption, the GetFiles / GetDirectories overloads (AllDirectories walks the
+ * folders: the files of a folder first, then its subfolders, in name order), Enumerate* (the same arrays) and the
+ * separator constants. A source class named like a built-in class extends it (builtin_fallback, lang/comp_types.c). */
+static const char FILE_SRC[] =
+    "enum SearchOption { TopDirectoryOnly, AllDirectories }\n"
+    "static class Directory\n"
+    "{\n"
+    "    public static string[] GetFiles(string path) => Directory.__List(path, \"*\", 0);\n"
+    "    public static string[] GetFiles(string path, string searchPattern) => Directory.__List(path, searchPattern, 0);\n"
+    "    public static string[] GetFiles(string path, string searchPattern, SearchOption searchOption) => Directory.__Find(path, searchPattern, searchOption, 0);\n"
+    "    public static string[] GetDirectories(string path) => Directory.__List(path, \"*\", 1);\n"
+    "    public static string[] GetDirectories(string path, string searchPattern) => Directory.__List(path, searchPattern, 1);\n"
+    "    public static string[] GetDirectories(string path, string searchPattern, SearchOption searchOption) => Directory.__Find(path, searchPattern, searchOption, 1);\n"
+    "    public static IEnumerable<string> EnumerateFiles(string path) => GetFiles(path);\n"
+    "    public static IEnumerable<string> EnumerateFiles(string path, string searchPattern) => GetFiles(path, searchPattern);\n"
+    "    public static IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption) => GetFiles(path, searchPattern, searchOption);\n"
+    "    public static IEnumerable<string> EnumerateDirectories(string path) => GetDirectories(path);\n"
+    "    public static IEnumerable<string> EnumerateDirectories(string path, string searchPattern) => GetDirectories(path, searchPattern);\n"
+    "    public static IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption) => GetDirectories(path, searchPattern, searchOption);\n"
+    "    static string[] __Find(string path, string pattern, SearchOption option, int kind)\n"
+    "    {\n"
+    "        if (option != SearchOption.AllDirectories) return Directory.__List(path, pattern, kind);\n"
+    "        List<string> all = new List<string>();\n"
+    "        Directory.__Walk(path, pattern, kind, all);\n"
+    "        string[] r = new string[all.Count];\n"
+    "        for (int i = 0; i < r.Length; i++) r[i] = all[i];\n"
+    "        return r;\n"
+    "    }\n"
+    "    static void __Walk(string path, string pattern, int kind, List<string> all)\n"
+    "    {\n"
+    "        foreach (string f in Directory.__List(path, pattern, kind)) all.Add(f);\n"
+    "        foreach (string d in Directory.__List(path, \"*\", 1)) Directory.__Walk(d, pattern, kind, all);\n"
+    "    }\n"
+    "}\n"
+    "static class Path\n"
+    "{\n"
+    "    public const char DirectorySeparatorChar = '/';\n"
+    "    public const char AltDirectorySeparatorChar = '\\\\';\n"
+    "    public const char VolumeSeparatorChar = ':';\n"
+    "}\n";
+
+void lib_register_file(void) { MS_REGISTER(file); ms_register_source(FILE_SRC); }
