@@ -32,6 +32,12 @@ class Program
     const int PARTER = 7, PIETRO = 21, DACH = 35, AUTA = 42;     // pierwsze komorki grup: 14 parterow, 14 pieter, 7 dachow
     const int PIETRO_WYS = 36;                                  // o tyle pikseli wyzej stoi kazde kolejne pietro
 
+    // Pudelka do sortowania musza obejmowac obrazki: kafelek z arkusza to gruba plyta (chodnik i ziemia, 34 px w dol),
+    // wiec jego pudelko siega od z = -PLYTA do 0 (wierzch). Plaskie pudelka (wysokosc 0) nie maja miedzy soba kolejnosci
+    // i sasiednie plyty raz sie przykrywaly, raz nie (miganie), a auto bywalo "pod droga".
+    const float PLYTA = 34f / PIETRO_WYS;
+    const float AUTO_R = 0.25f;  // pol szerokosci pudelka auta (obrazek auta ma ok. pol kafelka)
+
     const int N = 21;           // miasto N x N kafelkow, ulice co 5
     static IsoWorld swiat;
     static int arkusz;
@@ -90,14 +96,15 @@ class Program
 
     static void Podloga(int x, int y, int komorka)
     {
-        Zapisz(swiat.Add(x, y, 0, 1, 1, 0), komorka);
+        float drzewo = komorka == DRZEWO || komorka == TRAWA ? 1.3f : 0;     // drzewo wystaje nad plyte
+        Zapisz(swiat.Add(x, y, -PLYTA, 1, 1, PLYTA + drzewo), komorka);
     }
 
     static void Budynek(int x, int y)
     {
         int pietra = Random.Next(4);
         if (Random.Next(4) == 0) pietra += 2;                    // czasem wyzszy
-        IsoObject o = swiat.Add(x, y, 0, 1, 1, 1.5f + pietra + 0.6f);
+        IsoObject o = swiat.Add(x, y, -PLYTA, 1, 1, PLYTA + 1.5f + pietra + 0.6f);
         Kawalek k = Zapisz(o, PARTER + Random.Next(14));
         k.Pietra = pietra;
         k.Pietro = new int[pietra];
@@ -118,7 +125,7 @@ class Program
         if (a.Kierunek == 1) { a.X = linia + 0.7f; a.Y = gdzie + 0.5f; }
         if (a.Kierunek == 2) { a.X = gdzie + 0.5f; a.Y = linia + 0.7f; }
         if (a.Kierunek == 3) { a.X = linia + 0.3f; a.Y = gdzie + 0.5f; }
-        a.Cialo = swiat.Add(a.X - 0.18f, a.Y - 0.18f, 0, 0.36f, 0.36f, 0.5f, true);
+        a.Cialo = swiat.Add(a.X - AUTO_R, a.Y - AUTO_R, 0, 2 * AUTO_R, 2 * AUTO_R, 0.5f, true);
         Zapisz(a.Cialo, AUTA + a.Typ * 4 + a.Kierunek);
         auta.Add(a);
     }
@@ -175,7 +182,7 @@ class Program
             int iy = a.Kierunek % 2 == 0 ? (int)Mathf.Floor(a.Y) : kafel;
             Skrzyzowanie(a, ix, iy);
         }
-        a.Cialo.MoveTo(a.X - 0.18f, a.Y - 0.18f, 0);
+        a.Cialo.MoveTo(a.X - AUTO_R, a.Y - AUTO_R, 0);
     }
 
     static void Update()
@@ -224,7 +231,7 @@ class Program
             if (k.Komorka >= AUTA)
             {
                 // auto: srodek komorki (66, 61) to srodek kafelka
-                Vector2 c = swiat.ToScreen(o.X + 0.18f, o.Y + 0.18f, 0);
+                Vector2 c = swiat.ToScreen(o.X + AUTO_R, o.Y + AUTO_R, 0);
                 Rysuj(k.Komorka, c.x - 66 * z, c.y - 61 * z);
                 continue;
             }

@@ -371,3 +371,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-08 Przykład `Loch`: roguelike z liter na 1280×720 – pokoje i korytarze, pole widzenia z mgłą, 6 potworów zależnie od głębokości, mikstury/złoto/broń/zbroja, poziomy postaci, Amulet na poziomie 8, dźwięki z `Audio.Tone`, krzyżak/gałka/palec. Sprawdzony botem przez `--press` (runner zna teraz `ZL`/`ZR`).
 
 - 2026-12-08: asystent AI, krok 1 – HTTPS w Studio (`gui/http.cpp`, libcurl na PC i Switchu), klucz z `openai.key`, sprawdzian `MS_STUDIO_SCREEN=nettest`.
+- 2026-12-08: IsoMiastoGrafika – miganie kafelków i auta „pod drogą”: pudełka sortowania nie obejmowały obrazków (płyta kafelka 34 px w dół miała wysokość 0, płaskie pudełka nie mają między sobą kolejności). Teraz płyty od z = -34/36, drzewa 1.3 w górę, auto 0.5 kafelka; log diagnozy: 677 złych kolejności aut → 0, 110 zamian kafelków → 0. `iso_sort.c` = MiniSharp2 1:1.
