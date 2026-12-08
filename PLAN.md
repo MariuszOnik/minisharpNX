@@ -156,10 +156,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   (3) **napisy sortują się jak w C#** – według `CultureInfo.CurrentCulture` (język systemu, program może zmienić).
   Zrobione tego samego dnia (szczegóły w „Stan na koniec sesji”).
 
+- 2026-12-08: **liczby zawsze z kropką** (pisanie i `Parse`), niezależnie od `CultureInfo.CurrentCulture` – kultura
+  zmienia tylko kolejność napisów (w .NET pl-PL dałoby `1,5`). Następny krok: JSON.
+
 ## Do decyzji użytkownika
-- Liczby a kultura: w .NET `CurrentCulture = pl-PL` zmienia też liczby (`1,5`, `double.Parse("1.5")` rzuca wyjątek).
-  MiniSharp na razie zawsze pisze i czyta liczby z kropką (jak kultura niezmienna) – kultura wpływa tylko na kolejność
-  napisów. Zostawić tak (proponowane: bezpieczniej dla plików z danymi), czy liczby też według kultury?
+- (nic otwartego)
 
 ## Stan na koniec sesji 2026-12-08
 - N1.10 `Directory`/`Path` zrobione (`lib/file.c`: natywne + tekst C# `FILE_SRC` z `SearchOption` i przeciążeniami).

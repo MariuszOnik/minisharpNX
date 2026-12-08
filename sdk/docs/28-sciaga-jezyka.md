@@ -35,7 +35,7 @@ Napisy (`Sort()`, `OrderBy`, `CompareTo`, `string.Compare`) porządkuje się jak
 `CultureInfo.CurrentCulture` – na start to język systemu (Windows, a na Switchu język konsoli; Switch nie ma
 polskiego, więc tam domyślnie `ła` < `lis` jak po angielsku). Polska kolejność (`a` < `az` < `ą`):
 
-```csharp
+```text
 using System.Globalization;
 CultureInfo.CurrentCulture = new CultureInfo("pl-PL");   // albo CultureInfo.InvariantCulture
 ```
