@@ -89,12 +89,14 @@ public:
 	// MiniSharpNX: typing from the on-screen keyboard (gui/oskbd), without ImGui focus on the editor
 	inline void TypeCharacter(ImWchar aChar) { if (!mReadOnly) { EnterCharacter(aChar, false); EnsureCursorVisible(); } }
 	inline void TypeBackspace() { if (!mReadOnly) { Backspace(); EnsureCursorVisible(); } }
-	inline void TypeMove(int aDx, int aDy)
+	inline void TypeMove(int aDx, int aDy, bool aSelect = false)
 	{
-		if (aDx < 0) MoveLeft(); else if (aDx > 0) MoveRight();
-		if (aDy < 0) MoveUp(); else if (aDy > 0) MoveDown();
+		if (aDx < 0) MoveLeft(aSelect); else if (aDx > 0) MoveRight(aSelect);
+		if (aDy < 0) MoveUp(1, aSelect); else if (aDy > 0) MoveDown(1, aSelect);
 		EnsureCursorVisible();
 	}
+	// MiniSharpNX: true = a finger dragged over the code selects text (false: it scrolls)
+	bool mTouchSelect = false;
 
 	void SetText(const std::string& aText);
 	std::string GetText() const;

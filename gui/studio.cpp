@@ -310,6 +310,8 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 Osk g_osk;
 bool g_help;
 bool g_openMenu;                        /* open Menu in the next frame */
+bool g_select;                          /* selecting: a finger drag and the D-pad select text instead of scrolling / moving */
+float g_fps = 60;
 
 /* ---------- zoom: the size of all text, kept in <appDir>/studio.cfg ---------- */
 int g_zoom = 24, g_zoomWanted = 24;     /* font pixels; A- / A+ change g_zoomWanted, the loop rebuilds the font */
@@ -352,7 +354,7 @@ void osk_events() {
             while (*t) { unsigned int c; t += ImTextCharFromUtf8(&c, t, nullptr); g_ed.TypeCharacter((ImWchar)c); }
         } else if (e.kind == OSK_BACKSPACE) g_ed.TypeBackspace();
         else if (e.kind == OSK_ENTER) g_ed.TypeCharacter('\n');
-        else g_ed.TypeMove(e.dx, e.dy);
+        else g_ed.TypeMove(e.dx, e.dy, g_select);
     }
     g_osk.events.clear();
 }
@@ -414,6 +416,17 @@ bool frame_ui() {
     if (B("Zapisz")) save();
     if (B("Cofnij")) g_ed.Undo();
     if (B("Ponów")) g_ed.Redo();
+    /* selecting text: a finger drag over the code (and the D-pad) selects; Copy / Cut / Paste right next to it */
+    if (g_select) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.55f, 0.1f, 1));
+    bool selClicked = B(g_select ? "Zaznaczanie: tak" : "Zaznacz");
+    if (g_select) ImGui::PopStyleColor();
+    if (selClicked) g_select = !g_select;
+    if (g_select) {
+        if (B("Kopiuj")) { g_ed.Copy(); g_select = false; g_status = "skopiowano"; }
+        if (B("Wytnij")) { g_ed.Cut(); g_select = false; }
+        if (B("Wklej")) { g_ed.Paste(); g_select = false; }
+    }
+    g_ed.mTouchSelect = g_select;
     if (B(g_osk.visible ? "Schowaj klaw." : "Klawiatura")) g_osk.visible = !g_osk.visible;
     if (B(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
     if (B(" A- ")) g_zoomWanted = std::max(14, g_zoom - 2);
@@ -422,7 +435,7 @@ bool frame_ui() {
     ImGui::SameLine();
     ImGui::BeginGroup();
     ImGui::TextDisabled("%s%s", g_path.empty() ? "(brak pliku)" : g_path.c_str(), modified() ? " *" : "");
-    ImGui::TextDisabled("%s", g_status.c_str());
+    ImGui::TextDisabled("%s   %.0f kl/s", g_status.c_str(), g_fps);
     ImGui::EndGroup();
     /* Menu: the less frequent actions, two large buttons a row */
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, ImGui::GetMainViewport()->WorkSize.y * 0.85f));
@@ -556,6 +569,9 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     st.FrameRounding = 4; st.ChildRounding = 4; st.PopupRounding = 4;
     st.ScrollbarSize = 30; st.GrabMinSize = 40;     /* scroll bars for a finger */
     st.SelectableTextAlign = ImVec2(0, 0.5f);       /* tall list rows: the name in the middle */
+    st.TouchExtraPadding = ImVec2(4, 4);            /* a finger is less exact than a mouse */
+    io.MouseDoubleClickMaxDist = 30;                /* a double tap (selects a word in the code): two taps of a finger */
+    io.MouseDoubleClickTime = 0.45f;
     load_settings();
     build_fonts(g_zoom);
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
@@ -611,6 +627,9 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         ImGui::NewFrame();
         if (openMenu) { g_openMenu = true; openMenu = false; }
         if (frame_ui()) quit = true;
+        if (io.MouseDown[0] && io.MouseSource == ImGuiMouseSource_TouchScreen)   /* a dot where the finger is: the touch got here */
+            ImGui::GetForegroundDrawList()->AddCircleFilled(io.MousePos, 14, IM_COL32(255, 220, 80, 140), 20);
+        g_fps = g_fps * 0.95f + (io.DeltaTime > 0 ? 1.0f / io.DeltaTime : 60) * 0.05f;
         osk_events();
         ImGui::Render();
         SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);

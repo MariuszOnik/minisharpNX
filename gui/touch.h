@@ -21,7 +21,11 @@ inline void touch_scroll(bool horizontal = false) {
     auto set = [&](float v) { if (horizontal) ImGui::SetScrollX(v); else ImGui::SetScrollY(v); };
     if (io.MouseDown[0] && st->GetBool(idOwn)) {
         float d = horizontal ? io.MouseDelta.x : io.MouseDelta.y;
-        if (!st->GetBool(idOn) && ImGui::IsMouseDragging(0, 12.0f)) {   /* past the threshold: this is a scroll */
+        /* a scroll only after a clear move along the area's own direction: a finger always wobbles a little while
+           tapping, and that must stay a tap (a sideways wobble on the bar, a small one in a list) */
+        ImVec2 dd = ImGui::GetMouseDragDelta(0, 0.0f);
+        float along = std::fabs(horizontal ? dd.x : dd.y), across = std::fabs(horizontal ? dd.y : dd.x);
+        if (!st->GetBool(idOn) && along > 22.0f && along > across) {   /* past the threshold: this is a scroll */
             st->SetBool(idOn, true);
             if (ImGui::IsAnyItemActive()) ImGui::ClearActiveID();
         }
