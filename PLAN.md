@@ -276,7 +276,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    A = wciśnij; lekkie przyciąganie do środka najbliższego klawisza przy wolnym ruchu i rozpędzanie przy dłuższym
    wychyleniu (stałe do strojenia na konsoli); dotyk działa równolegle. Przyciski na start (do poprawy po testach):
    B Backspace, Y spacja, X warstwa, L/R kursor w tekście, ZR Enter, ZL schowaj/pokaż klawiaturę;
-   (c) pad i `Audio` dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
+   (c) pad i `Audio` dla gier.
+   **Zmiana 2026-12-08 (użytkownik): edytor od razu na Dear ImGui**, nie stary `app/`. Zrobione: **Studio**
+   (`gui/studio.cpp`, C++: ImGui 1.91.9b + backend SDL2/SDL_Renderer + `ImGuiColorTextEdit` (fork santaclose,
+   `std::regex` zamiast boost) + JetBrains Mono z polskimi literami) – lista programów/projektów, edytor C#, Run/Stop,
+   wynik i `Console.ReadLine` w panelu, nowy plik/projekt, skok do linii błędu, przycisk „Klawiatura” (swkbd).
+   Na PC `tools\studio.ps1`, na Switchu ekran startowy `.nro` (testy z pliku `auto` dalej tekstowo; gdy SDL padnie –
+   stare menu tekstowe). Sprawdzone: PC (Run + ReadLine), yuzu (ekran, dotyk). **Następne:** test na konsoli
+   (dotyk, pad, klawiatura USB), klawiatura ekranowa z kursorem-cieniem jako widżet ImGui, większe kontrolki pod palec,
+   potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
 3. **N3** – edytor (Dear ImGui); w nim też podpowiedzi elementów krotek (`lang/codeindex.c` czyta tekst, krotek jeszcze nie zna).
 
 ## Notatki techniczne z etapów (do zajrzenia przy pracy w danym miejscu)

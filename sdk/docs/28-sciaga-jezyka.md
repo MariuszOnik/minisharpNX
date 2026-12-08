@@ -112,7 +112,7 @@ FileStream  BinaryReader / BinaryWriter  StreamReader / StreamWriter  MemoryStre
 Png.Save("obraz.png", pikseleRgba, szer, wys)                               (rozdział 22)
 ```
 
-## JSON (zapis stanu gry)
+## JSON (zapis stanu gry, rozdział 29)
 
 ```text
 using System.Text.Json;   using System.Text.Json.Serialization;

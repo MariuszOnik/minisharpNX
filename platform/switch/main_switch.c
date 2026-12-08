@@ -21,6 +21,7 @@
 #include "project.h"
 #include "gfx.h"
 #include "files.h"
+#include "studio.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,6 +116,22 @@ static int ask_swkbd(char* out, size_t cap) {
     swkbdClose(&kbd);
     return R_SUCCEEDED(rc);
 }
+
+/* Studio (gui/studio.cpp): a line from the system keyboard, starting with what out holds */
+static int ask_text(const char* header, char* out, int cap) {
+    SwkbdConfig kbd;
+    if (R_FAILED(swkbdCreate(&kbd, 0))) return 0;
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetHeaderText(&kbd, header);
+    if (out[0]) swkbdConfigSetInitialText(&kbd, out);
+    char buf[1024];
+    Result rc = swkbdShow(&kbd, buf, sizeof buf);
+    swkbdClose(&kbd);
+    if (R_FAILED(rc)) return 0;
+    snprintf(out, cap, "%s", buf);
+    return 1;
+}
+static int quit_requested(void) { return !appletMainLoop(); }
 
 /* vm_call; Console.ReadLine reads g_in (tests) or asks with the system keyboard */
 static int call(VM* vm, int func) {
@@ -379,7 +396,6 @@ static void run_chosen(void) {
 
 int main(int argc, char** argv) {
     (void)argc; (void)argv;
-    consoleInit(NULL);
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&g_pad);
     g_boot = armGetSystemTick();
@@ -408,6 +424,22 @@ int main(int argc, char** argv) {
     ms_register_hook("Draw");
 
     FILE* autof = fopen(TESTS_DIR "/auto", "r");
+    if (!autof) {                                   /* Studio: the editor (SDL2 + Dear ImGui); the text menu if it fails */
+        StudioConfig cfg;
+        memset(&cfg, 0, sizeof cfg);
+        cfg.appDir = APP_DIR;
+        cfg.log = log_write;
+        cfg.fullscreen = 1;
+        cfg.stopPressed = stop_pressed;
+        cfg.quitRequested = quit_requested;
+        cfg.askText = ask_text;
+        log_write("studio: start\n");
+        int rc = studio_run(&cfg);
+        if (rc == 0) { log_close(); return 0; }
+        log_write("studio: SDL failed, the text menu instead\n");
+        lib_set_output(out_write);
+    }
+    consoleInit(NULL);
     if (autof) {                                    /* the emulator runs: the tests at once, then quit */
         fclose(autof);
         remove(TESTS_DIR "/auto");

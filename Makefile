@@ -39,7 +39,7 @@ CORE_OBJ := $(filter-out $(BUILD)/obj/platform/%,$(OBJ))
 UNIT_SRC := $(wildcard tests/unit/*.c)
 UNIT_BIN := $(UNIT_SRC:tests/unit/%.c=$(BUILD)/unit/%$(EXE))
 
-.PHONY: all test clean switch
+.PHONY: all test clean switch studio
 
 # Nintendo Switch (devkitPro): build/MiniSharpNX.nro; Makefile of the platform in platform/switch.
 switch:
@@ -60,6 +60,31 @@ $(BUILD)/unit/%$(EXE): tests/unit/%.c $(CORE_OBJ) $(HDR) | $(TMPDIR)
 
 $(TMPDIR):
 	@mkdir -p $@
+
+# MiniSharpNX Studio na PC (edytor jak na Switchu: Dear ImGui + SDL2): make studio -> build/studio(.exe)
+# SDL2 z msys64 (pacman -S mingw-w64-x86_64-SDL2) albo z systemu (Linux: libsdl2-dev).
+CXX      := g++
+SDL_CFLAGS ?= $(shell sdl2-config --cflags)
+SDL_LIBS   ?= -lSDL2
+GUI_INC  := -Igui -Igui/third_party/imgui -Igui/third_party/imgui/backends -Igui/third_party/textedit
+GUI_CPP  := gui/studio.cpp $(wildcard gui/third_party/imgui/*.cpp) gui/third_party/imgui/backends/imgui_impl_sdl2.cpp \
+            gui/third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp $(wildcard gui/third_party/textedit/*.cpp)
+GUI_OBJ  := $(GUI_CPP:%.cpp=$(BUILD)/obj/%.o) $(BUILD)/obj/platform/pc_studio/main_studio.o
+CXXFLAGS ?= -O2 -g -std=c++17
+STUDIO   := $(BUILD)/studio$(EXE)
+
+studio: $(STUDIO)
+
+$(STUDIO): $(GUI_OBJ) $(CORE_OBJ)
+	$(CXX) -o $@ $(GUI_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lm
+
+$(BUILD)/obj/gui/%.o: gui/%.cpp gui/studio.h | $(TMPDIR)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
+
+$(BUILD)/obj/platform/pc_studio/main_studio.o: platform/pc_studio/main_studio.c gui/studio.h $(HDR) | $(TMPDIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Igui -c -o $@ $<
 
 nothing:
 	@echo "Brak plikow .c w $(SRCDIRS) - nie ma czego budowac."

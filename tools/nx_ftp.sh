@@ -4,6 +4,7 @@
 #                                           ostatniego push do /minisharpnx/tests/ (push-all: wszystkie testy od nowa)
 #   sh tools/nx_ftp.sh pull   [host:port]   pobiera /minisharpnx/tests/out/ i log.txt do build/nxsd/ i porównuje wyniki
 #   sh tools/nx_ftp.sh log    [host:port]   tylko log.txt z konsoli (na ekran)
+#   sh tools/nx_ftp.sh nro    [host:port]   tylko build/MiniSharpNX.nro (bez testów, bez auto): po starcie od razu Studio
 # Między push a pull: zamknij ftpd i uruchom MiniSharpNX z Homebrew Menu (testy ruszą same i aplikacja się zamknie),
 # albo Homebrew Menu → Y i tools/nx_link.ps1 (to samo, z wyjściem na żywo na PC); potem znowu ftpd.
 cd "$(dirname "$0")/.."
@@ -12,6 +13,12 @@ U="ftp://$host"
 L=build/nxsd
 
 case $cmd in
+nro)    # tylko aplikacja (bez testów i bez pliku auto): po uruchomieniu od razu Studio
+    [ -f build/MiniSharpNX.nro ] || { echo "brak build/MiniSharpNX.nro (tools/nx_build.ps1)"; exit 1; }
+    curl --disable-epsv -s -S --ftp-create-dirs -T build/MiniSharpNX.nro "$U/switch/MiniSharpNX.nro" || exit 1
+    curl --disable-epsv -s -Q "DELE /minisharpnx/tests/auto" "$U/" > /dev/null 2>&1
+    echo "wgrano: /switch/MiniSharpNX.nro (bez testow)"
+    ;;
 push|push-all)
     [ -f build/MiniSharpNX.nro ] || { echo "brak build/MiniSharpNX.nro (tools/nx_build.ps1)"; exit 1; }
     rm -rf "$L"; mkdir -p "$L"

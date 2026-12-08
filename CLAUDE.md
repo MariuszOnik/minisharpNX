@@ -21,7 +21,7 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
 | MiniSharp2 (baza, tylko do odczytu) | `D:\Programowanie\minisharp2` |
 | MiniSharp v1 (źródło Audio, File, grafu Bolt, przykładów) | `D:\Programowanie\minisharp` |
 | Emulator | `D:\Programowanie\Yuzu Early\Windows-Yuzu-EA-4176\yuzu-windows-msvc-early-access\yuzu-cmd.exe`; karta SD: `%APPDATA%\yuzu\sdmc` |
-| devkitPro | `C:\devkitPro` (devkitA64, libnx; portlibs Switcha jeszcze puste – SDL2/mesa przez dkp-pacman w etapie N2) |
+| devkitPro | `C:\devkitPro` (devkitA64, libnx, `switch-sdl2` + mesa od 2026-12-08: `C:\devkitPro\msys2\usr\bin\pacman.exe -S switch-sdl2`) |
 
 ## Budowanie (Windows)
 - **PC (testy):** `powershell -ExecutionPolicy Bypass -File tools\test.ps1` (gcc z `C:\msys64\mingw64\bin`, log `build\test.log`).
@@ -33,6 +33,10 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
   (kultura niezmienna, UTF-8, bez ImplicitUsings; dokłada `global using System/Collections.Generic/Linq`, bo MiniSharp
   zna je bez `using`). `tools\net_survey.ps1` = wszystkie `tests/*.cs`, podsumowanie w `build\net\survey.txt`.
   Nowy test języka: najpierw sprawdź go w .NET, wtedy `expected/` to wynik z .NET, nie nasz.
+- **Studio na PC** (edytor jak na Switchu: `gui/studio.cpp`, Dear ImGui + SDL2 z msys64 `mingw-w64-x86_64-SDL2`):
+  `tools\studio.ps1` (buduje `build\studio.exe` przez `make studio` i uruchamia; folder programów `build\studio_home`),
+  `-NoRun` = tylko build. Biblioteki w `gui/third_party/` (README.txt: wersje), czcionka `gui/fonts/` (`.incbin`).
+  Wygląd sprawdzaj zrzutem okna: PowerShell `Drawing.Bitmap` + `CopyFromScreen` (FindWindow z `[NullString]::Value`).
 - **Switch:** `powershell -ExecutionPolicy Bypass -File tools\nx_build.ps1` → `build\MiniSharpNX.nro` (log `build\nx.log`).
 - **Testy w emulatorze:** `sh tools/nx_tests.sh prepare <sd>` (sd = `C:/Users/.../AppData/Roaming/yuzu/sdmc`),
   `yuzu-cmd.exe build\MiniSharpNX.nro` (plik `auto` = testy od razu i wyjście, ok. 1 min), `sh tools/nx_tests.sh compare <sd>`.
