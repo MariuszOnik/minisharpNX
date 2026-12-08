@@ -7,7 +7,10 @@
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
+#include "imgui_internal.h"     /* ImTextCharFromUtf8 */
 #include "TextEditor.h"
+#include "oskbd.h"
+#include "studio_help.h"
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -113,6 +116,7 @@ TextEditor* g_edp;                  /* made after ImGui::CreateContext (its cons
 std::string g_path;                 /* the open file ("" none) */
 int g_savedUndo;                    /* undo index when it was loaded or saved: different = changed */
 std::string g_status;
+bool g_showFiles = true, g_showOut = true;     /* the side panels; hidden = a narrow tab that opens them */
 
 bool modified() { return !g_path.empty() && g_ed.GetUndoIndex() != g_savedUndo; }
 void save() {
@@ -201,6 +205,7 @@ void after(int r) {
 
 void run_start() {
     if (g_path.empty() || running()) return;
+    g_showOut = true;
     save();
     g_out.clear();
     std::string root = g_cfg->appDir;
@@ -300,6 +305,63 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
     ImGui::SetClipboardText(old.c_str());
 }
 
+Osk g_osk;
+bool g_help;
+
+/* what the on-screen keyboard typed: into the Console.ReadLine line while a program waits, else into the editor */
+void osk_events() {
+    for (const OskEvent& e : g_osk.events) {
+        if (g_run.waiting) {
+            size_t n = strlen(g_input);
+            if (e.kind == OSK_TEXT && n + e.text.size() < sizeof g_input) strcat(g_input, e.text.c_str());
+            else if (e.kind == OSK_BACKSPACE && n) { do n--; while (n && ((unsigned char)g_input[n] & 0xC0) == 0x80); g_input[n] = 0; }
+            else if (e.kind == OSK_ENTER) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
+            continue;
+        }
+        if (g_path.empty() || g_help) continue;
+        if (e.kind == OSK_TEXT) {
+            const char* t = e.text.c_str();
+            while (*t) { unsigned int c; t += ImTextCharFromUtf8(&c, t, nullptr); g_ed.TypeCharacter((ImWchar)c); }
+        } else if (e.kind == OSK_BACKSPACE) g_ed.TypeBackspace();
+        else if (e.kind == OSK_ENTER) g_ed.TypeCharacter('\n');
+        else g_ed.TypeMove(e.dx, e.dy);
+    }
+    g_osk.events.clear();
+}
+
+/* a Help example: a copy in pomoc.cs next to the programs, opened in the editor */
+void try_example(const std::string& code) {
+    if (running()) return;
+    std::string p = std::string(g_cfg->appDir) + "/pomoc.cs";
+    if (modified()) save();
+    write_file(p, code);
+    rescan();
+    open_file(p);
+    g_help = false;
+    g_status = "przyklad z pomocy w pomoc.cs - Run uruchamia";
+}
+
+void output_ui(float h) {
+    ImGui::BeginChild("wynik", ImVec2(0, h), ImGuiChildFlags_Borders);
+    float inputH = g_run.waiting ? ImGui::GetFrameHeightWithSpacing() : 0;
+    ImGui::BeginChild("tekst", ImVec2(0, -inputH));
+    ImGui::TextUnformatted(g_out.c_str(), g_out.c_str() + g_out.size());
+    if (g_outScroll) { ImGui::SetScrollHereY(1.0f); g_outScroll = false; }
+    ImGui::EndChild();
+    if (g_run.waiting) {
+        if (g_focusInput && !g_osk.visible) { ImGui::SetKeyboardFocusHere(); g_focusInput = false; }
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * (g_cfg->askText ? 9 : 5));
+        bool enter = ImGui::InputText("##in", g_input, sizeof g_input, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (enter || ImGui::Button("Enter")) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
+        if (g_cfg->askText && g_run.waiting) {
+            ImGui::SameLine();
+            if (ImGui::Button("Systemowa")) { char t[512] = ""; if (g_cfg->askText("Console.ReadLine", t, sizeof t)) send_input(t); }
+        }
+    }
+    ImGui::EndChild();
+}
+
 bool frame_ui() {
     bool quit = false;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -313,9 +375,16 @@ bool frame_ui() {
     ImGui::SameLine(); if (ImGui::Button("Zapisz")) save();
     ImGui::SameLine(); if (ImGui::Button("Nowy plik")) { g_newName[0] = 0; g_newProject = false; ImGui::OpenPopup("nowy"); }
     ImGui::SameLine(); if (ImGui::Button("Nowy projekt")) { g_newName[0] = 0; g_newProject = true; ImGui::OpenPopup("nowy"); }
+    ImGui::SameLine(); if (ImGui::Button(g_osk.visible ? "Schowaj klawiature" : "Klawiatura")) g_osk.visible = !g_osk.visible;
     if (g_cfg->askText) {
         ImGui::SameLine();
-        if (ImGui::Button("Klawiatura")) { char t[1024]; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t); }
+        if (ImGui::Button("Systemowa")) { char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t); }
+    }
+    ImGui::SameLine(); if (ImGui::Button(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
+    ImGui::SameLine();
+    if (ImGui::Button(g_showFiles || g_showOut ? "Sam kod" : "Panele")) {   /* the code (and the keyboard) over the whole screen */
+        bool any = g_showFiles || g_showOut;
+        g_showFiles = g_showOut = !any;
     }
     ImGui::SameLine(); if (ImGui::Button("Wyjdz")) quit = true;
     ImGui::SameLine();
@@ -332,41 +401,47 @@ bool frame_ui() {
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) save();
     if (ImGui::IsKeyPressed(ImGuiKey_F5) && !running()) run_start();
 
-    float listW = ImGui::GetFontSize() * 11;
+    if (g_run.waiting) g_showOut = true;
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    /* the programs */
-    ImGui::BeginChild("pliki", ImVec2(listW, avail.y), ImGuiChildFlags_Borders);
-    if (ImGui::SmallButton("Odswiez")) rescan();
-    tree_ui(g_tree);
-    ImGui::EndChild();
+    /* the programs, or a narrow tab when they are hidden */
+    if (g_showFiles) {
+        ImGui::BeginChild("pliki", ImVec2(ImGui::GetFontSize() * 11, avail.y), ImGuiChildFlags_Borders);
+        if (ImGui::SmallButton("\xe2\x86\x90 schowaj")) g_showFiles = false;
+        ImGui::SameLine(); if (ImGui::SmallButton("Odswiez")) rescan();
+        tree_ui(g_tree);
+        ImGui::EndChild();
+    } else {
+        ImGui::BeginChild("pliki_tab", ImVec2(ImGui::GetFontSize() * 2.2f, avail.y), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+        if (ImGui::Button("\xe2\x86\x92", ImVec2(-1, ImGui::GetFontSize() * 3))) g_showFiles = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pliki");
+        ImGui::EndChild();
+    }
     ImGui::SameLine();
     /* the editor and the output */
     ImGui::BeginChild("prawa", ImVec2(0, avail.y));
-    float outH = avail.y * 0.32f;
-    if (!g_path.empty()) g_ed.Render("kod", false, ImVec2(0, avail.y - outH - ImGui::GetStyle().ItemSpacing.y), true);
-    else {
-        ImGui::BeginChild("kod0", ImVec2(0, avail.y - outH - ImGui::GetStyle().ItemSpacing.y), ImGuiChildFlags_Borders);
-        ImGui::TextWrapped("Wybierz program z listy po lewej albo utworz nowy.");
+    float sp = ImGui::GetStyle().ItemSpacing.y;
+    float kbH = g_osk.visible ? avail.y * 0.44f : 0;
+    float mainH = avail.y - (kbH > 0 ? kbH + sp : 0);
+    if (g_help) {
+        ImGui::BeginChild("pomoc", ImVec2(0, mainH));
+        help_ui(g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs", try_example);
         ImGui::EndChild();
-    }
-    ImGui::BeginChild("wynik", ImVec2(0, 0), ImGuiChildFlags_Borders);
-    float inputH = g_run.waiting ? ImGui::GetFrameHeightWithSpacing() : 0;
-    ImGui::BeginChild("tekst", ImVec2(0, -inputH));
-    ImGui::TextUnformatted(g_out.c_str(), g_out.c_str() + g_out.size());
-    if (g_outScroll) { ImGui::SetScrollHereY(1.0f); g_outScroll = false; }
-    ImGui::EndChild();
-    if (g_run.waiting) {
-        if (g_focusInput) { ImGui::SetKeyboardFocusHere(); g_focusInput = false; }
-        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * (g_cfg->askText ? 9 : 5));
-        bool enter = ImGui::InputText("##in", g_input, sizeof g_input, ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::SameLine();
-        if (enter || ImGui::Button("Enter")) { std::string l = g_input; g_input[0] = 0; send_input(l.c_str()); }
-        if (g_cfg->askText && g_run.waiting) {
-            ImGui::SameLine();
-            if (ImGui::Button("Klaw.")) { char t[512] = ""; if (g_cfg->askText("Console.ReadLine", t, sizeof t)) send_input(t); }
+    } else if (g_osk.visible && running()) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
+    else {
+        float tabH = ImGui::GetFrameHeight();       /* the console's tab: open / hide */
+        float outH = !g_showOut ? 0 : g_osk.visible ? mainH * 0.25f : mainH * 0.32f;
+        float edH = mainH - outH - tabH - sp * (g_showOut ? 2 : 1);
+        if (!g_path.empty()) g_ed.Render("kod", false, ImVec2(0, edH), true);
+        else {
+            ImGui::BeginChild("kod0", ImVec2(0, edH), ImGuiChildFlags_Borders);
+            ImGui::TextWrapped("Wybierz program z listy po lewej albo utworz nowy. Pomoc: przycisk Pomoc.");
+            ImGui::EndChild();
         }
+        if (ImGui::SmallButton(g_showOut ? "\xe2\x86\x93 Konsola (schowaj)" : "\xe2\x86\x91 Konsola")) g_showOut = !g_showOut;
+        if (!g_showOut && !g_out.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(jest wynik)"); }
+        if (g_showOut) output_ui(outH);
     }
-    ImGui::EndChild();
+    if (g_osk.visible) g_osk.Draw(ImGui::GetContentRegionAvail().x, kbH);
     ImGui::EndChild();
     ImGui::End();
     return quit;
@@ -380,7 +455,11 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     ms_set_clock(frame_millis);
     ms_set_interrupt(stop_pressed);
 
-    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+#ifdef __SWITCH__
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");     /* the touch screen works as the mouse */
+#else
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");     /* a laptop touchpad must not click by itself */
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
         if (cfg->log) { cfg->log("SDL_Init: "); cfg->log(SDL_GetError()); cfg->log("\n"); }
         return 1;
@@ -433,11 +512,21 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win)) quit = true;
         }
         if (cfg->quitRequested && cfg->quitRequested()) quit = true;
+        {   /* the on-screen keyboard reads the pad itself; ImGui's gamepad navigation only while it is hidden */
+            static Uint32 last = SDL_GetTicks();
+            Uint32 now = SDL_GetTicks();
+            float dt = (now - last) / 1000.0f; last = now;
+            if (dt > 0.1f) dt = 0.1f;
+            g_osk.Input(dt);
+            if (g_osk.visible) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+            else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+        }
         run_frame();
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
         if (frame_ui()) quit = true;
+        osk_events();
         ImGui::Render();
         SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
         SDL_SetRenderDrawColor(ren, 20, 22, 28, 255);

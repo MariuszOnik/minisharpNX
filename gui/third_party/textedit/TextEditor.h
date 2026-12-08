@@ -86,6 +86,16 @@ public:
 	inline bool CanRedo() const { return !mReadOnly && mUndoIndex < (int)mUndoBuffer.size(); };
 	inline int GetUndoIndex() const { return mUndoIndex; };
 
+	// MiniSharpNX: typing from the on-screen keyboard (gui/oskbd), without ImGui focus on the editor
+	inline void TypeCharacter(ImWchar aChar) { if (!mReadOnly) { EnterCharacter(aChar, false); EnsureCursorVisible(); } }
+	inline void TypeBackspace() { if (!mReadOnly) { Backspace(); EnsureCursorVisible(); } }
+	inline void TypeMove(int aDx, int aDy)
+	{
+		if (aDx < 0) MoveLeft(); else if (aDx > 0) MoveRight();
+		if (aDy < 0) MoveUp(); else if (aDy > 0) MoveDown();
+		EnsureCursorVisible();
+	}
+
 	void SetText(const std::string& aText);
 	std::string GetText() const;
 

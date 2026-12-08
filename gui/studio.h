@@ -12,6 +12,7 @@ extern "C" {
 typedef struct {
     const char* appDir;                 /* programs (*.cs) and projects (folders), e.g. sdmc:/minisharpnx */
     void (*log)(const char* s);         /* a copy of the program's output and of errors (log file), or NULL */
+    const char* docsDir;                /* the Help chapters (sdk/docs; Switch: romfs:/ in the .nro) */
     int fullscreen;                     /* 1 on the Switch (1280x720), 0 = a window on the PC */
     int (*stopPressed)(void);           /* the Stop buttons held while a long Main runs (Switch: + and -), or NULL */
     int (*quitRequested)(void);         /* the system asks the app to close (Switch: appletMainLoop() == 0), or NULL */

@@ -14,7 +14,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET   := MiniSharpNX
 # the core layers + this platform (file names must be unique across the folders: the objects go into one directory)
 MODDIRS  := modules $(patsubst $(TOPDIR)/%/,%,$(wildcard $(TOPDIR)/modules/*/))
-SOURCES  := lang lib graph app $(MODDIRS) platform/switch \n            gui gui/third_party/imgui gui/third_party/imgui/backends gui/third_party/textedit
+SOURCES  := lang lib graph app $(MODDIRS) platform/switch gui gui/third_party/imgui gui/third_party/imgui/backends gui/third_party/textedit
 BUILD    := build/objnx
 
 GIT_ID     ?= $(shell git -C $(TOPDIR) rev-parse --short HEAD 2>/dev/null)$(shell git -C $(TOPDIR) diff --quiet HEAD -- 2>/dev/null || echo +)
@@ -52,7 +52,7 @@ export INCLUDE  := $(foreach dir,$(SOURCES),-I$(TOPDIR)/$(dir)) \
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
 export APP_TITLE APP_AUTHOR APP_VERSION
-export NROFLAGS += --nacp=$(OUTPUT).nacp
+export NROFLAGS += --nacp=$(OUTPUT).nacp --romfsdir=$(TOPDIR)/sdk/docs
 ifneq ($(wildcard $(TOPDIR)/platform/switch/icon.jpg),)
 export NROFLAGS += --icon=$(TOPDIR)/platform/switch/icon.jpg
 else

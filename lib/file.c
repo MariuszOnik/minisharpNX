@@ -381,14 +381,50 @@ static Value file_copy(VM* vm, Value* a, int overwrite) {
 static Value n_filecopy2(VM* vm, Value* a) { return file_copy(vm, a, 0); }
 static Value n_filecopy3(VM* vm, Value* a) { return file_copy(vm, a, a[2].as.i); }
 
+/* a byte-for-byte copy of file src to dst (a new file); 1 = ok, on failure nothing is left at dst */
+static int copy_raw(const char* src, const char* dst) {
+    FILE* in = fopen(src, "rb");
+    if (!in) return 0;
+    FILE* out = fopen(dst, "wb");
+    if (!out) { fclose(in); return 0; }
+    char buf[16384]; size_t n; int ok = 1;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+    if (ferror(in)) ok = 0;
+    fclose(in);
+    if (fclose(out)) ok = 0;
+    if (!ok) remove(dst);
+    return ok;
+}
+
 static Value n_filemove(VM* vm, Value* a) {
     char src[600], dst[600]; const char *sn, *dn;
     if (!two_paths(vm, a, src, dst, &sn, &dn)) return vnone();
     if (!is_file(src)) { open_fail(vm, sn, src, 0); return vnone(); }
     if (!parent_exists(dst)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", dn); return vnone(); }
     if (is_file(dst) || is_dir(dst)) { ms_vm_fail(vm, "Cannot create '%.150s' because a file or directory with the same name already exists.", dn); return vnone(); }
-    if (rename(src, dst)) ms_vm_fail(vm, "Cannot move file '%.150s'.", sn);
+    if (!rename(src, dst)) return vnone();
+    /* rename can fail where a copy works (another drive, the yuzu emulator's SD card): copy, then delete the
+       original - as .NET's File.Move does between volumes */
+    if (!copy_raw(src, dst)) { ms_vm_fail(vm, "Cannot move file '%.150s'.", sn); return vnone(); }
+    if (remove(src)) { remove(dst); ms_vm_fail(vm, "Cannot move file '%.150s'.", sn); }
     return vnone();
+}
+
+/* folder src with everything in it copied to a new folder dst; 0 on failure */
+static int copy_tree(const char* src, const char* dst) {
+    if (MKDIR(dst)) return 0;
+    DIR* d = opendir(src);
+    if (!d) return 0;
+    struct dirent* e; int ok = 1;
+    while (ok && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char s[900], t[900];
+        snprintf(s, sizeof s, "%s/%s", src, e->d_name);
+        snprintf(t, sizeof t, "%s/%s", dst, e->d_name);
+        ok = is_dir(s) ? copy_tree(s, t) : copy_raw(s, t);
+    }
+    closedir(d);
+    return ok;
 }
 
 static Value n_dirmove(VM* vm, Value* a) {
@@ -397,7 +433,10 @@ static Value n_dirmove(VM* vm, Value* a) {
     if (!is_dir(src)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", sn); return vnone(); }
     if (!parent_exists(dst)) { ms_vm_fail(vm, "Could not find a part of the path '%.150s'.", dn); return vnone(); }
     if (is_file(dst) || is_dir(dst)) { ms_vm_fail(vm, "Cannot create '%.150s' because a file or directory with the same name already exists.", dn); return vnone(); }
-    if (rename(src, dst)) ms_vm_fail(vm, "Cannot move directory '%.150s'.", sn);
+    if (!rename(src, dst)) return vnone();
+    /* as File.Move: where rename fails (the yuzu emulator's SD card), copy everything, then delete the original */
+    if (!copy_tree(src, dst)) { remove_tree(dst); ms_vm_fail(vm, "Cannot move directory '%.150s'.", sn); return vnone(); }
+    if (!remove_tree(src)) ms_vm_fail(vm, "Cannot move directory '%.150s'.", sn);
     return vnone();
 }
 

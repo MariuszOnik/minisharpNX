@@ -40,5 +40,6 @@ int main(int argc, char** argv) {
     memset(&cfg, 0, sizeof cfg);
     cfg.appDir = dir;
     cfg.log = log_out;
+    cfg.docsDir = "sdk/docs";
     return studio_run(&cfg);
 }

@@ -67,7 +67,7 @@ CXX      := g++
 SDL_CFLAGS ?= $(shell sdl2-config --cflags)
 SDL_LIBS   ?= -lSDL2
 GUI_INC  := -Igui -Igui/third_party/imgui -Igui/third_party/imgui/backends -Igui/third_party/textedit
-GUI_CPP  := gui/studio.cpp $(wildcard gui/third_party/imgui/*.cpp) gui/third_party/imgui/backends/imgui_impl_sdl2.cpp \
+GUI_CPP  := $(wildcard gui/*.cpp) $(wildcard gui/third_party/imgui/*.cpp) gui/third_party/imgui/backends/imgui_impl_sdl2.cpp \
             gui/third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp $(wildcard gui/third_party/textedit/*.cpp)
 GUI_OBJ  := $(GUI_CPP:%.cpp=$(BUILD)/obj/%.o) $(BUILD)/obj/platform/pc_studio/main_studio.o
 CXXFLAGS ?= -O2 -g -std=c++17
@@ -78,7 +78,7 @@ studio: $(STUDIO)
 $(STUDIO): $(GUI_OBJ) $(CORE_OBJ)
 	$(CXX) -o $@ $(GUI_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lm
 
-$(BUILD)/obj/gui/%.o: gui/%.cpp gui/studio.h | $(TMPDIR)
+$(BUILD)/obj/gui/%.o: gui/%.cpp $(wildcard gui/*.h) gui/third_party/textedit/TextEditor.h | $(TMPDIR)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
 

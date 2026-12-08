@@ -430,6 +430,8 @@ int main(int argc, char** argv) {
         cfg.appDir = APP_DIR;
         cfg.log = log_write;
         cfg.fullscreen = 1;
+        cfg.docsDir = "romfs:/";          /* sdk/docs, built into the .nro (Makefile: --romfsdir) */
+        romfsInit();
         cfg.stopPressed = stop_pressed;
         cfg.quitRequested = quit_requested;
         cfg.askText = ask_text;
