@@ -292,6 +292,7 @@ int main(int argc, char** argv) {
     modules_register_all();
     ms_register_hook("Update");             /* the game loop is the host's: the language knows only Main */
     ms_register_hook("Draw");
+    ms_register_hook("OnGui");             /* Gui calls (no backend here: they do nothing) */
 
     char err[300];
     Project proj;                           /* stays empty for one file: project_map_error then does nothing */

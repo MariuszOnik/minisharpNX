@@ -152,6 +152,15 @@ App.Quit()       koniec programu (także START+SELECT)
 App.ShowButtons(false)  schowaj przyciski Stop i Konsola nad grą (Stop: + i − razem, Esc na PC)
 ```
 
+## Okna i przyciski programu (rozdział 33)
+```
+static void OnGui()        co klatkę, po Draw(); tu wszystkie Gui.*
+Gui.Okno("Nazwa")  Gui.Pasek("Nazwa", szer)  Gui.Szuflada("Nazwa", wys)  ...  Gui.Koniec()
+Gui.Przycisk("Zapisz")   v = Gui.Suwak("Skala", v, 0.25f, 4)   b = Gui.Zaznacz("Siatka", b)
+s = Gui.Tekst("Nazwa", s)   nr = Gui.Lista("Kolor", nr, nazwy)   Gui.Obrazek(img, 64)
+Gui.Napis("...")  Gui.Obok()  Gui.Linia()  Gui.ZajmujeDotyk()
+```
+
 ## Przydatne przy grach
 
 ```text

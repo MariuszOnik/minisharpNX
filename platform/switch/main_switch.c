@@ -467,6 +467,7 @@ int main(int argc, char** argv) {
     lib_set_output(out_write);
     ms_register_hook("Update");
     ms_register_hook("Draw");
+    ms_register_hook("OnGui");
 
     FILE* autof = fopen(TESTS_DIR "/auto", "r");
     if (!autof) {                                   /* Studio: the editor (SDL2 + Dear ImGui); the text menu if it fails */

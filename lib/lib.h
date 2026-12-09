@@ -32,6 +32,7 @@ void lib_register_format(void);    /* string.Format, x.ToString("F2"), {x:F2}, S
 void lib_register_collections(void); /* HashSet<T> (C# text, lib/collections.c) */
 void lib_register_json(void);       /* JsonSerializer, JsonSerializerOptions, JsonException (lib/json.c) */
 void lib_register_audio(void);      /* Audio, Wave (lib/audio.h: the host plays lib_audio_mix) */
+void lib_register_gui(void);        /* Gui: windows and buttons for programs (lib/gui.h: the host gives a backend) */
 void lib_register_all(void);
 /* List<T> and Dictionary<K,V> are part of the language (lang/vm.c), not of these tables. */
 

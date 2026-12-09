@@ -75,6 +75,9 @@ int lib_app_buttons_shown(void);
 /* for modules (e.g. iso): filled triangles in logical pixels of the selected screen, with Gfx.Alpha; rgb 0xRRGGBB */
 void lib_draw_triangles(const float* xy, int n, int rgb);
 
+/* the backend's number of a Gfx.LoadImage picture (for Gui.Obrazek), -1 = not a picture */
+int lib_image_backend_id(int picture);
+
 void lib_register_gfx(void);        /* Gfx, Color, Screen, Input, Btn, Time, App (lib_register_all calls it) */
 
 #endif

@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
     modules_register_all();
     ms_register_hook("Update");
     ms_register_hook("Draw");
+    ms_register_hook("OnGui");
     StudioConfig cfg;
     memset(&cfg, 0, sizeof cfg);
     cfg.appDir = dir;

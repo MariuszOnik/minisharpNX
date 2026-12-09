@@ -349,6 +349,8 @@ static Img* image_of(VM* vm, Value v, const char* what) {
     return &images[i - 1];
 }
 
+int lib_image_backend_id(int picture) { return picture >= 1 && picture <= nimages ? images[picture - 1].id : -1; }
+
 /* a part of a picture into the logical rectangle x, y, w, h (negative w / h mirror it) */
 static void d_image(Img* im, float sx, float sy, float sw, float sh, float x, float y, float w, float h, float angle) {
     View* v = cur_view();

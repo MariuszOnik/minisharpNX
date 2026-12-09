@@ -12,6 +12,7 @@
 #include "oskbd.h"
 #include "studio_help.h"
 #include "studio_game.h"
+#include "studio_gui.h"
 #include "touch.h"
 #include "http.h"
 #include "studio_iso.h"
@@ -366,7 +367,7 @@ void open_file(const std::string& p) {
 enum { PH_NONE, PH_MAIN, PH_FRAMES };
 struct Run {
     Program* p = nullptr; VM* vm = nullptr; Project proj{};
-    int mi = -1, up = -1, dr = -1, phase = PH_NONE, frame = 0, drawSteps = 0;
+    int mi = -1, up = -1, dr = -1, gu = -1 /* OnGui */, phase = PH_NONE, frame = 0, drawSteps = 0;
     bool waiting = false;           /* stopped in Console.ReadLine */
     std::string file;               /* the file whose errors move the editor's cursor */
 } g_run;
@@ -427,7 +428,7 @@ void after(int r) {
         return;
     }
     if (g_run.phase == PH_MAIN) {
-        if (g_run.up >= 0 || g_run.dr >= 0) { g_run.phase = PH_FRAMES; g_status = "gra dziala - Stop (albo + i - razem, Esc na PC)"; }
+        if (g_run.up >= 0 || g_run.dr >= 0 || g_run.gu >= 0) { g_run.phase = PH_FRAMES; g_status = "gra dziala - Stop (albo + i - razem, Esc na PC)"; }
         else run_end(nullptr);
     }
 }
@@ -455,8 +456,9 @@ void run_start() {
     int si = ms_entry(g_run.p, MS_ENTRY_STATIC_INIT);
     g_run.mi = ms_entry(g_run.p, MS_ENTRY_MAIN);
     g_run.up = ms_hook(g_run.p, "Update"); g_run.dr = ms_hook(g_run.p, "Draw");
+    g_run.gu = ms_hook(g_run.p, "OnGui");
     g_run.phase = PH_MAIN;
-    if (g_run.mi < 0 && g_run.up < 0 && g_run.dr < 0) {
+    if (g_run.mi < 0 && g_run.up < 0 && g_run.dr < 0 && g_run.gu < 0) {
         run_end("compile error: line 1: no entry point: add 'static void Main()', 'Update()' or 'Draw()'");
         return;
     }
@@ -801,30 +803,52 @@ void game_ui() {
     float s = std::min(sz.x / GAME_W, sz.y / GAME_H);           /* the whole game, centred */
     float ox = p.x + (sz.x - GAME_W * s) / 2, oy = p.y + (sz.y - GAME_H * s) / 2;
     game_render(dl, ox, oy, s, g_osk.font);
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { game_stop(); ImGui::End(); return; }
+    ImGui::End();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) { game_stop(); return; }   /* Esc in a Gui text field only leaves it */
+    bool shown = lib_app_buttons_shown() != 0;
+    float bw = ImGui::GetFontSize() * 5, bh = ImGui::GetFrameHeight() * 1.2f;
+    if (g_run.gu >= 0) {                /* the program's own windows (Gui.*), over its picture; the bar below Stop */
+        gui_frame_begin(ox, oy, s, shown ? std::max(0.0f, p.y + 6 + bh + 6 - oy) : 0);
+        int r = vm_call(g_run.vm, g_run.gu);
+        gui_frame_end();
+        if (r != 1) { after(r); return; }
+    }
     /* small buttons in the top right corner (a finger): Stop, the console; App.ShowButtons(false) hides both
        (Stop then: + and - held on the pad, Esc on a keyboard) */
-    bool shown = lib_app_buttons_shown() != 0;
     if (!shown) g_gameOut = false;
-    float bw = ImGui::GetFontSize() * 5, bh = ImGui::GetFrameHeight() * 1.2f;
+    /* in windows of their own, always in front of the program's Gui windows (a bar on the right would hide them);
+       only as large as the buttons, so the rest of the screen still reaches the program's windows */
+    ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse |
+                          ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus;
     if (shown) {
-        ImGui::SetCursorScreenPos(ImVec2(p.x + sz.x - bw * 2 - 12, p.y + 6));
+        ImGui::SetNextWindowPos(ImVec2(p.x + sz.x - 6, p.y + 6), ImGuiCond_Always, ImVec2(1, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::Begin("##gra_przyciski", nullptr, fl | ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::PopStyleVar();
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 0.8f));
         bool stop = ImGui::Button("Stop", ImVec2(bw, bh));
         ImGui::PopStyleColor();
-        if (stop) { game_stop(); ImGui::End(); return; }
+        if (stop) { ImGui::End(); game_stop(); return; }
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.25f, 0.35f, 0.8f));
         if (ImGui::Button(g_gameOut ? "Schowaj" : "Konsola", ImVec2(bw, bh))) g_gameOut = !g_gameOut;
         ImGui::PopStyleColor();
+        ImGui::End();
     }
     if (g_gameOut && running()) {       /* Console.WriteLine of the game, over its lower part */
-        ImGui::SetCursorScreenPos(ImVec2(p.x + 8, p.y + sz.y * 0.6f));
+        ImGui::SetNextWindowPos(ImVec2(p.x + 8, p.y + sz.y * 0.6f));
+        ImGui::SetNextWindowSize(ImVec2(sz.x - 16, sz.y * 0.4f - 8));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::Begin("##gra_konsola", nullptr, fl);
+        ImGui::PopStyleVar();
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0.7f));
         output_ui(sz.y * 0.4f - 8);
         ImGui::PopStyleColor();
+        ImGui::End();
     }
-    ImGui::End();
 }
 
 /* Menu over the whole screen: large tiles (the actions) and the files; it closes after an action */
@@ -1173,6 +1197,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
     game_init(ren);                     /* Gfx draws on the game screen (studio_game.cpp) */
+    gui_init(cfg->askText);             /* Gui.* of programs (studio_gui.cpp) */
     iso_editor_init(ren);
     ai_setup();
 #ifdef __SWITCH__
@@ -1257,6 +1282,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     if (modified()) save();
     ai_shutdown();
     delete g_edp; g_edp = nullptr;
+    gui_shutdown();
     game_shutdown();
     if (g_svc) { svc_free(g_svc); g_svc = nullptr; }
     ImGui_ImplSDLRenderer2_Shutdown();

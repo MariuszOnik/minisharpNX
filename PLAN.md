@@ -296,7 +296,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    - **Dane:** folder sprajtów + `iso.json` (z ekranu Sprajty iso / IsoObrys) = katalog obiektów.
      `mapa.json` = rzut + lista `{sprajt, komórka, x, y, z, skrypt, właściwości}`.
 
-   (1) [ ] **`Gui` – ImGui dla programów MiniSharp** (`edytor.Pomysly.md` pkt 6).
+   (1) [x] **`Gui` – ImGui dla programów MiniSharp** – zrobione 2026-12-09 na PC (zrzut Studio), `.nro` zbudowane.
+       Zmiana wobec planu: wywołania `Gui` tylko w nowym hooku **`static void OnGui()`** (co klatkę ekranu, po obrazie
+       z Draw) – `run_frame` woła Draw przed `ImGui::NewFrame` i nie w każdej klatce, więc okna z Draw by migały.
+       `Gui.Tekst` na Switchu = klawiatura systemu (swkbd), nie OSK Studio. Pliki: `lib/gui.c|h`, `gui/studio_gui.cpp|h`,
+       przykład `sdk/examples/Okienka`, rozdział 33, test `tests/gui_stub.cs`.
+       [ ] **do sprawdzenia na konsoli**: dotyk w pasku/szufladzie, przewijanie palcem, swkbd w `Gui.Tekst`, lista.
+       [ ] nawigacja padem po oknach Gui (np. `Gui.Pad(true)` = `NavEnableGamepad`; dziś pad idzie tylko do gry).
+       Pierwotny opis:
        - **API:** wąskie, w stylu C#, bez `ref`, wartość wraca z funkcji:
          `if (Gui.Okno("Mapa")) { if (Gui.Przycisk("Zapisz")) …; v = Gui.Suwak("Skala", v, 0.25f, 4); s = Gui.Tekst("Nazwa", s); Gui.Koniec(); }`.
          `Gui.Tekst` otwiera OSK, jak edytor Studio.

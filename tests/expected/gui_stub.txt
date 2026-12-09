@@ -1,0 +1,11 @@
+False
+False
+False
+False
+1.5
+3
+True
+mapa1
+2
+False
+ok

@@ -1,5 +1,6 @@
 /* MiniSharpNX Studio - the game screen (studio_game.h). */
 #include "studio_game.h"
+#include "studio_gui.h"
 #include <SDL.h>
 #include "imgui.h"
 #include "imgui_internal.h"     /* ImDrawList::_Data (the white pixel for plain triangles) */
@@ -208,9 +209,15 @@ uint32_t game_buttons(void) {
     return b;
 }
 
+void* game_texture(int id, int* w, int* h) {
+    if (id < 0 || id >= (int)g_tex.size() || !g_tex[id].t) return nullptr;
+    *w = g_tex[id].w; *h = g_tex[id].h;
+    return g_tex[id].t;
+}
+
 int game_touch(int* x, int* y) {
     ImGuiIO& io = ImGui::GetIO();
-    if (!io.MouseDown[0] || g_rs <= 0) return 0;
+    if (!io.MouseDown[0] || g_rs <= 0 || gui_touch_blocked()) return 0;   /* a touch on a Gui window is not the game's */
     float gx = (io.MousePos.x - g_rx) / g_rs, gy = (io.MousePos.y - g_ry) / g_rs;
     if (gx < 0 || gy < 0 || gx >= GAME_W || gy >= GAME_H) return 0;
     *x = (int)gx; *y = (int)gy;

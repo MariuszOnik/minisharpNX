@@ -67,6 +67,7 @@ const std::map<std::string, const char*> DESC = {
     {"Color", "Kolory do Gfx: gotowe nazwy (Color.Red) albo Color.Rgb(r, g, b)."},
     {"Btn", "Nazwy przycisków pada do Input: Btn.A, Btn.Left, Btn.ZL…"},
     {"Audio", "Dźwięk: efekty i muzyka z plików WAV / OGG, tony z kodu (Audio.Tone), głośność."},
+    {"Gui", "Okna, przyciski, suwaki i pola tekstu nad grą – wywołuj w static void OnGui() (rozdział 33)."},
     {"Wave", "Kształty tonu do Audio.Tone: Wave.Square, Sine, Triangle, Saw, Noise."},
     {"IsoWorld", "Świat izometryczny: dodawanie klocków, sortowanie głębokości (Sort), kamera, zoom, rysowanie (rozdział 30)."},
     {"IsoObject", "Klocek świata izometrycznego: pozycja X/Y/Z, rozmiar, MoveTo, kolor i Tag na Twoje dane."},

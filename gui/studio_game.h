@@ -23,6 +23,8 @@ void game_set_font(ImFont* font);       /* the font Gfx.TextWidth measures with 
    finger / the left mouse button is down inside the game rectangle given to the last game_render */
 uint32_t game_buttons(void);
 int game_touch(int* x, int* y);
+/* a Gfx.LoadImage picture as an SDL texture (for Gui.Obrazek), NULL = no such picture */
+void* game_texture(int id, int* w, int* h);
 enum { GAME_W = 1280, GAME_H = 720 };
 
 #endif
