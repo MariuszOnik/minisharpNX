@@ -284,9 +284,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   `sdk/examples/AnimacjeFT` (gra animacje krok po kroku ze zdarzeniami), `Gfx.MakeImage`/`Gfx.FreeImage`.
   Folder do skopiowania na kartę (USB, użytkownik): `build/karta/` (switch/MiniSharpNX.nro + minisharpnx/FT,
   AnimacjeFT, SprajtyFT/czytnik). Gotowy `FT/` leży tylko tam (poza repo).
-- **Teraz:** użytkownik odpala AnimacjeFT na Switchu; czasy w `sdmc:/minisharpnx/AnimacjeFT/czasy.txt` – pobrać FTP
-  (`curl --disable-epsv ftp://192.168.1.22:5000/minisharpnx/AnimacjeFT/czasy.txt`) i ocenić: czy rozpakowanie
-  animacji w grze (PC 40–125 ms) jest do przyjęcia, czy trzeba szybciej (np. dekoder `<zar>` w C).
+- **Pomiar na konsoli 2026-12-09** (AnimacjeFT działa, „super”): Switch ~7x wolniejszy niż PC. Otwarcie `.spr`
+  130–410 ms, animacja postaci 230–400 ms (rozpakowanie ~45 %, arkusz z mieszaniem warstw ~55 %), długa (22x8)
+  ~1,1 s; `MakeImage` 1–6 ms. Na ładowanie mapy / ekwipunek wystarczy; gdyby nie – dekoder `<zar>` + arkusz w C.
+  Kopiowanie na kartę: MTP tysięcy plików = godziny → paczki ZIP po 80 MB + `sdk/examples/Rozpakuj` na konsoli
+  (24 paczki, 3332 pliki, 175 s, 0 błędów). `Gui.Lista`: przewijanie palcem (touch_scroll) – do sprawdzenia.
 - Zdarzenia animacji (`FtFrame`: krok L/P −40/−41, trafienie −42, strzał −43 z (x,y,z) lufy, dźwięk −44,
   podniesienie −45): plik mówi KIEDY; JAKI dźwięk – gra (kroki wg podłoża, strzał wg broni) – mapowanie w kroku (7).
 - Stare (przed krokiem 5):

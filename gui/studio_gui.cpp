@@ -103,9 +103,26 @@ int b_text(const char* s, const char* value, char* out, int cap) {
     ImGui::SetNextItemWidth(item_width());
     return ImGui::InputText(s, out, cap);
 }
+/* a drop-down list; its items in a child with touch_scroll: a finger drag scrolls (and glides on) instead of choosing
+   the item under the finger when it is lifted (ImGui::Combo chose on release and closed) */
 int b_list(const char* s, int sel, const char* const* items, int n) {
     ImGui::SetNextItemWidth(item_width());
-    ImGui::Combo(s, &sel, items, n, 12);
+    const char* shown = sel >= 0 && sel < n ? items[sel] : "";
+    if (!ImGui::BeginCombo(s, shown, ImGuiComboFlags_HeightLargest)) return sel;
+    bool appearing = ImGui::IsWindowAppearing();
+    int vis = n < 12 ? n : 12;
+    float rowH = ImGui::GetTextLineHeightWithSpacing();
+    ImGui::BeginChild("##items", ImVec2(0, vis * rowH + ImGui::GetStyle().WindowPadding.y), 0);
+    touch_scroll();
+    for (int i = 0; i < n; i++) {
+        ImGui::PushID(i);
+        bool chosen = i == sel;
+        if (ImGui::Selectable(items[i], chosen)) { sel = i; ImGui::CloseCurrentPopup(); }
+        if (chosen && appearing) ImGui::SetScrollHereY(0.5f);   /* opened at the chosen item */
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+    ImGui::EndCombo();
     return sel;
 }
 int b_image(int img, float size) {
