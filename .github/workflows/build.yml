@@ -32,8 +32,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Buduj MiniSharpNX.nro
         run: |
-          # Studio (gui/) potrzebuje SDL2 dla Switcha; jeśli obraz już go ma, pacman nic nie robi
-          dkp-pacman -Sy --noconfirm --needed switch-sdl2
+          # Studio (gui/) potrzebuje SDL2 i curl (asystent AI) dla Switcha; jeśli obraz już go ma, pacman nic nie robi
+          dkp-pacman -Sy --noconfirm --needed switch-sdl2 switch-curl switch-zlib
           # numer buildu i commit w tytule (Homebrew Menu) i w menu aplikacji, żeby buildy dało się odróżnić
           make switch BUILD_NUM=${{ github.run_number }} GIT_ID=$(echo "$GITHUB_SHA" | cut -c1-7)
           cp build/MiniSharpNX.nro MiniSharpNX-${{ github.run_number }}.nro
