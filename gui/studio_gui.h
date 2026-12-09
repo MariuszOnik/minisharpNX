@@ -11,7 +11,7 @@ void gui_shutdown(void);
    gui_frame_end closes the windows the program left open (an error, a missing Gui.Koniec) */
 void gui_frame_begin(float ox, float oy, float s, float topRight);   /* topRight: the right bar starts this far down (Stop) */
 void gui_frame_end(void);
-/* 1 = the touch now down began on a Gui window: the game does not get it (Input.Touching...) */
+/* 1 = the touch now down began on a Gui window: the game does not get it (Input.Touching...); call it every frame */
 int gui_touch_blocked(void);
 
 #endif

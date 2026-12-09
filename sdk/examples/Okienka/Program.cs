@@ -20,6 +20,7 @@ class Program
     static string tytul = "Mój obrazek";
     static int[] stemple = new int[2];
     static int stempel = -1;        // -1 = pędzel
+    static bool poStemplu = false;  // palec, który postawił stempel, jeszcze nie maluje
 
     static void Main()
     {
@@ -30,21 +31,23 @@ class Program
     static void Update()
     {
         // stuknięcie w okno Gui nie maluje (Studio samo odcina taki dotyk; Gui.ZajmujeDotyk() mówi to samo)
-        if (Input.Touching() && !Gui.ZajmujeDotyk())
-        {
-            Kropka k = new Kropka();
-            k.X = Input.TouchX(); k.Y = Input.TouchY(); k.R = pedzel;
-            k.Kolor = kolory[kolor]; k.Obrazek = stempel;
-            kropki.Add(k);
-            if (stempel >= 0) stempel = -1;       // stempel stawiamy raz
-        }
+        if (!Input.Touching()) { poStemplu = false; return; }
+        if (Gui.ZajmujeDotyk() || poStemplu) return;
+        Kropka k = new Kropka();
+        k.X = Input.TouchX(); k.Y = Input.TouchY(); k.R = pedzel;
+        k.Kolor = kolory[kolor]; k.Obrazek = stempel;
+        kropki.Add(k);
+        if (stempel >= 0) { stempel = -1; poStemplu = true; }   // stempel stawiamy raz, do podniesienia palca
     }
 
     static void Draw()
     {
         Gfx.Clear(Gfx.Rgb(30, 34, 44));
         if (siatka)
+        {
             for (int x = 0; x < 1280; x += 40) Gfx.Line(x, 0, x, 720, Gfx.Rgb(45, 50, 62));
+            for (int y = 0; y < 720; y += 40) Gfx.Line(0, y, 1280, y, Gfx.Rgb(45, 50, 62));
+        }
         foreach (Kropka k in kropki)
         {
             if (k.Obrazek >= 0) Gfx.Image(k.Obrazek, k.X - 16, k.Y - 16, 2);

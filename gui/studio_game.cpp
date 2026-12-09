@@ -217,7 +217,8 @@ void* game_texture(int id, int* w, int* h) {
 
 int game_touch(int* x, int* y) {
     ImGuiIO& io = ImGui::GetIO();
-    if (!io.MouseDown[0] || g_rs <= 0 || gui_touch_blocked()) return 0;   /* a touch on a Gui window is not the game's */
+    bool blocked = gui_touch_blocked() != 0;    /* every frame: it must also see the finger lifted */
+    if (!io.MouseDown[0] || g_rs <= 0 || blocked) return 0;   /* a touch begun on a Gui window is not the game's */
     float gx = (io.MousePos.x - g_rx) / g_rs, gy = (io.MousePos.y - g_ry) / g_rs;
     if (gx < 0 || gy < 0 || gx >= GAME_W || gy >= GAME_H) return 0;
     *x = (int)gx; *y = (int)gy;
