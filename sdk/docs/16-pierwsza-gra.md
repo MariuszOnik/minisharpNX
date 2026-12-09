@@ -101,6 +101,9 @@ klatka 40, minęło 0.6666667 s
   zmierzenia, ile trwa pętla w `Main`. `Time.Delta()` i `WaitForSeconds` liczą natomiast kroki gry (60 na sekundę),
   więc gra zachowuje się tak samo na każdym urządzeniu.
 - `App.Quit()` – koniec programu.
+- `App.ShowButtons(false)` – w edytorze nad grą nie ma przycisków **Stop** i **Konsola** (np. gdy zasłaniają
+  pasek gry). Grę dalej zatrzymasz: na konsoli przytrzymaj razem **+** i **−**, na PC naciśnij **Esc**.
+  `App.ShowButtons(true)` pokazuje je z powrotem; każdy program zaczyna z widocznymi przyciskami.
 
 `Console.WriteLine` działa także w grze: tekst trafia do dziennika (`logs/<program>_<data-godzina>.txt`), a gdy program się skończy, widać go
 na ekranie konsoli.

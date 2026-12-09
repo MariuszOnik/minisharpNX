@@ -14,6 +14,7 @@ static int screen;
 static float alpha = 1.0f;
 static float anchorX, anchorY;                  /* Gfx.Anchor: the point of a picture that x, y give (0, 0 = top left) */
 static uint32_t held, prevHeld;
+static int buttonsShown = 1;                    /* App.ShowButtons */
 static float sticks[4];                         /* left x, y, right x, y */
 static int touching, prevTouching, touchX, touchY;
 static float delta = 1.0f / 60;
@@ -119,6 +120,7 @@ void lib_gfx_reset(void) {
     forget_images();
     select_screen(0);
     lib_time_start();
+    buttonsShown = 1;                           /* a new program: the Stop and console buttons are seen */
     lib_audio_reset();                          /* a new program: its sounds start from nothing too */
 }
 
@@ -420,6 +422,9 @@ static Value n_millis(VM* vm, Value* a) { (void)vm; (void)a; return vint(realClo
 static Value n_delta(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(delta); }
 static Value n_frame(VM* vm, Value* a) { (void)vm; (void)a; return vint(frame); }
 static Value n_quit(VM* vm, Value* a) { (void)a; ms_vm_request_quit(vm); return vnone(); }
+/* App.ShowButtons(false): the host's Stop and console buttons are not drawn over the game (Stop stays on the pad) */
+int lib_app_buttons_shown(void) { return buttonsShown; }
+static Value n_showbuttons(VM* vm, Value* a) { (void)vm; buttonsShown = a[0].as.i != 0; return vnone(); }
 
 static const NativeDef gfx[] = {
     {"Gfx", "Screen", 1, {I}, VD, n_screen},
@@ -470,6 +475,7 @@ static const NativeDef gfx[] = {
     {"Time", "Delta", 0, {0}, F, n_delta},
     {"Time", "Frame", 0, {0}, I, n_frame},
     {"App", "Quit", 0, {0}, VD, n_quit},
+    {"App", "ShowButtons", 1, {B}, VD, n_showbuttons},
 };
 
 static const ConstDef gfx_consts[] = {

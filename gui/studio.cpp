@@ -682,7 +682,7 @@ void osk_events() {
         }
         if (g_isoScreen) {          /* the on-screen keyboard types into the number field being edited */
             ImGuiIO& io = ImGui::GetIO();
-            if (!io.WantTextInput) continue;
+            if (!io.WantTextInput) { if (e.kind == OSK_MOVE) iso_editor_pad(e.dx, e.dy); continue; }
             if (e.kind == OSK_TEXT) io.AddInputCharactersUTF8(e.text.c_str());
             else if (e.kind == OSK_BACKSPACE || e.kind == OSK_ENTER) {
                 ImGuiKey k = e.kind == OSK_ENTER ? ImGuiKey_Enter : ImGuiKey_Backspace;
@@ -801,16 +801,23 @@ void game_ui() {
     float s = std::min(sz.x / GAME_W, sz.y / GAME_H);           /* the whole game, centred */
     float ox = p.x + (sz.x - GAME_W * s) / 2, oy = p.y + (sz.y - GAME_H * s) / 2;
     game_render(dl, ox, oy, s, g_osk.font);
-    /* small buttons in the top right corner (a finger): Stop, the console */
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { game_stop(); ImGui::End(); return; }
+    /* small buttons in the top right corner (a finger): Stop, the console; App.ShowButtons(false) hides both
+       (Stop then: + and - held on the pad, Esc on a keyboard) */
+    bool shown = lib_app_buttons_shown() != 0;
+    if (!shown) g_gameOut = false;
     float bw = ImGui::GetFontSize() * 5, bh = ImGui::GetFrameHeight() * 1.2f;
-    ImGui::SetCursorScreenPos(ImVec2(p.x + sz.x - bw * 2 - 12, p.y + 6));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 0.8f));
-    if (ImGui::Button("Stop", ImVec2(bw, bh)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) game_stop();
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.25f, 0.35f, 0.8f));
-    if (ImGui::Button(g_gameOut ? "Schowaj" : "Konsola", ImVec2(bw, bh))) g_gameOut = !g_gameOut;
-    ImGui::PopStyleColor();
+    if (shown) {
+        ImGui::SetCursorScreenPos(ImVec2(p.x + sz.x - bw * 2 - 12, p.y + 6));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 0.8f));
+        bool stop = ImGui::Button("Stop", ImVec2(bw, bh));
+        ImGui::PopStyleColor();
+        if (stop) { game_stop(); ImGui::End(); return; }
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.25f, 0.35f, 0.8f));
+        if (ImGui::Button(g_gameOut ? "Schowaj" : "Konsola", ImVec2(bw, bh))) g_gameOut = !g_gameOut;
+        ImGui::PopStyleColor();
+    }
     if (g_gameOut && running()) {       /* Console.WriteLine of the game, over its lower part */
         ImGui::SetCursorScreenPos(ImVec2(p.x + 8, p.y + sz.y * 0.6f));
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0.7f));

@@ -36,6 +36,7 @@ class IsoObraz
     public string Plik { get; set; }
     public int KomorkaSzer { get; set; }    // wielkosc komorki; rowna wielkosci obrazka = pojedynczy sprajt
     public int KomorkaWys { get; set; }
+    public float Skala { get; set; }        // gra rysuje obrazek tyle razy wiekszy (0 = 1)
     public List<IsoSprajt> Sprajty { get; set; }
 }
 
@@ -86,7 +87,7 @@ class Program
         if (m.Kafel <= 0) m.Kafel = 66;
         if (m.Proporcja <= 0) m.Proporcja = 0.5f;
         if (m.Kat == 0) m.Kat = 45;
-        if (m.JednostkaZ <= 0) m.JednostkaZ = 36;
+        if (m.JednostkaZ <= 0) m.JednostkaZ = 33;
         // obrazki z folderu: znane zostaja ze swoimi danymi, nowe dochodza jako pojedyncze sprajty
         List<string> pliki = new List<string>(Directory.GetFiles(folder, "*.png"));
         pliki.Sort();
@@ -110,6 +111,7 @@ class Program
             if (o.KomorkaSzer <= 0) o.KomorkaSzer = Gfx.ImageWidth(h);
             if (o.KomorkaWys <= 0) o.KomorkaWys = Gfx.ImageHeight(h);
             if (o.Sprajty == null) o.Sprajty = new List<IsoSprajt>();
+            if (o.Skala <= 0) o.Skala = 1;
         }
         if (m.Obrazy.Count == 0) Pokaz("brak obrazkow *.png w " + folder);
     }
@@ -279,8 +281,8 @@ class Program
             else if (!Input.Touched())
             {
                 // obrazek stoi, obrys idzie za palcem (kotwica w px komorki, na ekranie powiekszona o skala)
-                ciagX += (tx - palecX) / skala;
-                ciagY += (ty - palecY) / skala;
+                ciagX += (tx - palecX) / (skala * o.Skala);
+                ciagY += (ty - palecY) / (skala * o.Skala);
                 s.KotwicaX = Mathf.Round(kotwStartX + ciagX);
                 s.KotwicaY = Mathf.Round(kotwStartY + ciagY);
             }
@@ -293,8 +295,9 @@ class Program
     {
         IsoWorld w = Swiat();
         w.Zoom = z;
-        w.CameraX = ox + s.KotwicaX * z;
-        w.CameraY = oy + s.KotwicaY * z;
+        float S = m.Obrazy[obr].Skala;
+        w.CameraX = ox + s.KotwicaX * z * S;
+        w.CameraY = oy + s.KotwicaY * z * S;
         Vector2[] r = new Vector2[8];
         for (int i = 0; i < 8; i++)
             r[i] = w.ToScreen(s.DX + ((i & 1) != 0 ? s.SX : 0), s.DY + ((i & 2) != 0 ? s.SY : 0), s.Z + ((i & 4) != 0 ? s.SZ : 0));
@@ -336,7 +339,7 @@ class Program
     {
         IsoObraz o = m.Obrazy[obr];
         int kol = Kolumny(obr);
-        Gfx.ImagePart(obrazki[obr], (kom % kol) * o.KomorkaSzer, (kom / kol) * o.KomorkaWys, o.KomorkaSzer, o.KomorkaWys, x, y, z);
+        Gfx.ImagePart(obrazki[obr], (kom % kol) * o.KomorkaSzer, (kom / kol) * o.KomorkaWys, o.KomorkaSzer, o.KomorkaWys, x, y, z * o.Skala);
     }
 
     static void Draw()
@@ -347,10 +350,12 @@ class Program
         IsoSprajt s = Dane(o, kom);
         // duzy widok komorki z obrysem; z podgladem zajmuje lewa polowe
         float obszar = podglad ? 400 : 800;
-        skala = Mathf.Min(560f / o.KomorkaWys, (obszar - 40) / o.KomorkaSzer);
-        float vx = 440 + (obszar - o.KomorkaSzer * skala) / 2, vy = 110 + (580 - o.KomorkaWys * skala) / 2;
-        Gfx.Rect(vx, vy, o.KomorkaSzer * skala, o.KomorkaWys * skala, Gfx.Rgb(70, 76, 88));
-        Gfx.RectLine(vx, vy, o.KomorkaSzer * skala, o.KomorkaWys * skala, Color.Gray);
+        // skala = px ekranu na px gry; komorka w grze jest Skala razy wieksza od obrazka
+        float cs = o.KomorkaSzer * o.Skala, ch = o.KomorkaWys * o.Skala;
+        skala = Mathf.Min(560f / ch, (obszar - 40) / cs);
+        float vx = 440 + (obszar - cs * skala) / 2, vy = 110 + (580 - ch * skala) / 2;
+        Gfx.Rect(vx, vy, cs * skala, ch * skala, Gfx.Rgb(70, 76, 88));
+        Gfx.RectLine(vx, vy, cs * skala, ch * skala, Color.Gray);
         Komorka(vx, vy, skala);
         Obrys(s, vx, vy, skala);
 
@@ -366,7 +371,7 @@ class Program
             foreach (Vector2 p in pola)
             {
                 Vector2 e = w.ToScreen(p.x, p.y, 0);
-                Komorka(e.x - s.KotwicaX, e.y - s.KotwicaY, 1);
+                Komorka(e.x - s.KotwicaX * o.Skala, e.y - s.KotwicaY * o.Skala, 1);
             }
             Gfx.Text(860, 116, "podglad 3x3 (A zamyka)", Color.LightGray, 20);
         }

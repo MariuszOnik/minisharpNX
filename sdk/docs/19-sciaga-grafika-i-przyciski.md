@@ -149,6 +149,7 @@ Time.Frame()     numer kroku Update: 0, 1, 2, … (60 na sekundę)
 Time.Delta()     czas jednego kroku w sekundach: 1/60
 Time.Millis()    prawdziwe milisekundy od startu programu
 App.Quit()       koniec programu (także START+SELECT)
+App.ShowButtons(false)  schowaj przyciski Stop i Konsola nad grą (Stop: + i − razem, Esc na PC)
 ```
 
 ## Przydatne przy grach

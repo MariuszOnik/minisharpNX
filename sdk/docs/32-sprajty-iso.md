@@ -18,7 +18,7 @@ na punkt ekranu (bez perspektywy, daleko jest tak samo duże jak blisko):
 - `jednostkaZ` – ile pikseli w górę to jedna jednostka wysokości.
 
 Te cztery liczby muszą pasować do tego, jak narysowano grafikę. Kafelki 132 px szerokie, w rzucie 2:1, z piętrem
-wysokim na 36 px, to `new IsoWorld(66, 0.5f, 45, 36)`. Sprajty z plików `.spr` (zob. niżej) mają ten sam rzut,
+wysokim na 33 px, to `new IsoWorld(66, 0.5f, 45, 33)`. Sprajty z plików `.spr` (zob. niżej) mają ten sam rzut,
 tylko w mniejszej skali: `new IsoWorld(6, 0.5f, 45, 7)`. Grafikę w innym, przekrzywionym rzucie dopasowujesz w
 `IsoObrys`: zmieniasz kąt i proporcję, aż niebieski romb położy się dokładnie na narysowanym kafelku.
 
@@ -37,8 +37,12 @@ Kilka typowych przypadków:
   pudełka na tej samej wysokości nie mają między sobą żadnej kolejności i właśnie wtedy kafelki migają.
 - **Kafelek z drzewem**: ta sama płyta, ale `SZ` większe o wysokość drzewa.
 - **Budynek**: od dołu płyty do dachu.
-- **Auto albo postać** (stoi na wierzchu kafelka, kotwica w środku): `Z = 0`, a pudełko wokół środka, np.
-  `DX = DY = -0.25`, `SX = SY = 0.5`.
+- **Auto albo postać** (stoi na wierzchu kafelka, kotwica w środku): pudełko wokół środka, dłuższe w kierunku jazdy,
+  np. `DX = -0.32`, `DY = -0.25`, `SX = 0.64`, `SY = 0.5`. Dół `Z = -0.02`, odrobinę **pod** wierzchem drogi: przy
+  dokładnie równej wysokości (0 i 0) sortowanie nie zna kolejności auta i kafelka obok i auto miga.
+
+Najprościej nie zgadywać: ekran **Sprajty iso** w edytorze (niżej) pokazuje na czerwono piksele obrazka poza
+pudełkiem, a przycisk **Dopasuj** sam dobiera kotwicę Y, wysokość i – gdy trzeba – dłuższą podstawę.
 
 ## Narzędzie IsoObrys
 
@@ -55,11 +59,23 @@ więc w arkuszu z podobnymi kafelkami ustawiasz pierwszy, a resztę tylko popraw
 ZR + Y wkleja do końca rzędu). Przycisk A pokazuje podgląd: ten sam sprajt na 3 × 3 kafelkach, od najdalszego.
 X zapisuje plik `iso.json` w folderze z obrazkami.
 
-To samo da się zrobić palcem albo myszą w edytorze: **Menu → Sprajty iso**. Folder wybierasz z listy (foldery z
-obrazkami obok programów), obrazek z listy po lewej, komórkę z miniatur (zielona kropka = ma już dane). Na obrysie
-przeciągasz uchwyty: kotwicę, rozmiar w x, w y, górę i dół pudełka; puste miejsce przesuwa widok, kółko myszy
-powiększa. Każda liczba ma pole z przeciąganiem, przyciski − / + i „123” do wpisania z klawiatury. „Zapisz” zapisuje
-`iso.json` (przy zamknięciu ekranu dzieje się to samo, gdy coś zmieniono). `IsoObrys` zostaje jako przykład programu.
+Wygodniej w edytorze: **Menu → Sprajty iso** (na konsoli i na PC). Sprajt zajmuje cały ekran, po prawej jest pasek
+z dużymi przyciskami:
+
+- **Dopasuj** – pudełko i kotwica same obejmują cały obrazek; pod spodem „w pudełku: OK” albo „poza pudełkiem: N px”,
+  a te piksele świecą na obrazku na czerwono (tam może migać),
+- **Komórki** – folder, obrazki i wszystkie komórki arkusza jako duże kafelki: zielona kropka = obrazek mieści się
+  w pudełku, czerwona liczba = tyle pikseli wystaje; stuknięcie wybiera komórkę; **Dopasuj wszystkie** – cały arkusz,
+- **Liczby** – kotwica, pudełko, skala obrazka, siatka arkusza i rzut jako pola z − / +, kopiuj / wklej,
+- **Podgląd 3x3** – ten sam sprajt na 3 × 3 kafelkach,
+- **Zapisz** – plik `iso.json` (przy zamknięciu ekranu dzieje się to samo, gdy coś zmieniono).
+
+Na obrysie przeciągasz uchwyty: kotwicę, rozmiar w x, w y, górę i dół pudełka; puste miejsce przesuwa widok, − / +
+i kółko myszy powiększają, [ ] wpasowuje. `<` `>` albo krzyżak w lewo / prawo zmieniają komórkę.
+
+**Skala obrazka**: gdy grafika jest za mała albo za duża do kafelka (np. auta z innej paczki), nie trzeba jej
+przerabiać – ustaw `Skala` (np. 2), a gra rysuje ją tyle razy większą. Kotwica zostaje w pikselach obrazka, pudełko
+w kafelkach. `IsoObrys` zostaje jako przykład programu.
 
 ## Plik iso.json
 
@@ -69,7 +85,7 @@ Jeden plik opisuje rzut i wszystkie sprajty folderu (skrócony):
 {
   "Kafel": 66, "Proporcja": 0.5, "Kat": 45, "JednostkaZ": 36,
   "Obrazy": [
-    { "Plik": "miasto.png", "KomorkaSzer": 132, "KomorkaWys": 128,
+    { "Plik": "miasto.png", "KomorkaSzer": 132, "KomorkaWys": 128, "Skala": 1,
       "Sprajty": [
         { "Komorka": 0, "KotwicaX": 66, "KotwicaY": 94, "DX": 0, "DY": 0, "Z": -0.94, "SX": 1, "SY": 1, "SZ": 0.94 },
         { "Komorka": 42, "KotwicaX": 66, "KotwicaY": 61, "DX": -0.25, "DY": -0.25, "Z": 0, "SX": 0.5, "SY": 0.5, "SZ": 0.5 }
@@ -107,6 +123,7 @@ class IsoObraz
     public string Plik { get; set; }
     public int KomorkaSzer { get; set; }
     public int KomorkaWys { get; set; }
+    public float Skala { get; set; }        // 0 (brak w pliku) = 1
     public List<IsoSprajt> Sprajty { get; set; }
 }
 
@@ -148,14 +165,14 @@ lewy gorny rog obrazka: 0, -259
 ```
 
 W prawdziwej grze rysujesz w `Draw()` w kolejności z `swiat.Sort()`. Punkt obiektu to `o.X - DX`, `o.Y - DY`
-(pudełko jest przesunięte o `DX`, `DY`), a przy `swiat.Zoom` kotwicę mnożysz przez zoom:
+(pudełko jest przesunięte o `DX`, `DY`), a kotwicę mnożysz przez zoom i skalę obrazka (`S` = `obraz.Skala`, 0 = 1):
 
 ```text
 Vector2 p = swiat.ToScreen(o.X - s.DX, o.Y - s.DY, 0);
 int kol = Gfx.ImageWidth(arkusz) / obraz.KomorkaSzer;
 Gfx.ImagePart(arkusz, (s.Komorka % kol) * obraz.KomorkaSzer, (s.Komorka / kol) * obraz.KomorkaWys,
               obraz.KomorkaSzer, obraz.KomorkaWys,
-              p.x - s.KotwicaX * swiat.Zoom, p.y - s.KotwicaY * swiat.Zoom, swiat.Zoom);
+              p.x - s.KotwicaX * S * swiat.Zoom, p.y - s.KotwicaY * S * swiat.Zoom, S * swiat.Zoom);
 ```
 
 ## Sprajty z plików .spr

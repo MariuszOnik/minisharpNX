@@ -68,6 +68,9 @@ void lib_draw_begin(void);
 int lib_draw_rate(void);              /* before Draw: the first logical screen, opaque (Gfx.Screen / Alpha last a frame) */
 /* a new program: no buttons, frame 0, opaque drawing, the top screen, no pictures */
 void lib_gfx_reset(void);
+/* App.ShowButtons: 0 = the program asked the host not to draw its Stop / console buttons over the game
+   (the Stop on the pad and Esc still work); 1 again for every new program */
+int lib_app_buttons_shown(void);
 
 /* for modules (e.g. iso): filled triangles in logical pixels of the selected screen, with Gfx.Alpha; rgb 0xRRGGBB */
 void lib_draw_triangles(const float* xy, int n, int rgb);

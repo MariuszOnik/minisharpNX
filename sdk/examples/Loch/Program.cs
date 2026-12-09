@@ -52,6 +52,7 @@ class Program
 
     static void Main()
     {
+        App.ShowButtons(false);     // Stop i Konsola zaslanialy gorny pasek; Stop: + i - razem (Esc na PC)
         NowaGra();
     }
 

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
 #include <dirent.h>
 #include <sys/stat.h>
 extern "C" {
@@ -25,25 +26,31 @@ struct Spr { int cell = 0; float ax = 0, ay = 0, dx = 0, dy = 0, z = 0, sx = 1, 
 struct Img {
     std::string file;
     int cw = 0, ch = 0;                 /* the cell; = the picture's size: one sprite */
+    float scale = 1;                    /* the game draws the picture this many times bigger ("Skala") */
     std::vector<Spr> spr;
     SDL_Texture* tex = nullptr;
     int w = 0, h = 0;
+    std::vector<uint8_t> alpha;         /* w * h: for "how much is outside the box" and Dopasuj */
 };
 struct Meta { float tile = 66, ratio = 0.5f, angle = 45, unitZ = 36; std::vector<Img> imgs; };
+
+enum Mode { M_BOX, M_CELLS, M_NUMBERS, M_PREVIEW };
 
 SDL_Renderer* g_ren;
 IsoSort* g_iso;                         /* only for the projection (iso_to_screen) */
 std::string g_appDir, g_dir, g_status;
 std::vector<std::string> g_dirs;        /* folders with pictures, for the list */
 Meta g_m;
-int g_img, g_cell;
-bool g_dirty, g_preview = true, g_hasClip;
+int g_img, g_cell, g_mode = M_BOX;
+bool g_dirty, g_hasClip;
 Spr g_clip;
 float g_scale = 3, g_panX, g_panY;      /* the view: zoom and offset of the cell's middle from the canvas' middle */
 bool g_fit = true;
 int g_drag = -1;                        /* the handle being dragged */
 Spr g_dragStart;
 ImVec2 g_dragFrom;
+
+const int ALPHA_MIN = 40;               /* a pixel with more alpha than this is "seen" */
 
 bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 bool ends_png(const std::string& n) {
@@ -78,6 +85,7 @@ std::string num(float v) {             /* like the C# JSON: 66, 0.5, -0.94 */
     if (!strcmp(b, "-0")) return "0";
     return b;
 }
+float r2(float v) { return std::round(v * 100) / 100; }
 
 void free_textures() {
     for (Img& i : g_m.imgs) if (i.tex) SDL_DestroyTexture(i.tex);
@@ -86,6 +94,11 @@ void free_textures() {
 
 int cols(const Img& i) { return std::max(1, i.w / std::max(1, i.cw)); }
 int cells(const Img& i) { return cols(i) * std::max(1, i.h / std::max(1, i.ch)); }
+
+const Spr* find_spr(const Img& im, int k) {
+    for (const Spr& s : im.spr) if (s.cell == k) return &s;
+    return nullptr;
+}
 
 /* the data of cell k; a new one gets a copy of the nearest earlier one or a tile's slab (as in IsoObrys) */
 Spr& data(Img& im, int k) {
@@ -96,7 +109,7 @@ Spr& data(Img& im, int k) {
     else {
         n.ax = (float)(im.cw / 2); n.ay = std::round(im.ch * 0.73f);
         n.sx = n.sy = 1;
-        n.sz = std::round((im.ch - n.ay) / g_m.unitZ * 100) / 100;
+        n.sz = r2((im.ch - n.ay) * im.scale / g_m.unitZ);
         n.z = -n.sz;
     }
     n.cell = k;
@@ -106,7 +119,7 @@ Spr& data(Img& im, int k) {
 
 void load(const std::string& dir) {
     free_textures();
-    g_dir = dir; g_img = g_cell = 0; g_dirty = false; g_fit = true;
+    g_dir = dir; g_img = g_cell = 0; g_dirty = false; g_fit = true; g_mode = M_BOX;
     g_m = Meta();
     std::string text;
     if (FILE* f = fopen(json_path().c_str(), "rb")) {
@@ -124,6 +137,8 @@ void load(const std::string& dir) {
                     Img im;
                     if (const JVal* f = o.get("Plik")) im.file = f->s;
                     im.cw = (int)o.num("KomorkaSzer", 0); im.ch = (int)o.num("KomorkaWys", 0);
+                    im.scale = (float)o.num("Skala", 1);
+                    if (im.scale <= 0) im.scale = 1;
                     if (const JVal* ss = o.get("Sprajty"))
                         for (const JVal& s : ss->a) {
                             Spr p;
@@ -153,6 +168,10 @@ void load(const std::string& dir) {
     for (Img& i : g_m.imgs) {
         const char* why = nullptr;
         unsigned char* px = image_load_file((dir + "/" + i.file).c_str(), &i.w, &i.h, &why);
+        if (px) {
+            i.alpha.resize((size_t)i.w * i.h);
+            for (size_t p = 0; p < i.alpha.size(); p++) i.alpha[p] = px[p * 4 + 3];
+        }
         if (px && g_ren) {
             i.tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, i.w, i.h);
             if (i.tex) {
@@ -180,7 +199,7 @@ void save() {
         im.spr = v;
         s += i ? ",\n" : "\n";
         s += "    {\n      \"Plik\": \"" + im.file + "\",\n      \"KomorkaSzer\": " + std::to_string(im.cw) +
-             ",\n      \"KomorkaWys\": " + std::to_string(im.ch) + ",\n      \"Sprajty\": [";
+             ",\n      \"KomorkaWys\": " + std::to_string(im.ch) + ",\n      \"Skala\": " + num(im.scale) + ",\n      \"Sprajty\": [";
         for (size_t k = 0; k < v.size(); k++) {
             const Spr& p = v[k];
             s += k ? ",\n" : "\n";
@@ -196,6 +215,170 @@ void save() {
     FILE* f = fopen(json_path().c_str(), "wb");
     if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); g_dirty = false; g_status = "zapisano " + json_path(); }
     else g_status = "nie moge zapisac " + json_path();
+}
+
+/* ---------- does the picture fit in the box? ----------
+ * Everything in base pixels of the game (the picture already times its Skala), relative to the anchor = the sprite's
+ * point (x, y, 0). The box seen on the screen is the convex hull of its 8 corners; a seen pixel (its middle) outside
+ * that hull is a pixel the sorting does not know about: there another object may cover it or be covered (flicker). */
+struct P2 { float x, y; };
+
+float cross(P2 o, P2 a, P2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+
+std::vector<P2> hull(std::vector<P2> p) {       /* monotone chain */
+    std::sort(p.begin(), p.end(), [](const P2& a, const P2& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    p.erase(std::unique(p.begin(), p.end(), [](const P2& a, const P2& b) { return a.x == b.x && a.y == b.y; }), p.end());
+    if (p.size() < 3) return p;
+    std::vector<P2> h(2 * p.size());
+    size_t k = 0;
+    for (size_t i = 0; i < p.size(); i++) {
+        while (k >= 2 && cross(h[k - 2], h[k - 1], p[i]) <= 0) k--;
+        h[k++] = p[i];
+    }
+    for (size_t i = p.size() - 1, t = k + 1; i-- > 0;) {
+        while (k >= t && cross(h[k - 2], h[k - 1], p[i]) <= 0) k--;
+        h[k++] = p[i];
+    }
+    h.resize(k - 1);
+    return h;
+}
+
+std::vector<P2> box_hull(const Spr& s) {
+    std::vector<P2> c;
+    for (int i = 0; i < 8; i++) {
+        P2 q;
+        iso_to_screen(g_iso, s.dx + ((i & 1) ? s.sx : 0), s.dy + ((i & 2) ? s.sy : 0), s.z + ((i & 4) ? s.sz : 0), &q.x, &q.y);
+        c.push_back(q);
+    }
+    return hull(c);
+}
+
+/* how far p is outside the hull (0 = inside; 0.5 px of slack for rounding) */
+float outside(const std::vector<P2>& h, P2 p) {
+    float worst = 0;
+    for (size_t i = 0; i < h.size(); i++) {
+        P2 a = h[i], b = h[(i + 1) % h.size()];
+        float len = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+        if (len < 1e-6f) continue;
+        float d = -cross(a, b, p) / len - 0.5f;
+        if (d > worst) worst = d;
+    }
+    return worst;
+}
+
+/* the seen pixels of cell k (their middles), in base px relative to the cell's top-left corner */
+std::vector<P2> seen(const Img& im, int k) {
+    std::vector<P2> v;
+    if (im.alpha.empty()) return v;
+    int c = cols(im), x0 = (k % c) * im.cw, y0 = (k / c) * im.ch;
+    for (int j = 0; j < im.ch && y0 + j < im.h; j++)
+        for (int i = 0; i < im.cw && x0 + i < im.w; i++)
+            if (im.alpha[(size_t)(y0 + j) * im.w + x0 + i] > ALPHA_MIN) v.push_back({ (i + 0.5f) * im.scale, (j + 0.5f) * im.scale });
+    return v;
+}
+
+/* the seen pixels of cell k outside the box of s; out = where (cell px), may be NULL */
+int count_outside(const Img& im, int k, const Spr& s, std::vector<P2>* out) {
+    std::vector<P2> h = box_hull(s);
+    int n = 0;
+    float ax = s.ax * im.scale, ay = s.ay * im.scale;
+    for (const P2& p : seen(im, k))
+        if (outside(h, { p.x - ax, p.y - ay }) > 0) { n++; if (out) out->push_back({ p.x / im.scale, p.y / im.scale }); }
+    return n;
+}
+
+/* the counts for the grid of cells: computed again only when something they depend on changed */
+struct Count { bool ok = false; Spr s; float scale, tile, ratio, angle, unitZ; int n; };
+std::vector<std::vector<Count>> g_counts;      /* [picture][cell] */
+
+int cached_outside(int img, int k, const Spr& s) {
+    if ((int)g_counts.size() <= img) g_counts.resize(img + 1);
+    std::vector<Count>& v = g_counts[img];
+    if ((int)v.size() <= k) v.resize(k + 1);
+    Count& c = v[k];
+    const Img& im = g_m.imgs[img];
+    if (!c.ok || memcmp(&c.s, &s, sizeof s) || c.scale != im.scale || c.tile != g_m.tile || c.ratio != g_m.ratio ||
+        c.angle != g_m.angle || c.unitZ != g_m.unitZ) {
+        c.ok = true; c.s = s; c.scale = im.scale; c.tile = g_m.tile; c.ratio = g_m.ratio; c.angle = g_m.angle; c.unitZ = g_m.unitZ;
+        c.n = count_outside(im, k, s, nullptr);
+    }
+    return c.n;
+}
+
+/* Dopasuj: the smallest change that puts the whole picture into the box. The bottom of the box (Z) and the anchor X
+ * stay; the anchor Y moves (the nearest place that works), the height grows or shrinks to just cover the picture,
+ * and when no anchor is enough, the box gets longer in x or y (around its middle) - the way the picture sticks out.
+ * Only the convex hull of the seen pixels is tested: if it is in the (convex) box, every pixel is. */
+float excess(const std::vector<P2>& pic, const Spr& s, float ay, float S) {
+    std::vector<P2> h = box_hull(s);
+    float sum = 0;
+    for (const P2& p : pic) sum += outside(h, { p.x - s.ax * S, p.y - ay * S });
+    return sum;
+}
+
+/* the anchor Y nearest to s.ay with nothing outside (box made very tall); -1e9 = none */
+float best_ay(const std::vector<P2>& pic, Spr s, float S, float* err) {
+    s.sz = 1000;
+    float best = -1e9f, bestErr = 1e30f;
+    for (int d = 0; d <= 60; d++)
+        for (int sg = -1; sg <= 1; sg += 2) {
+            if (d == 0 && sg > 0) continue;
+            float ay = s.ay + sg * d;
+            float e = excess(pic, s, ay, S);
+            if (e <= 0) { *err = 0; return ay; }
+            if (e < bestErr) { bestErr = e; best = ay; }
+        }
+    *err = bestErr;
+    (void)best;
+    return -1e9f;
+}
+
+bool fit(Img& im, int k, Spr& s, std::string* what) {
+    std::vector<P2> px = seen(im, k);
+    if (px.empty()) { if (what) *what = "pusta komorka"; return false; }
+    std::vector<P2> pic = hull(px);
+    float S = im.scale, err;
+    Spr t = s;
+    float ay = best_ay(pic, t, S, &err);
+    for (int step = 0; ay < -1e8f && step < 150; step++) {     /* longer in x or in y: whichever helps more */
+        Spr gx = t, gy = t;
+        gx.sx = r2(gx.sx + 0.02f); gx.dx = r2(gx.dx - 0.01f);
+        gy.sy = r2(gy.sy + 0.02f); gy.dy = r2(gy.dy - 0.01f);
+        float ex, ey;
+        float ax_ = best_ay(pic, gx, S, &ex), ay_ = best_ay(pic, gy, S, &ey);
+        if (ex <= ey) { t = gx; ay = ax_; } else { t = gy; ay = ay_; }
+    }
+    if (ay < -1e8f) { if (what) *what = "nie umiem dopasowac (obrazek bardzo duzy?)"; return false; }
+    /* of the anchors that work, the one with the lowest box (a tie: the nearest to the old anchor) */
+    auto lowest = [&](float a) {
+        Spr q = t;
+        q.sz = 1000;
+        if (excess(pic, q, a, S) > 0) return 1e30f;
+        float lo = 0, hi = 1000;
+        for (int i = 0; i < 40; i++) {
+            q.sz = (lo + hi) / 2;
+            if (excess(pic, q, a, S) <= 0) hi = q.sz; else lo = q.sz;
+        }
+        return hi;
+    };
+    float bestH = 1e30f;
+    for (int d = 0; d <= 60; d++)
+        for (int sg = -1; sg <= 1; sg += 2) {
+            if (d == 0 && sg > 0) continue;
+            float a = s.ay + sg * d, hgt = lowest(a);
+            if (hgt < bestH - 0.005f) { bestH = hgt; ay = a; }
+        }
+    t.ay = ay;
+    t.sz = std::ceil(bestH * 100 - 0.001f) / 100;
+    while (excess(pic, t, t.ay, S) > 0) t.sz = r2(t.sz + 0.01f);
+    if (what) {
+        char b[160];
+        snprintf(b, sizeof b, "dopasowano: kotwica Y %s, pudelko %s x %s x %s", num(t.ay).c_str(), num(t.sx).c_str(), num(t.sy).c_str(), num(t.sz).c_str());
+        *what = b;
+    }
+    s = t;
+    g_dirty = true;
+    return true;
 }
 
 /* ---------- drawing ---------- */
@@ -215,6 +398,7 @@ void dashed(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 c, float th) {
     }
 }
 
+/* cell k with its top-left corner at topLeft, `scale` screen px per cell px */
 void draw_cell(ImDrawList* dl, const Img& im, int k, ImVec2 topLeft, float scale) {
     if (!im.tex) return;
     int c = cols(im);
@@ -225,8 +409,6 @@ void draw_cell(ImDrawList* dl, const Img& im, int k, ImVec2 topLeft, float scale
 }
 
 /* the handles: 0 anchor, 1 move (middle of the bottom), 2 size x, 3 size y, 4 height (top), 5 bottom (top stays) */
-const char* HANDLE_TIP[6] = { "kotwica: przesuwa obrys wzgledem obrazka", "przesun pudelko (DX, DY)",
-                              "rozmiar X", "rozmiar Y", "wysokosc (gora)", "dol (gora zostaje)" };
 ImU32 HANDLE_COL[6] = { IM_COL32(255, 60, 60, 255), IM_COL32(255, 255, 255, 255), IM_COL32(255, 160, 40, 255),
                         IM_COL32(80, 200, 255, 255), IM_COL32(120, 255, 120, 255), IM_COL32(200, 120, 255, 255) };
 
@@ -239,14 +421,13 @@ void handles(const Spr& s, ImVec2 o, float sc, ImVec2* h) {
     h[5] = W(o, sc, s.dx, s.dy, s.z);
 }
 
-float r2(float v) { return std::round(v * 100) / 100; }
-
 /* a mouse move (screen px) as a change along the screen direction dir (screen px for one unit) */
 float along(ImVec2 d, ImVec2 dir) {
     float l2 = dir.x * dir.x + dir.y * dir.y;
     return l2 > 1e-6f ? (d.x * dir.x + d.y * dir.y) / l2 : 0;
 }
 
+/* the big view: the cell (times its Skala), the tile, the box with handles, the pixels outside the box in red */
 void canvas(Img& im, Spr& s, ImVec2 size) {
     ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("plotno", size, ImGuiButtonFlags_MouseButtonLeft);
@@ -255,16 +436,24 @@ void canvas(Img& im, Spr& s, ImVec2 size) {
     ImVec2 p1(p0.x + size.x, p0.y + size.y);
     dl->PushClipRect(p0, p1, true);
     dl->AddRectFilled(p0, p1, IM_COL32(34, 37, 44, 255));
-    float viewW = g_preview ? size.x * 0.64f : size.x;     /* the preview takes the strip on the right */
-    if (g_fit) { g_scale = std::max(0.25f, std::min((viewW - 40) / im.cw, (size.y - 40) / im.ch)); g_panX = g_panY = 0; g_fit = false; }
-    ImVec2 tl(p0.x + viewW / 2 + g_panX - im.cw * g_scale / 2, p0.y + size.y / 2 + g_panY - im.ch * g_scale / 2);
-    dl->AddRectFilled(tl, ImVec2(tl.x + im.cw * g_scale, tl.y + im.ch * g_scale), IM_COL32(70, 76, 88, 255));
-    draw_cell(dl, im, g_cell, tl, g_scale);
-    dl->AddRect(tl, ImVec2(tl.x + im.cw * g_scale, tl.y + im.ch * g_scale), IM_COL32(140, 140, 140, 255));
-    ImVec2 o(tl.x + s.ax * g_scale, tl.y + s.ay * g_scale);
+    float S = im.scale, cwS = im.cw * S, chS = im.ch * S;      /* the cell in base px */
+    if (g_fit) { g_scale = std::max(0.25f, std::min((size.x - 40) / cwS, (size.y - 40) / chS)); g_panX = g_panY = 0; g_fit = false; }
+    float ps = g_scale * S;                                     /* screen px per cell px */
+    ImVec2 tl(p0.x + size.x / 2 + g_panX - cwS * g_scale / 2, p0.y + size.y / 2 + g_panY - chS * g_scale / 2);
+    dl->AddRectFilled(tl, ImVec2(tl.x + im.cw * ps, tl.y + im.ch * ps), IM_COL32(70, 76, 88, 255));
+    draw_cell(dl, im, g_cell, tl, ps);
+    dl->AddRect(tl, ImVec2(tl.x + im.cw * ps, tl.y + im.ch * ps), IM_COL32(140, 140, 140, 255));
+    /* the pixels outside the box */
+    std::vector<P2> out;
+    count_outside(im, g_cell, s, &out);
+    float q = std::max(1.0f, ps);
+    for (const P2& p : out)
+        dl->AddRectFilled(ImVec2(tl.x + p.x * ps - q / 2, tl.y + p.y * ps - q / 2), ImVec2(tl.x + p.x * ps + q / 2, tl.y + p.y * ps + q / 2),
+                          IM_COL32(255, 40, 40, 200));
+    ImVec2 o(tl.x + s.ax * ps, tl.y + s.ay * ps);
     /* the tile (x, y) at height 0 */
     ImVec2 k0 = W(o, g_scale, 0, 0, 0), k1 = W(o, g_scale, 1, 0, 0), k2 = W(o, g_scale, 1, 1, 0), k3 = W(o, g_scale, 0, 1, 0);
-    dl->AddQuadFilled(k0, k1, k2, k3, IM_COL32(0, 255, 255, 50));
+    dl->AddQuadFilled(k0, k1, k2, k3, IM_COL32(0, 255, 255, 40));
     dl->AddQuad(k0, k1, k2, k3, IM_COL32(0, 255, 255, 200), 1.5f);
     /* the box; the back bottom corner (highest on the screen) has its edges hidden: dashed */
     ImVec2 r[8];
@@ -277,14 +466,14 @@ void canvas(Img& im, Spr& s, ImVec2 size) {
         if (E[i] == back || E[i + 1] == back) dashed(dl, r[E[i]], r[E[i + 1]], IM_COL32(255, 150, 40, 230), 2);
         else dl->AddLine(r[E[i]], r[E[i + 1]], IM_COL32(255, 235, 0, 255), 3);
     }
-    /* handles */
+    /* handles: big, for a finger */
     ImVec2 h[6];
     handles(s, o, g_scale, h);
-    float hr = 13;
+    float hr = ImGui::GetFontSize() * 0.75f;
     ImGuiIO& io = ImGui::GetIO();
     int over = -1;
     if (hovered || active) {
-        float best = 30 * 30;               /* a finger: a generous radius */
+        float best = hr * 2.6f * hr * 2.6f;
         for (int i = 5; i >= 0; i--) {
             if (i == 1) continue;
             float dx = io.MousePos.x - h[i].x, dy = io.MousePos.y - h[i].y;
@@ -299,7 +488,7 @@ void canvas(Img& im, Spr& s, ImVec2 size) {
         float zpx = g_m.unitZ * g_scale;    /* screen px of one unit up */
         const Spr& a = g_dragStart;
         switch (g_drag) {
-            case 0: s.ax = std::round(a.ax + d.x / g_scale); s.ay = std::round(a.ay + d.y / g_scale); break;
+            case 0: s.ax = std::round(a.ax + d.x / ps); s.ay = std::round(a.ay + d.y / ps); break;
             case 1: {   /* in the floor's plane: solve d = u * ox + v * oy */
                 float det = ox.x * oy.y - ox.y * oy.x;
                 if (std::fabs(det) > 1e-6f) {
@@ -317,37 +506,40 @@ void canvas(Img& im, Spr& s, ImVec2 size) {
     }
     if (!active) g_drag = -1;
     for (int i = 0; i < 6; i++) {
-        if (i == 1) continue;           /* moving the box: the DX / DY fields (a handle there would cover the anchor) */
+        if (i == 1) continue;           /* moving the box: Liczby -> DX / DY (a handle there would cover the anchor) */
         bool lit = i == over || i == g_drag;
         if (i == 0) {
-            dl->AddLine(ImVec2(h[0].x - 16, h[0].y), ImVec2(h[0].x + 16, h[0].y), HANDLE_COL[0], lit ? 4.0f : 2.5f);
-            dl->AddLine(ImVec2(h[0].x, h[0].y - 16), ImVec2(h[0].x, h[0].y + 16), HANDLE_COL[0], lit ? 4.0f : 2.5f);
-            dl->AddCircle(h[0], hr, HANDLE_COL[0], 20, 2);
+            float l = hr * 1.3f;
+            dl->AddLine(ImVec2(h[0].x - l, h[0].y), ImVec2(h[0].x + l, h[0].y), HANDLE_COL[0], lit ? 4.0f : 2.5f);
+            dl->AddLine(ImVec2(h[0].x, h[0].y - l), ImVec2(h[0].x, h[0].y + l), HANDLE_COL[0], lit ? 4.0f : 2.5f);
+            dl->AddCircle(h[0], hr, HANDLE_COL[0], 24, 2.5f);
         } else {
-            dl->AddCircleFilled(h[i], lit ? hr + 3 : hr, HANDLE_COL[i] & 0xD0FFFFFF, 20);
-            dl->AddCircle(h[i], lit ? hr + 3 : hr, IM_COL32(0, 0, 0, 200), 20, 2);
+            dl->AddCircleFilled(h[i], lit ? hr * 1.25f : hr, HANDLE_COL[i] & 0xD0FFFFFF, 24);
+            dl->AddCircle(h[i], lit ? hr * 1.25f : hr, IM_COL32(0, 0, 0, 200), 24, 2);
         }
-    }
-    if (over >= 0 && g_drag < 0) ImGui::SetTooltip("%s", HANDLE_TIP[over]);
-    /* the preview: the same sprite on 3 x 3 tiles, the farthest (highest on the screen) first */
-    if (g_preview) {
-        float pw = size.x - viewW;
-        float ps = std::min(1.0f, std::min((pw - 16) / (im.cw * 2.6f), (size.y - 40) / (im.ch * 2.4f)));
-        ImVec2 pa(p0.x + viewW, p0.y), pb(p1.x, p1.y);
-        dl->AddRectFilled(pa, pb, IM_COL32(24, 24, 30, 235), 6);
-        ImVec2 c((pa.x + pb.x) / 2, (pa.y + pb.y) / 2 + im.ch * ps * 0.2f);
-        ImVec2 mid = W(ImVec2(0, 0), ps, 1.5f, 1.5f, 0);
-        ImVec2 org(c.x - mid.x, c.y - mid.y);
-        std::vector<std::pair<float, ImVec2>> v;
-        for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) v.push_back({ W(org, ps, x + 0.5f, y + 0.5f, 0).y, W(org, ps, (float)x, (float)y, 0) });
-        std::sort(v.begin(), v.end(), [](const std::pair<float, ImVec2>& a, const std::pair<float, ImVec2>& b) { return a.first < b.first; });
-        dl->PushClipRect(pa, pb, true);
-        for (auto& e : v) draw_cell(dl, im, g_cell, ImVec2(e.second.x - s.ax * ps, e.second.y - s.ay * ps), ps);
-        dl->PopClipRect();
-        dl->AddText(ImVec2(pa.x + 8, pa.y + 4), IM_COL32(200, 200, 200, 255), "podglad 3x3");
     }
     /* the mouse wheel zooms (PC) */
     if (hovered && io.MouseWheel != 0) g_scale = std::max(0.25f, std::min(16.0f, g_scale * (io.MouseWheel > 0 ? 1.15f : 1 / 1.15f)));
+    dl->PopClipRect();
+}
+
+/* the same sprite on 3 x 3 tiles in the whole view, the farthest (highest on the screen) first */
+void preview(Img& im, const Spr& s, ImVec2 size) {
+    ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
+    ImGui::Dummy(size);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(p0, p1, true);
+    dl->AddRectFilled(p0, p1, IM_COL32(24, 24, 30, 255));
+    float S = im.scale;
+    ImVec2 a = W(ImVec2(0, 0), 1, 0, 3, 0), b = W(ImVec2(0, 0), 1, 3, 0, 0), c0 = W(ImVec2(0, 0), 1, 0, 0, 0), c3 = W(ImVec2(0, 0), 1, 3, 3, 0);
+    float worldW = std::fabs(b.x - a.x) + im.cw * S, worldH = std::fabs(c0.y - c3.y) + im.ch * S;
+    float ps = std::min(3.0f, std::min((size.x - 20) / worldW, (size.y - 20) / worldH));
+    ImVec2 mid = W(ImVec2(0, 0), ps, 1.5f, 1.5f, 0);
+    ImVec2 org(p0.x + size.x / 2 - mid.x, p0.y + size.y / 2 - mid.y + im.ch * S * ps * 0.25f);
+    std::vector<std::pair<float, ImVec2>> v;
+    for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) v.push_back({ W(org, ps, x + 0.5f, y + 0.5f, 0).y, W(org, ps, (float)x, (float)y, 0) });
+    std::sort(v.begin(), v.end(), [](const std::pair<float, ImVec2>& l, const std::pair<float, ImVec2>& r) { return l.first < r.first; });
+    for (auto& e : v) draw_cell(dl, im, g_cell, ImVec2(e.second.x - s.ax * S * ps, e.second.y - s.ay * S * ps), S * ps);
     dl->PopClipRect();
 }
 
@@ -382,6 +574,137 @@ bool field(const char* label, float* v, float step, float speed, int (*askText)(
     return ch;
 }
 
+void next_cell(int d) {
+    if (g_m.imgs.empty()) return;
+    int n = (int)g_m.imgs.size();
+    if (d < 0) {
+        if (g_cell > 0) g_cell--;
+        else { g_img = (g_img + n - 1) % n; g_cell = cells(g_m.imgs[g_img]) - 1; g_fit = true; }
+    } else {
+        if (g_cell < cells(g_m.imgs[g_img]) - 1) g_cell++;
+        else { g_img = (g_img + 1) % n; g_cell = 0; g_fit = true; }
+    }
+}
+
+/* Komorki: the folder, the pictures and the cells as big tiles with what is outside their boxes */
+void cells_ui(int (*askText)(const char*, char*, int)) {
+    float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.4f;
+    ImGui::BeginChild("iso_komorki", ImVec2(0, 0));
+    touch_scroll();
+    if (g_dirs.size() > 1) {
+        std::string shown = g_dir.size() > g_appDir.size() && !g_dir.compare(0, g_appDir.size(), g_appDir) ? g_dir.substr(g_appDir.size() + 1) : g_dir;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("folder:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##folder", shown.c_str())) {
+            for (const std::string& d : g_dirs) {
+                std::string n = d.size() > g_appDir.size() ? d.substr(g_appDir.size() + 1) : "(glowny)";
+                if (ImGui::Selectable(n.c_str(), d == g_dir, 0, ImVec2(0, big))) { if (g_dirty) save(); load(d); g_counts.clear(); g_mode = M_CELLS; }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (g_m.imgs.size() > 1)
+        for (int i = 0; i < (int)g_m.imgs.size(); i++) {
+            const Img& im = g_m.imgs[i];
+            std::string l = im.file + (cells(im) > 1 ? "  (" + std::to_string(cells(im)) + ")" : "");
+            if (i) ImGui::SameLine();
+            if (ImGui::Selectable(l.c_str(), i == g_img, 0, ImVec2(ImGui::CalcTextSize(l.c_str()).x + fs, big))) { g_img = i; g_cell = 0; g_fit = true; }
+        }
+    if (g_m.imgs.empty()) { ImGui::TextWrapped("Brak obrazkow *.png w tym folderze. Wybierz inny folder albo skopiuj tu grafiki."); ImGui::EndChild(); return; }
+    Img& im = g_m.imgs[g_img];
+    float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+    if (ImGui::Button("Dopasuj wszystkie", ImVec2(bw, big))) {
+        int ok = 0, n = cells(im);
+        for (int k = 0; k < n; k++) if (fit(im, k, data(im, k), nullptr)) ok++;
+        g_status = "dopasowano " + std::to_string(ok) + " z " + std::to_string(n) + " komorek";
+    }
+    ImGui::SameLine();
+    float S = im.scale;
+    ImGui::SetNextItemWidth(bw);
+    ImGui::BeginGroup();
+    if (field("Skala obrazka", &S, 0.05f, 0.005f, askText, 0.05f, 16)) { im.scale = S; g_fit = true; }
+    ImGui::EndGroup();
+    ImGui::TextDisabled("zielona kropka = caly obrazek w pudelku, czerwona liczba = tyle pikseli poza nim (te moga migac)");
+    float tw = fs * 4.6f, wAvail = ImGui::GetContentRegionAvail().x;
+    int perRow = std::max(1, (int)(wAvail / (tw + 6)));
+    for (int k = 0; k < cells(im); k++) {
+        if (k % perRow) ImGui::SameLine(0, 6);
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(k);
+        if (ImGui::InvisibleButton("k", ImVec2(tw, tw))) { g_cell = k; g_mode = M_BOX; g_fit = true; }
+        ImGui::PopID();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + tw), k == g_cell ? IM_COL32(60, 90, 140, 255) : IM_COL32(45, 48, 56, 255), 4);
+        float sc = std::min(tw / im.cw, tw / im.ch);
+        draw_cell(dl, im, k, ImVec2(p.x + (tw - im.cw * sc) / 2, p.y + (tw - im.ch * sc) / 2), sc);
+        if (const Spr* s = find_spr(im, k)) {
+            int n = cached_outside(g_img, k, *s);
+            if (n == 0) dl->AddCircleFilled(ImVec2(p.x + tw - 9, p.y + 9), 6, IM_COL32(90, 230, 90, 255));
+            else {
+                char b[16]; snprintf(b, sizeof b, "%d", n);
+                ImVec2 ts = ImGui::CalcTextSize(b);
+                dl->AddRectFilled(ImVec2(p.x + tw - ts.x - 8, p.y + 2), ImVec2(p.x + tw - 2, p.y + ts.y + 4), IM_COL32(200, 30, 30, 230), 4);
+                dl->AddText(ImVec2(p.x + tw - ts.x - 5, p.y + 3), IM_COL32(255, 255, 255, 255), b);
+            }
+        }
+        char nb[8]; snprintf(nb, sizeof nb, "%d", k);
+        dl->AddText(ImVec2(p.x + 4, p.y + tw - fs - 2), IM_COL32(200, 200, 200, 200), nb);
+    }
+    ImGui::EndChild();
+}
+
+/* Liczby: everything as numbers, in two columns */
+void numbers_ui(Img& im, int (*askText)(const char*, char*, int)) {
+    float big = ImGui::GetFrameHeight() * 1.3f;
+    ImGui::BeginChild("iso_liczby", ImVec2(0, 0));
+    touch_scroll();
+    if (ImGui::BeginTable("liczby", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextColumn();
+        Spr& t = data(im, g_cell);
+        float hw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        if (ImGui::Button("Kopiuj", ImVec2(hw, big))) { g_clip = t; g_hasClip = true; g_status = "skopiowano pudelko"; }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!g_hasClip);
+        if (ImGui::Button("Wklej", ImVec2(hw, big))) { int c = t.cell; t = g_clip; t.cell = c; g_dirty = true; }
+        if (cells(im) > 1 && ImGui::Button("Wklej do konca rzedu", ImVec2(-1, big))) {
+            int c = cols(im), end = std::min((g_cell / c + 1) * c, cells(im));
+            for (int k = g_cell; k < end; k++) { Spr& d = data(im, k); d = g_clip; d.cell = k; }
+            g_dirty = true;
+            g_status = "wklejono do komorek " + std::to_string(g_cell) + ".." + std::to_string(end - 1);
+        }
+        ImGui::EndDisabled();
+        Spr& u = data(im, g_cell);      /* again: the pastes may have grown the list */
+        ImGui::SeparatorText("kotwica (px obrazka)");
+        field("Kotwica X", &u.ax, 1, 0.2f, askText);
+        field("Kotwica Y", &u.ay, 1, 0.2f, askText);
+        ImGui::SeparatorText("obrazek");
+        if (field("Skala obrazka", &im.scale, 0.05f, 0.005f, askText, 0.05f, 16)) g_fit = true;
+        float cw = (float)im.cw, ch = (float)im.ch;
+        if (field("Komorka szer. (px)", &cw, 1, 0.3f, askText, 8, (float)im.w)) { im.cw = (int)cw; g_cell = 0; g_fit = true; g_counts.clear(); }
+        if (field("Komorka wys. (px)", &ch, 1, 0.3f, askText, 8, (float)im.h)) { im.ch = (int)ch; g_cell = 0; g_fit = true; g_counts.clear(); }
+        ImGui::TextDisabled("komorka rowna obrazkowi = jeden sprajt");
+        ImGui::TableNextColumn();
+        Spr& w = data(im, g_cell);
+        ImGui::SeparatorText("pudelko (kafelki)");
+        field("Przesuniecie X (DX)", &w.dx, 0.05f, 0.005f, askText);
+        field("Przesuniecie Y (DY)", &w.dy, 0.05f, 0.005f, askText);
+        field("Dol (Z)", &w.z, 0.05f, 0.005f, askText);
+        field("Rozmiar X (SX)", &w.sx, 0.05f, 0.005f, askText, 0);
+        field("Rozmiar Y (SY)", &w.sy, 0.05f, 0.005f, askText, 0);
+        field("Wysokosc (SZ)", &w.sz, 0.05f, 0.005f, askText, 0);
+        ImGui::SeparatorText("rzut (caly folder)");
+        field("Kafel (px)", &g_m.tile, 1, 0.2f, askText, 2, 1000);
+        field("Proporcja", &g_m.ratio, 0.01f, 0.002f, askText, 0.05f, 1);
+        field("Kat (stopnie)", &g_m.angle, 0.5f, 0.1f, askText, 1, 89);
+        field("Jednostka Z (px)", &g_m.unitZ, 1, 0.2f, askText, 1, 1000);
+        ImGui::TextWrapped("Niebieski romb ma lezec na narysowanym kafelku.");
+        ImGui::EndTable();
+    }
+    ImGui::EndChild();
+}
+
 } // namespace
 
 void iso_editor_init(SDL_Renderer* ren) {
@@ -392,136 +715,101 @@ void iso_editor_init(SDL_Renderer* ren) {
 void iso_editor_open(const std::string& folder, const std::string& appDir) {
     g_appDir = appDir;
     g_dirs.clear();
+    g_counts.clear();
     find_dirs(appDir, 0);
     std::string start = folder;
     if (list_dir(start, false).empty()) start = g_dirs.empty() ? appDir : g_dirs[0];
     load(start);
+    /* for checks without a pad (screenshots): MS_STUDIO_ISO_CELL = the cell shown, MS_STUDIO_ISO_FIT = Dopasuj it,
+       MS_STUDIO_ISO_MODE = komorki / liczby / podglad */
+    if (const char* c = getenv("MS_STUDIO_ISO_CELL")) if (!g_m.imgs.empty()) g_cell = std::max(0, std::min(atoi(c), cells(g_m.imgs[0]) - 1));
+    if (getenv("MS_STUDIO_ISO_FIT") && !g_m.imgs.empty()) {
+        iso_setup(g_iso, g_m.tile, g_m.ratio, g_m.angle, g_m.unitZ);
+        fit(g_m.imgs[g_img], g_cell, data(g_m.imgs[g_img], g_cell), &g_status);
+    }
+    if (const char* m = getenv("MS_STUDIO_ISO_MODE"))
+        g_mode = !strcmp(m, "komorki") ? M_CELLS : !strcmp(m, "liczby") ? M_NUMBERS : !strcmp(m, "podglad") ? M_PREVIEW : M_BOX;
+}
+
+void iso_editor_pad(int dx, int dy) {
+    (void)dy;
+    if (dx) next_cell(dx);
 }
 
 bool iso_editor_ui(int (*askText)(const char* header, char* out, int cap)) {
     bool open = true;
     if (!g_iso) return false;
     iso_setup(g_iso, g_m.tile, g_m.ratio, g_m.angle, g_m.unitZ);
-    float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.3f;
+    float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    float stripW = fs * 8.5f;
+    if (!g_m.imgs.empty() && g_cell >= cells(g_m.imgs[g_img])) g_cell = 0;
 
-    /* left: folder, pictures, cells, the projection */
-    ImGui::BeginChild("iso_lewa", ImVec2(fs * 13, avail.y), ImGuiChildFlags_Borders);
-    touch_scroll();
-    if (ImGui::Button("Zamknij", ImVec2(-1, big))) open = false;
-    ImGui::TextDisabled("folder:");
-    std::string shown = g_dir.size() > g_appDir.size() && !g_dir.compare(0, g_appDir.size(), g_appDir) ? g_dir.substr(g_appDir.size() + 1) : g_dir;
-    if (ImGui::BeginCombo("##folder", shown.c_str())) {
-        for (const std::string& d : g_dirs) {
-            std::string n = d.size() > g_appDir.size() ? d.substr(g_appDir.size() + 1) : "(glowny)";
-            if (ImGui::Selectable(n.c_str(), d == g_dir, 0, ImVec2(0, big))) {
-                if (g_dirty) save();
-                load(d);
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::SeparatorText("obrazki");
-    for (int i = 0; i < (int)g_m.imgs.size(); i++) {
-        const Img& im = g_m.imgs[i];
-        std::string l = im.file + (cells(im) > 1 ? "  (" + std::to_string(cells(im)) + ")" : "");
-        if (ImGui::Selectable(l.c_str(), i == g_img, 0, ImVec2(0, big * 0.8f))) { g_img = i; g_cell = 0; g_fit = true; }
-    }
-    if (g_m.imgs.empty()) ImGui::TextWrapped("Brak obrazkow *.png w tym folderze. Wybierz inny folder albo skopiuj tu grafiki.");
-    if (!g_m.imgs.empty()) {
+    /* left: the picture (or the cells / the numbers / the preview in its place) */
+    ImGui::BeginChild("iso_obraz", ImVec2(avail.x - stripW - sp, avail.y));
+    if (g_m.imgs.empty()) {
+        if (g_mode == M_CELLS) cells_ui(askText);
+        else ImGui::TextWrapped("Brak obrazkow *.png w tym folderze. Stuknij \"Komorki\" i wybierz inny folder.");
+    } else {
         Img& im = g_m.imgs[g_img];
-        if (cells(im) > 1) {
-            /* the cells of a sheet as small pictures: a tap chooses; a dot = has its own data */
-            ImGui::SeparatorText("komorki");
-            float tw = fs * 2.6f, wAvail = ImGui::GetContentRegionAvail().x;
-            int perRow = std::max(1, (int)(wAvail / (tw + 4)));
-            for (int k = 0; k < cells(im); k++) {
-                if (k % perRow) ImGui::SameLine(0, 4);
-                ImVec2 p = ImGui::GetCursorScreenPos();
-                ImGui::PushID(k);
-                if (ImGui::InvisibleButton("k", ImVec2(tw, tw))) { g_cell = k; }
-                ImGui::PopID();
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + tw), k == g_cell ? IM_COL32(60, 90, 140, 255) : IM_COL32(45, 48, 56, 255));
-                float sc = std::min(tw / im.cw, tw / im.ch);
-                draw_cell(dl, im, k, ImVec2(p.x + (tw - im.cw * sc) / 2, p.y + (tw - im.ch * sc) / 2), sc);
-                bool has = false;
-                for (const Spr& s : im.spr) if (s.cell == k) has = true;
-                if (has) dl->AddCircleFilled(ImVec2(p.x + tw - 5, p.y + 5), 3.5f, IM_COL32(120, 255, 120, 255));
-            }
+        auto B = [&](const char* l, float w) { bool r = ImGui::Button(l, ImVec2(w, big)); ImGui::SameLine(); return r; };
+        if (B("<", fs * 2.6f)) next_cell(-1);
+        if (B(">", fs * 2.6f)) next_cell(1);
+        ImGui::BeginGroup();
+        ImGui::Text("komorka %d / %d", g_cell, cells(im) - 1);
+        ImGui::TextDisabled("%s", im.file.c_str());
+        ImGui::EndGroup();
+        if (g_mode == M_BOX) {
+            float zw = fs * 2.6f;
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - (zw * 3 + sp * 2));
+            if (B("-", zw)) g_scale = std::max(0.25f, g_scale / 1.25f);
+            if (B("+", zw)) g_scale = std::min(16.0f, g_scale * 1.25f);
+            if (B("[ ]", zw)) g_fit = true;
         }
-        ImGui::SeparatorText("siatka arkusza");
-        float cw = (float)im.cw, ch = (float)im.ch;
-        if (field("Komorka szer. (px)", &cw, 1, 0.3f, askText, 8, (float)im.w)) { im.cw = (int)cw; g_cell = 0; g_fit = true; }
-        if (field("Komorka wys. (px)", &ch, 1, 0.3f, askText, 8, (float)im.h)) { im.ch = (int)ch; g_cell = 0; g_fit = true; }
-        ImGui::TextDisabled("rowna obrazkowi = jeden sprajt");
+        ImGui::NewLine();
+        ImVec2 area = ImGui::GetContentRegionAvail();
+        switch (g_mode) {
+            case M_BOX: canvas(im, data(im, g_cell), area); break;
+            case M_CELLS: cells_ui(askText); break;
+            case M_NUMBERS: numbers_ui(im, askText); break;
+            case M_PREVIEW: preview(im, data(im, g_cell), area); break;
+        }
     }
-    ImGui::SeparatorText("rzut (caly folder)");
-    field("Kafel (px)", &g_m.tile, 1, 0.2f, askText, 2, 1000);
-    field("Proporcja", &g_m.ratio, 0.01f, 0.002f, askText, 0.05f, 1);
-    field("Kat (stopnie)", &g_m.angle, 0.5f, 0.1f, askText, 1, 89);
-    field("Jednostka Z (px)", &g_m.unitZ, 1, 0.2f, askText, 1, 1000);
-    ImGui::TextWrapped("Niebieski romb ma lezec na narysowanym kafelku.");
     ImGui::EndChild();
     ImGui::SameLine();
 
-    if (g_m.imgs.empty()) { ImGui::BeginChild("iso_puste", ImVec2(0, avail.y)); ImGui::EndChild(); return open; }
-    Img& im = g_m.imgs[g_img];
-    if (g_cell >= cells(im)) g_cell = 0;
-    Spr& s = data(im, g_cell);
-
-    /* the middle: the canvas; right: the sprite's numbers */
-    float rightW = fs * 13;
-    ImGui::BeginChild("iso_srodek", ImVec2(avail.x - fs * 13 - rightW - ImGui::GetStyle().ItemSpacing.x * 2, avail.y));
-    float barH = big;
-    auto B = [&](const char* l, float w = 0) { bool r = ImGui::Button(l, ImVec2(w, barH)); ImGui::SameLine(); return r; };
-    if (B("<", fs * 2.2f)) { if (g_cell > 0) g_cell--; else { g_img = (g_img + (int)g_m.imgs.size() - 1) % (int)g_m.imgs.size(); g_cell = cells(g_m.imgs[g_img]) - 1; g_fit = true; } }
-    if (B(">", fs * 2.2f)) { if (g_cell < cells(im) - 1) g_cell++; else { g_img = (g_img + 1) % (int)g_m.imgs.size(); g_cell = 0; g_fit = true; } }
-    if (B(" - ")) g_scale = std::max(0.25f, g_scale / 1.25f);
-    if (B(" + ")) g_scale = std::min(16.0f, g_scale * 1.25f);
-    if (B("[ ]")) g_fit = true;
-    if (B(g_preview ? "3x3: tak" : "3x3")) { g_preview = !g_preview; g_fit = true; }
-    ImGui::NewLine();
-    canvas(g_m.imgs[g_img], data(g_m.imgs[g_img], g_cell), ImGui::GetContentRegionAvail());
-    ImGui::EndChild();
-    ImGui::SameLine();
-
-    ImGui::BeginChild("iso_prawa", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
-    touch_scroll();
-    Spr& t = data(g_m.imgs[g_img], g_cell);
-    ImGui::Text("%s", im.file.c_str());
-    if (cells(im) > 1) ImGui::Text("komorka %d / %d  (kol. %d, rzad %d)", g_cell, cells(im) - 1, g_cell % cols(im), g_cell / cols(im));
+    /* right: a narrow strip of big buttons */
+    ImGui::BeginChild("iso_pasek", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
+    bool any = !g_m.imgs.empty();
+    if (any) {
+        Img& im = g_m.imgs[g_img];
+        Spr& s = data(im, g_cell);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.45f, 0.08f, 1));
+        if (ImGui::Button("Dopasuj", ImVec2(-1, big * 1.2f))) { std::string w; fit(im, g_cell, s, &w); g_status = w; g_mode = M_BOX; }
+        ImGui::PopStyleColor();
+        int n = cached_outside(g_img, g_cell, s);
+        ImGui::Spacing();
+        if (n == 0) ImGui::TextColored(ImVec4(0.4f, 0.95f, 0.4f, 1), "w pudelku: OK");
+        else {
+            ImGui::TextColored(ImVec4(1, 0.35f, 0.35f, 1), "poza pudelkiem:");
+            ImGui::TextColored(ImVec4(1, 0.35f, 0.35f, 1), "%d px", n);
+        }
+        ImGui::Spacing();
+    }
+    auto M = [&](const char* l, int mode) {
+        bool on = g_mode == mode;
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+        if (ImGui::Button(l, ImVec2(-1, big))) g_mode = on ? M_BOX : mode;
+        if (on) ImGui::PopStyleColor();
+    };
+    M("Komorki", M_CELLS);
+    if (any) { M("Liczby", M_NUMBERS); M("Podglad 3x3", M_PREVIEW); }
+    ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Button, g_dirty ? ImVec4(0.16f, 0.45f, 0.22f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button));
-    if (ImGui::Button(g_dirty ? "Zapisz iso.json *" : "Zapisz iso.json", ImVec2(-1, big))) save();
+    if (ImGui::Button(g_dirty ? "Zapisz *" : "Zapisz", ImVec2(-1, big))) save();
     ImGui::PopStyleColor();
-    float hw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
-    if (ImGui::Button("Kopiuj", ImVec2(hw, big))) { g_clip = t; g_hasClip = true; g_status = "skopiowano pudelko"; }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!g_hasClip);
-    if (ImGui::Button("Wklej", ImVec2(hw, big))) { int c = t.cell; t = g_clip; t.cell = c; g_dirty = true; }
-    if (cells(im) > 1 && ImGui::Button("Wklej do konca rzedu", ImVec2(-1, big))) {
-        int c = cols(im), end = std::min((g_cell / c + 1) * c, cells(im));
-        for (int k = g_cell; k < end; k++) { Spr& d = data(g_m.imgs[g_img], k); d = g_clip; d.cell = k; }
-        g_dirty = true;
-        g_status = "wklejono do komorek " + std::to_string(g_cell) + ".." + std::to_string(end - 1);
-    }
-    ImGui::EndDisabled();
-    Spr& u = data(g_m.imgs[g_img], g_cell);    /* again: the pastes may have grown the list */
-    ImGui::SeparatorText("kotwica (px obrazka)");
-    field("Kotwica X", &u.ax, 1, 0.2f, askText);
-    field("Kotwica Y", &u.ay, 1, 0.2f, askText);
-    ImGui::SeparatorText("pudelko (kafelki)");
-    field("Przesuniecie X (DX)", &u.dx, 0.05f, 0.005f, askText);
-    field("Przesuniecie Y (DY)", &u.dy, 0.05f, 0.005f, askText);
-    field("Dol (Z)", &u.z, 0.05f, 0.005f, askText);
-    field("Rozmiar X (SX)", &u.sx, 0.05f, 0.005f, askText, 0);
-    field("Rozmiar Y (SY)", &u.sy, 0.05f, 0.005f, askText, 0);
-    field("Wysokosc (SZ)", &u.sz, 0.05f, 0.005f, askText, 0);
-    ImGui::Separator();
-    ImGui::TextWrapped("Uchwyty na obrazku: czerwony krzyz = kotwica, pomaranczowy / niebieski = rozmiar X / Y, "
-                       "zielony = wysokosc, fioletowy = dol. Ciagniecie w pustym miejscu przesuwa widok, [ ] = dopasuj, "
-                       "kolko myszy = zoom.");
-    if (!g_status.empty()) ImGui::TextDisabled("%s", g_status.c_str());
+    if (ImGui::Button("Zamknij", ImVec2(-1, big))) open = false;
+    if (!g_status.empty()) { ImGui::Spacing(); ImGui::PushTextWrapPos(); ImGui::TextDisabled("%s", g_status.c_str()); ImGui::PopTextWrapPos(); }
     ImGui::EndChild();
     if (!open && g_dirty) save();
     return open;
