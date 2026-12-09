@@ -2338,14 +2338,14 @@ void TextEditor::Render(bool aParentIsFocused)
 			}
 			if (cursorCoordsInThisLine.size() > 0)
 			{
-				bool focused = ImGui::IsWindowFocused() || aParentIsFocused;
+				bool focused = ImGui::IsWindowFocused() || aParentIsFocused || mShowCursorAlways;
 
 				// Render the cursors
 				if (focused)
 				{
 					for (const auto& cursorCoords : cursorCoordsInThisLine)
 					{
-						float width = 1.0f;
+						float width = std::max(2.0f, std::floor(mCharAdvance.y * 0.09f));	// MiniSharpNX: visible on a small screen
 						auto cindex = GetCharacterIndexR(cursorCoords);
 						float cx = TextDistanceToLineStart(cursorCoords);
 

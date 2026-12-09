@@ -119,6 +119,8 @@ public:
 	// give the keyboard focus back to the editor (after a tap on the suggestion list)
 	void Focus() { mWantFocus = true; }	// in the next Render
 	bool mWantFocus = false;
+	// MiniSharpNX: draw the cursor even without ImGui focus (the on-screen keyboard or the pad types here)
+	bool mShowCursorAlways = false;
 
 	void SetText(const std::string& aText);
 	std::string GetText() const;

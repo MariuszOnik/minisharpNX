@@ -942,6 +942,8 @@ bool frame_ui() {
         float edH = mainH - outH - tabH - sp * (g_showOut ? 2 : 1);
         if (!g_path.empty()) {
             ImGui::PushFont(g_font[Z_CODE]);
+            /* the cursor stays visible while the on-screen keyboard or the pad types (a tap on a key takes ImGui's focus) */
+            g_ed.mShowCursorAlways = g_osk.visible || g_osk.padSeen;
             g_ed.Render("kod", false, ImVec2(0, edH), true);
             ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             sug_update();
