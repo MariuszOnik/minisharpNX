@@ -340,6 +340,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        Przykład `MiastoSkrypty` (wbudowany), `MapaFT` przeszła na iso.json + mapa.json (wczytanie 0,3 s na PC), test
        `tests/projects/isomapa`, rozdział 34. `MS_STUDIO_OPEN=<plik>` = Studio otwiera ten plik na starcie (zrzuty).
        [ ] `Kolizja(inny)` z planu – jeszcze nie (potrzebna przy ruchu postaci).
+       [x] na konsoli 2026-12-09: MiastoSkrypty i MapaFT przez IsoMapa – „wszystko ok”.
        Pierwotny opis:
        - **Klasa bazowa:** `class IsoObiekt { virtual Start() / Update() / Dotkniety() / Kolizja(inny) }`
          z pozycją, pudełkiem i właściwościami z mapy (słownik tekstów).
@@ -353,6 +354,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        - **Panel obiektu:** skrypt z listy klas `: IsoObiekt` znalezionych w `.cs` projektu, właściwości.
        - **„Graj”** uruchamia projekt gry z mapą.
        - Pudełka sprajtów dalej w ekranie Sprajty iso.
+
+   Dalej (propozycja 2026-12-09, po etapach 1–3, zakres od użytkownika: „baza do nauki nowej gry”):
+   (5) [ ] **Eksport zasobów FT** na PC → karta (dane tylko lokalnie): 115 misji (kafle + iso.json/mapa.json),
+       918 sprajtów (arkusze animacji), 2044 WAV; MP3 (711) pominięte – MiniSharp nie ma dekodera MP3.
+   (6) [ ] **Rzeczy z map FT** (encje w .mis: postacie, skrzynie, drzwi) jako obiekty IsoMapa.
+   (4) edytor map – jak wyżej.
+   (7) [ ] **Postać**: animacje z arkuszy FT (8 kierunków), ruch po siatce z A* (biblioteka z tests/projects/astar),
+       zdarzenie „wszedł na pole” (meta-bloki: `Widoczny = false` + skrypt), `Kolizja`.
+   (8) [ ] NPC i walka turowa (logika gry w MiniSharpie).
 
    Odłożone:
    - port Sceny 01 z `D:\Programowanie\unity-iso-tools` (dane wyciągnięte skryptem `unity_scena.py`, jeszcze nie przeniesione);
