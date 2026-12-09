@@ -301,7 +301,8 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        z Draw) – `run_frame` woła Draw przed `ImGui::NewFrame` i nie w każdej klatce, więc okna z Draw by migały.
        `Gui.Tekst` na Switchu = klawiatura systemu (swkbd), nie OSK Studio. Pliki: `lib/gui.c|h`, `gui/studio_gui.cpp|h`,
        przykład `sdk/examples/Okienka`, rozdział 33, test `tests/gui_stub.cs`.
-       [ ] **do sprawdzenia na konsoli**: dotyk w pasku/szufladzie, przewijanie palcem, swkbd w `Gui.Tekst`, lista.
+       [x] sprawdzone na konsoli 2026-12-09 (Okienka): pasek, lista, suwak, swkbd w `Gui.Tekst`, malowanie palcem,
+           stuknięcie w okno nie trafia do gry, stemple z szuflady.
        [ ] nawigacja padem po oknach Gui (np. `Gui.Pad(true)` = `NavEnableGamepad`; dziś pad idzie tylko do gry).
        Pierwotny opis:
        - **API:** wąskie, w stylu C#, bez `ref`, wartość wraca z funkcji:
