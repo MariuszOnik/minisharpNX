@@ -84,6 +84,7 @@ else
         [ -d "$d" ] || continue
         n=${d%/}; n=${n##*/}
         skip "example/$n" && continue
+        [ "$n" = lib ] && continue          # lib/<Nazwa> = biblioteki przykładów (using IsoMapa;), sprawdzane przez nie
         if r=$(run "$BIN" "$d" --check 2>&1); then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: example/$n: $r"; fi
     done
     # Przykłady z oczekiwanym wynikiem tests/expected/example_<nazwa>.txt: uruchomione w kopii (build/examples/,

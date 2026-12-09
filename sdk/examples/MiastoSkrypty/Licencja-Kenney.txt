@@ -1,0 +1,10 @@
+Grafiki w miasto.png pochodza z paczek Kenney (www.kenney.nl):
+  - Isometric City
+  - Isometric Buildings
+  - Isometric Vehicles
+
+Licencja: Creative Commons Zero (CC0), http://creativecommons.org/publicdomain/zero/1.0/
+Mozna ich uzywac w projektach prywatnych i komercyjnych; podanie autora (Kenney albo www.kenney.nl) jest mile
+widziane, ale nieobowiazkowe.
+
+Arkusz miasto.png sklada skrypt tools/kenney_atlas.py z rozpakowanych paczek.

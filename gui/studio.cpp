@@ -1227,6 +1227,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         std::string m = std::string(cfg->appDir) + "/main.cs";
         FILE* f = fopen(m.c_str(), "rb");
         if (f) { fclose(f); open_file(m); }
+        if (const char* o = getenv("MS_STUDIO_OPEN")) open_file(o);   /* for screenshots: this file (a project's) instead */
     }
     if (const char* t = getenv("MS_STUDIO_TYPE"))       /* for screenshots: typed at the end of line 6 as from the keyboard */
         if (!g_path.empty()) {

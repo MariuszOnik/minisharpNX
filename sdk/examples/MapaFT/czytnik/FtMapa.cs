@@ -22,16 +22,6 @@ class KafelFT
     public int SX, SY, SZ;
 }
 
-// wynik importu: rzut, arkusze z kaflami i obiekty mapy (po 4 liczby: rodzaj, x, y, z rogu pudełka)
-class MapaFT
-{
-    public string Misja;
-    public float Kafel = 6, Proporcja = 0.5f, Kat = 45, JednostkaZ = 7;
-    public List<string> Arkusze = new List<string>();
-    public List<KafelFT> Kafle = new List<KafelFT>();
-    public List<int> Obiekty = new List<int>();
-}
-
 class FtObrazek
 {
     public int W, H, OffX, OffY;

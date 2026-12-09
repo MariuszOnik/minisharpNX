@@ -351,6 +351,12 @@ EX_FILE(ex_isog_json, "IsoMiastoGrafika/iso.json")
 EX_FILE(ex_obrys, "IsoObrys/Program.cs")
 EX_FILE(ex_snd, "Dzwieki/Program.cs")
 EX_FILE(ex_loch, "Loch/Program.cs")
+EX_FILE(ex_ms, "MiastoSkrypty/Program.cs")
+EX_FILE(ex_ms_skr, "MiastoSkrypty/Skrypty.cs")
+EX_FILE(ex_ms_png, "MiastoSkrypty/miasto.png")
+EX_FILE(ex_ms_json, "MiastoSkrypty/iso.json")
+EX_FILE(ex_ms_lic, "MiastoSkrypty/Licencja-Kenney.txt")
+EX_FILE(ex_isomapa, "lib/IsoMapa/IsoMapa.cs")
 static const struct { const char* folder; const char* name; const char* data; const char* end; } EXAMPLES[] = {
     { "IsoMiasto", "Program.cs", ex_iso, ex_iso_end },
     { "IsoMiastoGrafika", "Program.cs", ex_isog, ex_isog_end },
@@ -360,11 +366,18 @@ static const struct { const char* folder; const char* name; const char* data; co
     { "IsoObrys", "Program.cs", ex_obrys, ex_obrys_end },
     { "Dzwieki", "Program.cs", ex_snd, ex_snd_end },
     { "Loch", "Program.cs", ex_loch, ex_loch_end },
+    { "MiastoSkrypty", "Program.cs", ex_ms, ex_ms_end },
+    { "MiastoSkrypty", "Skrypty.cs", ex_ms_skr, ex_ms_skr_end },
+    { "MiastoSkrypty", "miasto.png", ex_ms_png, ex_ms_png_end },
+    { "MiastoSkrypty", "iso.json", ex_ms_json, ex_ms_json_end },
+    { "MiastoSkrypty", "Licencja-Kenney.txt", ex_ms_lic, ex_ms_lic_end },
+    { "lib/IsoMapa", "IsoMapa.cs", ex_isomapa, ex_isomapa_end },      /* using IsoMapa; (biblioteka map) */
 };
 static void ensure_builtin_examples(void) {
     struct stat st;
     char dir[256], path[512];
     const char* fresh = "";             /* the folder made in this run: its files are written */
+    mkdir(APP_DIR "/lib", 0777);        /* shared libraries (lib/IsoMapa): their parent first */
     for (size_t i = 0; i < sizeof EXAMPLES / sizeof EXAMPLES[0]; i++) {
         snprintf(dir, sizeof dir, APP_DIR "/%s", EXAMPLES[i].folder);
         if (strcmp(fresh, EXAMPLES[i].folder)) {

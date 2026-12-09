@@ -1,0 +1,339 @@
+// IsoMapa – mapy izometryczne z plików: katalog sprajtów (iso.json, rozdział 32) i mapa (mapa.json), obiekty ze skryptami.
+// Gra pisze 'using IsoMapa;'; biblioteka leży w lib/IsoMapa (obok folderów projektów) i używa modułu Iso.
+//
+//   static Mapa mapa;
+//   static void Main()   { mapa = Mapa.Wczytaj("mapa.json", Skrypty.Nowy); }
+//   static void Update() { mapa.Update(); }
+//   static void Draw()   { Gfx.Clear(Color.Black); mapa.Rysuj(); }
+//
+// Skrypt to klasa pochodna IsoObiekt (Start, Update, Dotkniety, Rysuj); Skrypty.Nowy to zwykły switch po nazwie:
+//   static IsoObiekt Nowy(string nazwa) { switch (nazwa) { case "Drzwi": return new Drzwi(); default: return null; } }
+//
+// mapa.json: { "Katalog": "iso.json", "Obiekty": [ { "Obraz": "miasto.png", "Komorka": 7, "X": 3, "Y": 4, "Z": 0,
+//              "Skrypt": "Dom", "Wlasciwosci": { "nazwa": "Ratusz" } }, ... ] }
+// X, Y, Z obiektu to punkt, w którym stoi kotwica sprajta; pudełko sortowania = punkt + (DX, DY, Z) sprajta.
+using Iso;
+using System.IO;
+
+namespace IsoMapa;
+
+// ---------- katalog sprajtów (iso.json) ----------
+public class IsoSprajt
+{
+    public int Komorka { get; set; }
+    public string Nazwa { get; set; }       // opcjonalna (paleta edytora, import FT)
+    public float KotwicaX { get; set; }
+    public float KotwicaY { get; set; }
+    public float DX { get; set; }
+    public float DY { get; set; }
+    public float Z { get; set; }
+    public float SX { get; set; }
+    public float SY { get; set; }
+    public float SZ { get; set; }
+    // opcjonalny prostokąt w obrazku (arkusz z kaflami różnej wielkości); PW = 0: komórka siatki KomorkaSzer x KomorkaWys
+    public int PX { get; set; }
+    public int PY { get; set; }
+    public int PW { get; set; }
+    public int PH { get; set; }
+}
+
+public class IsoObraz
+{
+    public string Plik { get; set; }
+    public int KomorkaSzer { get; set; }
+    public int KomorkaWys { get; set; }
+    public float Skala { get; set; }        // 0 (brak w pliku) = 1
+    public List<IsoSprajt> Sprajty { get; set; }
+}
+
+public class IsoMeta
+{
+    public float Kafel { get; set; }
+    public float Proporcja { get; set; }
+    public float Kat { get; set; }
+    public float JednostkaZ { get; set; }
+    public List<IsoObraz> Obrazy { get; set; }
+}
+
+// ---------- plik mapy (mapa.json) ----------
+public class ObiektPlik
+{
+    public string Obraz { get; set; }
+    public int Komorka { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+    public string Skrypt { get; set; }
+    public Dictionary<string, string> Wlasciwosci { get; set; }
+}
+
+public class MapaPlik
+{
+    public string Katalog { get; set; }
+    public List<ObiektPlik> Obiekty { get; set; }
+}
+
+// ---------- obiekt mapy: klasa bazowa skryptów ----------
+public class IsoObiekt
+{
+    public Mapa Mapa;
+    public IsoObject Cialo;                 // pudełko w świecie Iso (sortowanie)
+    public IsoObraz Obraz;
+    public IsoSprajt Sprajt;
+    public string Skrypt;                   // nazwa z mapy (null = zwykły obiekt)
+    public Dictionary<string, string> Wlasciwosci = new Dictionary<string, string>();
+    public bool Widoczny = true;
+    public float X, Y, Z;                   // punkt kotwicy
+    internal int arkusz = -1;               // Gfx.LoadImage obrazu, wczytany przy pierwszym rysowaniu
+    public int Arkusz { get { if (arkusz < 0) arkusz = Mapa.Arkusz(Obraz.Plik); return arkusz; } }
+    internal bool wystartowal;
+
+    public virtual void Start() { }
+    public virtual void Update() { }
+    public virtual void Dotkniety() { }
+
+    // własne rysowanie (np. podświetlenie); domyślnie sam sprajt
+    public virtual void Rysuj() { RysujSprajt(); }
+
+    public void RysujSprajt()
+    {
+        if (!Widoczny || Sprajt == null) return;
+        IsoWorld w = Mapa.Swiat;
+        float s = (Obraz.Skala > 0 ? Obraz.Skala : 1) * w.Zoom;
+        Vector2 p = w.ToScreen(X, Y, Z);
+        int sx, sy, sw, sh;
+        Mapa.Prostokat(this, out sx, out sy, out sw, out sh);
+        Gfx.ImagePart(Arkusz, sx, sy, sw, sh, p.x - Sprajt.KotwicaX * s, p.y - Sprajt.KotwicaY * s, s);
+    }
+
+    public void Przesun(float x, float y, float z)
+    {
+        X = x; Y = y; Z = z;
+        Cialo.MoveTo(x + Sprajt.DX, y + Sprajt.DY, z + Sprajt.Z);
+    }
+    public void PrzesunO(float dx, float dy, float dz) { Przesun(X + dx, Y + dy, Z + dz); }
+
+    // inny sprajt z tego samego obrazu (drzwi otwarte / zamknięte, auto w innym kierunku); pudełko idzie za nim
+    public void ZmienSprajt(int komorka)
+    {
+        IsoSprajt s = Mapa.Znajdz(Obraz, komorka);
+        if (s == null) throw new ArgumentException("no sprite " + komorka + " in " + Obraz.Plik);
+        Sprajt = s;
+        Cialo.Resize(s.SX, s.SY, s.SZ);
+        Przesun(X, Y, Z);
+    }
+
+    public string Wlasciwosc(string klucz, string domyslnie = "")
+    {
+        string v;
+        return Wlasciwosci.TryGetValue(klucz, out v) ? v : domyslnie;
+    }
+}
+
+// ---------- mapa ----------
+public class Mapa
+{
+    public IsoWorld Swiat;
+    public IsoMeta Katalog;
+    public List<IsoObiekt> Obiekty = new List<IsoObiekt>();
+    public int Widoczne;                    // ile obiektów narysował ostatni Rysuj()
+    public float Margines = 300;            // o tyle pikseli poza ekranem szuka obiektów (wysokie obrazki)
+    string folder;                          // folder katalogu: tam leżą obrazy
+    string katalogPlik;
+    Dictionary<string, int> arkusze = new Dictionary<string, int>();
+    Dictionary<string, IsoObraz> obrazy = new Dictionary<string, IsoObraz>();
+    Dictionary<string, Dictionary<int, IsoSprajt>> sprajty = new Dictionary<string, Dictionary<int, IsoSprajt>>();   // obraz -> komórka -> sprajt
+    List<IsoObiekt> skryptowe = new List<IsoObiekt>();
+    List<IsoObject> ostatnie = new List<IsoObject>();
+    Dictionary<int, IsoObiekt> poId = new Dictionary<int, IsoObiekt>();
+    Func<string, IsoObiekt> skrypty;
+
+    // pusta mapa z katalogiem sprajtów (ścieżka iso.json)
+    public static Mapa Nowa(string katalog, Func<string, IsoObiekt> skrypty = null)
+    {
+        var m = new Mapa();
+        m.skrypty = skrypty;
+        m.katalogPlik = katalog;
+        m.Katalog = JsonSerializer.Deserialize<IsoMeta>(File.ReadAllText(katalog));
+        if (m.Katalog.Proporcja <= 0) m.Katalog.Proporcja = 0.5f;
+        if (m.Katalog.Kat == 0) m.Katalog.Kat = 45;
+        if (m.Katalog.Kafel <= 0) m.Katalog.Kafel = 32;
+        if (m.Katalog.JednostkaZ <= 0) m.Katalog.JednostkaZ = 32;
+        m.Swiat = new IsoWorld(m.Katalog.Kafel, m.Katalog.Proporcja, m.Katalog.Kat, m.Katalog.JednostkaZ);
+        m.folder = Folder(katalog);
+        foreach (IsoObraz o in m.Katalog.Obrazy)
+        {
+            m.obrazy[o.Plik] = o;
+            var d = new Dictionary<int, IsoSprajt>();
+            if (o.Sprajty != null) foreach (IsoSprajt s in o.Sprajty) d[s.Komorka] = s;
+            m.sprajty[o.Plik] = d;
+        }
+        m.Swiat.CameraX = Gfx.Width() / 2;
+        m.Swiat.CameraY = Gfx.Height() / 2;
+        return m;
+    }
+
+    // mapa z pliku; skrypty: nazwa skryptu -> nowy obiekt (null = zwykły obiekt)
+    public static Mapa Wczytaj(string sciezka, Func<string, IsoObiekt> skrypty = null)
+    {
+        MapaPlik p = JsonSerializer.Deserialize<MapaPlik>(File.ReadAllText(sciezka));
+        string dir = Folder(sciezka);
+        Mapa m = Nowa(dir + (p.Katalog ?? "iso.json"), skrypty);
+        if (p.Obiekty != null)
+            foreach (ObiektPlik o in p.Obiekty)
+            {
+                IsoObiekt ob = m.Dodaj(o.Obraz, o.Komorka, o.X, o.Y, o.Z, o.Skrypt);
+                if (o.Wlasciwosci != null) ob.Wlasciwosci = o.Wlasciwosci;
+            }
+        m.Wysrodkuj();
+        return m;
+    }
+
+    public void Zapisz(string sciezka)
+    {
+        var p = new MapaPlik();
+        string dir = Folder(sciezka);
+        p.Katalog = katalogPlik.StartsWith(dir) ? katalogPlik.Substring(dir.Length) : katalogPlik;
+        p.Obiekty = new List<ObiektPlik>();
+        foreach (IsoObiekt o in Obiekty)
+        {
+            var f = new ObiektPlik();
+            f.Obraz = o.Obraz.Plik; f.Komorka = o.Sprajt.Komorka;
+            f.X = o.X; f.Y = o.Y; f.Z = o.Z;
+            f.Skrypt = o.Skrypt;
+            f.Wlasciwosci = o.Wlasciwosci.Count > 0 ? o.Wlasciwosci : null;
+            p.Obiekty.Add(f);
+        }
+        var op = new JsonSerializerOptions();
+        op.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+        File.WriteAllText(sciezka, JsonSerializer.Serialize(p, op));
+    }
+
+    public IsoObiekt Dodaj(string obraz, int komorka, float x, float y, float z, string skrypt = null)
+    {
+        IsoObraz im;
+        if (!obrazy.TryGetValue(obraz, out im)) throw new ArgumentException("no image " + obraz + " in the catalogue");
+        IsoSprajt s = Znajdz(im, komorka);
+        if (s == null) throw new ArgumentException("no sprite " + komorka + " in " + obraz);
+        IsoObiekt o = null;
+        if (skrypt != null && skrypt != "" && skrypty != null) o = skrypty(skrypt);
+        if (o == null) o = new IsoObiekt();
+        o.Mapa = this; o.Obraz = im; o.Sprajt = s;
+        o.Skrypt = skrypt == "" ? null : skrypt;
+        o.X = x; o.Y = y; o.Z = z;
+        // obiekty ze skryptem mogą się ruszać, reszta jest sortowana raz (tysiące kafli dalej płynnie)
+        o.Cialo = Swiat.Add(x + s.DX, y + s.DY, z + s.Z, s.SX, s.SY, s.SZ, o.Skrypt != null);
+        o.Cialo.Tag = o;
+        Obiekty.Add(o);
+        if (o.Skrypt != null) skryptowe.Add(o);
+        return o;
+    }
+
+    public void Usun(IsoObiekt o)
+    {
+        Swiat.Remove(o.Cialo);
+        Obiekty.Remove(o);
+        skryptowe.Remove(o);
+    }
+
+    // Start (raz) i Update obiektów ze skryptem; stuknięcie (nie w okno Gui) = Dotkniety najbliższego obiektu ze skryptem
+    public void Update()
+    {
+        for (int i = 0; i < skryptowe.Count; i++)
+        {
+            IsoObiekt o = skryptowe[i];
+            if (!o.wystartowal) { o.wystartowal = true; o.Start(); }
+            o.Update();
+        }
+        if (Input.Touched() && !Gui.ZajmujeDotyk())
+        {
+            IsoObiekt o = Pod(Input.TouchX(), Input.TouchY(), true);
+            if (o != null) o.Dotkniety();
+        }
+    }
+
+    public void Rysuj()
+    {
+        float m = Margines * Swiat.Zoom;
+        ostatnie = Swiat.Sort(-m, -m, Gfx.Width() + 2 * m, Gfx.Height() + 2 * m);
+        Widoczne = ostatnie.Count;
+        foreach (IsoObject c in ostatnie) ((IsoObiekt)c.Tag).Rysuj();
+    }
+
+    // obiekt, którego obrazek jest pod punktem ekranu (najbliższy, z ostatniego Rysuj); tylkoSkrypty: pomija zwykłe
+    public IsoObiekt Pod(float x, float y, bool tylkoSkrypty = false)
+    {
+        for (int i = ostatnie.Count - 1; i >= 0; i--)
+        {
+            IsoObiekt o = (IsoObiekt)ostatnie[i].Tag;
+            if (!o.Widoczny || (tylkoSkrypty && o.Skrypt == null)) continue;
+            float s = (o.Obraz.Skala > 0 ? o.Obraz.Skala : 1) * Swiat.Zoom;
+            Vector2 p = Swiat.ToScreen(o.X, o.Y, o.Z);
+            int sx, sy, sw, sh;
+            Prostokat(o, out sx, out sy, out sw, out sh);
+            float l = p.x - o.Sprajt.KotwicaX * s, t = p.y - o.Sprajt.KotwicaY * s;
+            if (x >= l && x < l + sw * s && y >= t && y < t + sh * s) return o;
+        }
+        return null;
+    }
+
+    // pole siatki pod punktem ekranu na wysokości z: róg pola (liczby całkowite) – do wstawiania z przyciąganiem
+    public Vector3 Pole(float ekranX, float ekranY, float z = 0)
+    {
+        Vector3 p = Swiat.FromScreen(ekranX, ekranY, z);
+        return new Vector3(Mathf.Floor(p.x) + 0, Mathf.Floor(p.y) + 0, z);   // + 0: bez "-0"
+    }
+
+    // "a/b/mapa.json" -> "a/b/" (z ukośnikiem na końcu), "mapa.json" -> ""
+    static string Folder(string sciezka)
+    {
+        for (int i = sciezka.Length - 1; i >= 0; i--)
+            if (sciezka[i] == '/' || sciezka[i] == '\\') return sciezka.Substring(0, i + 1);
+        return "";
+    }
+
+    // kamera na środek obiektów
+    public void Wysrodkuj()
+    {
+        if (Obiekty.Count == 0) return;
+        float sx = 0, sy = 0, sz = 0;
+        foreach (IsoObiekt o in Obiekty) { sx += o.X; sy += o.Y; sz += o.Z; }
+        int n = Obiekty.Count;
+        Vector2 p = Swiat.ToScreen(sx / n, sy / n, sz / n);
+        Swiat.CameraX += Gfx.Width() / 2 - p.x;
+        Swiat.CameraY += Gfx.Height() / 2 - p.y;
+    }
+
+    // zoom wokół punktu ekranu (np. środka)
+    public void Zoom(float z, float wokolX, float wokolY)
+    {
+        Swiat.CameraX = wokolX + (Swiat.CameraX - wokolX) * z / Swiat.Zoom;
+        Swiat.CameraY = wokolY + (Swiat.CameraY - wokolY) * z / Swiat.Zoom;
+        Swiat.Zoom = z;
+    }
+
+    public IsoObraz Obraz(string plik) { IsoObraz o; return obrazy.TryGetValue(plik, out o) ? o : null; }
+
+    public IsoSprajt Znajdz(IsoObraz im, int komorka)
+    {
+        IsoSprajt s;
+        return sprajty[im.Plik].TryGetValue(komorka, out s) ? s : null;
+    }
+
+    public int Arkusz(string plik)
+    {
+        int a;
+        if (!arkusze.TryGetValue(plik, out a)) { a = Gfx.LoadImage(folder + plik); arkusze[plik] = a; }
+        return a;
+    }
+
+    // gdzie w obrazku leży sprajt obiektu
+    public void Prostokat(IsoObiekt o, out int x, out int y, out int w, out int h)
+    {
+        IsoSprajt s = o.Sprajt;
+        if (s.PW > 0) { x = s.PX; y = s.PY; w = s.PW; h = s.PH; return; }
+        int kol = Math.Max(1, Gfx.ImageWidth(o.Arkusz) / o.Obraz.KomorkaSzer);
+        x = (s.Komorka % kol) * o.Obraz.KomorkaSzer; y = (s.Komorka / kol) * o.Obraz.KomorkaWys;
+        w = o.Obraz.KomorkaSzer; h = o.Obraz.KomorkaWys;
+    }
+}

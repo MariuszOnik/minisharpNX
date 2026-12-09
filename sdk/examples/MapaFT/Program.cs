@@ -1,13 +1,13 @@
 // Mapa z Fallout Tactics: import misji (.mis) z kaflami (.til z tiles_0.bos) i przeglądarka.
-// Czytnik formatu jest w czytnik/FtMapa.cs (dołączony przez uses.txt).
+// Czytnik formatu jest w czytnik/FtMapa.cs (dołączony przez uses.txt); mapę wczytuje i rysuje biblioteka IsoMapa.
 //
 // Pliki gry nie są częścią przykładu. Skopiuj obok Program.cs misję, np. mission01.mis (z gry:
 // core/campaigns/missions/core/) i archiwum kafli core/tiles_0.bos; na PC program weźmie je też wprost z gry.
-// Pierwsze uruchomienie zamienia misję na folder <misja>/: arkusze kafli kafle_N.png i mapa.json (to trwa);
-// następne tylko wczytują gotowe. Żeby zaimportować od nowa, usuń <misja>/mapa.json.
+// Pierwsze uruchomienie zamienia misję na folder <misja>/: arkusze kafli kafle_N.png, katalog iso.json i mapa.json
+// (to trwa); następne tylko wczytują gotowe. Żeby zaimportować od nowa, usuń <misja>/mapa.json.
 //
 // Przeglądarka: przeciągnij palcem (albo gałka / krzyżak), zoom suwakiem albo L / R; z prawej pasek z liczbami.
-using Iso;
+using IsoMapa;
 using System.IO;
 
 class Program
@@ -15,27 +15,23 @@ class Program
     static string Misja = "mission01";
     static string Gra = "C:/Program Files (x86)/Steam/steamapps/common/Fallout Tactics/core";
 
-    static IsoWorld swiat = new IsoWorld(6, 0.5f, 45, 7);
-    static MapaFT mapa;
-    static int[] arkusze;
-    static int widoczne;
+    static Mapa mapa;
     static bool pudelka = false;
     static bool niewidzialne = false;   // "Invisible Tile": blokady z edytora FT, w grze ich nie widać (różowe)
-    static float zoom = 1;
     static float poprzX, poprzY;
     static bool ciagne;
-    static string blad = "";
 
     static void Main()
     {
-        string folder = Misja;
-        string json = folder + "/mapa.json";
-        if (!File.Exists(json)) Importuj(folder, json);
-        Wczytaj(json, folder);
+        string json = Misja + "/mapa.json";
+        if (!File.Exists(json)) Importuj(Misja);
+        mapa = Mapa.Wczytaj(json);
+        Niewidzialne(false);
+        Console.WriteLine("mapa: " + mapa.Obiekty.Count + " obiektow");
     }
 
-    // .mis + tiles_0.bos -> <misja>/kafle_N.png i mapa.json
-    static void Importuj(string folder, string json)
+    // .mis + tiles_0.bos -> <misja>/kafle_N.png, iso.json (katalog: prostokąt, kotwica i pudełko każdego kafla), mapa.json
+    static void Importuj(string folder)
     {
         string mis = Znajdz(Misja + ".mis", Gra + "/campaigns/missions/core/" + Misja + ".mis");
         string bos = Znajdz("tiles_0.bos", Gra + "/tiles_0.bos");
@@ -46,9 +42,7 @@ class Program
         Console.WriteLine("rodzajow kafli: " + nazwy.Count + ", obiektow: " + inst.Count / 7);
 
         var bosy = new FtBos(bos);
-        Console.WriteLine("plikow w " + Path.GetFileName(bos) + ": " + bosy.Ile);
-        var m = new MapaFT();
-        m.Misja = Misja;
+        var kafle = new List<KafelFT>();
         var obrazki = new List<FtObrazek>();
         int brak = 0, zle = 0;
         for (int i = 0; i < nazwy.Count; i++)
@@ -64,34 +58,56 @@ class Program
                 catch (Exception e) { zle++; if (zle <= 5) Console.WriteLine(nazwy[i] + ": " + e.Message); }
             }
             if (im != null) { k.W = im.W; k.H = im.H; }
-            m.Kafle.Add(k);
+            kafle.Add(k);
             obrazki.Add(im);
-            if (i % 200 == 0) Console.WriteLine("kafle: " + i + " / " + nazwy.Count);
         }
         bosy.Zamknij();
         Console.WriteLine("brak w archiwum: " + brak + ", nieczytelne: " + zle);
 
-        int ile = FtArkusze.Ukladaj(m.Kafle);
+        // arkusze i katalog: sprajt = rodzaj kafla (Komorka = jego numer), pudełko FT (x, z, y) -> IsoWorld (SZ, SX, SY)
+        int ile = FtArkusze.Ukladaj(kafle);
         Directory.CreateDirectory(folder);
+        var meta = new IsoMeta();
+        meta.Kafel = 6; meta.Proporcja = 0.5f; meta.Kat = 45; meta.JednostkaZ = 7;
+        meta.Obrazy = new List<IsoObraz>();
         for (int a = 0; a < ile; a++)
         {
-            string png = "kafle_" + a + ".png";
-            Png.Save(folder + "/" + png, FtArkusze.Arkusz(a, m.Kafle, obrazki), FtArkusze.Rozmiar, FtArkusze.Rozmiar);
-            m.Arkusze.Add(png);
-            Console.WriteLine("arkusz " + png);
+            var o = new IsoObraz();
+            o.Plik = "kafle_" + a + ".png"; o.Skala = 1; o.Sprajty = new List<IsoSprajt>();
+            Png.Save(folder + "/" + o.Plik, FtArkusze.Arkusz(a, kafle, obrazki), FtArkusze.Rozmiar, FtArkusze.Rozmiar);
+            meta.Obrazy.Add(o);
+            Console.WriteLine("arkusz " + o.Plik);
         }
+        for (int i = 0; i < kafle.Count; i++)
+        {
+            KafelFT k = kafle[i];
+            if (k.W == 0) continue;
+            var s = new IsoSprajt();
+            s.Komorka = i; s.Nazwa = k.Nazwa;
+            s.KotwicaX = k.KotwicaX; s.KotwicaY = k.KotwicaY;
+            s.SX = k.SZ; s.SY = k.SX; s.SZ = k.SY;
+            s.PX = k.X; s.PY = k.Y; s.PW = k.W; s.PH = k.H;
+            meta.Obrazy[k.Arkusz].Sprajty.Add(s);
+        }
+        File.WriteAllText(folder + "/iso.json", JsonSerializer.Serialize(meta));
 
-        // obiekty: rodzaj i róg pudełka w IsoWorld (min0, min2, min1); pudełko jest w rodzaju (SX, SY, SZ z .til)
+        // mapa: kotwica kafla stoi w rogu pudełka, w IsoWorld (min0, min2, min1) z pliku
+        var p = new MapaPlik();
+        p.Katalog = "iso.json";
+        p.Obiekty = new List<ObiektPlik>();
         for (int i = 0; i < inst.Count; i += 7)
         {
-            KafelFT k = m.Kafle[inst[i]];
+            KafelFT k = kafle[inst[i]];
             if (k.W == 0) continue;
-            m.Obiekty.Add(inst[i]); m.Obiekty.Add(inst[i + 1]); m.Obiekty.Add(inst[i + 3]); m.Obiekty.Add(inst[i + 2]);
+            var o = new ObiektPlik();
+            o.Obraz = "kafle_" + k.Arkusz + ".png"; o.Komorka = inst[i];
+            o.X = inst[i + 1]; o.Y = inst[i + 3]; o.Z = inst[i + 2];
+            p.Obiekty.Add(o);
         }
         var op = new JsonSerializerOptions();
-        op.IncludeFields = true;
-        File.WriteAllText(json, JsonSerializer.Serialize(m, op));
-        Console.WriteLine("zapisano " + json + ": " + m.Obiekty.Count / 4 + " obiektow");
+        op.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+        File.WriteAllText(folder + "/mapa.json", JsonSerializer.Serialize(p, op));
+        Console.WriteLine("zapisano " + folder + "/mapa.json: " + p.Obiekty.Count + " obiektow");
     }
 
     static string Znajdz(string obok, string wGrze)
@@ -101,81 +117,42 @@ class Program
         throw new FileNotFoundException("nie ma " + obok + " (skopiuj go z gry obok Program.cs)");
     }
 
-    static void Wczytaj(string json, string folder)
+    static void Niewidzialne(bool widac)
     {
-        var op = new JsonSerializerOptions();
-        op.IncludeFields = true;
-        mapa = JsonSerializer.Deserialize<MapaFT>(File.ReadAllText(json), op);
-        arkusze = new int[mapa.Arkusze.Count];
-        for (int a = 0; a < arkusze.Length; a++) arkusze[a] = Gfx.LoadImage(folder + "/" + mapa.Arkusze[a]);
-        swiat.Setup(mapa.Kafel, mapa.Proporcja, mapa.Kat, mapa.JednostkaZ);
-        float sx = 0, sy = 0;
-        int n = mapa.Obiekty.Count / 4;
-        for (int i = 0; i < mapa.Obiekty.Count; i += 4)
-        {
-            KafelFT k = mapa.Kafle[mapa.Obiekty[i]];
-            IsoObject o = swiat.Add(mapa.Obiekty[i + 1], mapa.Obiekty[i + 2], mapa.Obiekty[i + 3], k.SZ, k.SX, k.SY);
-            o.Tag = k;
-            sx += mapa.Obiekty[i + 1]; sy += mapa.Obiekty[i + 2];
-        }
-        // kamera na środek mapy
-        if (n > 0)
-        {
-            Vector2 p = swiat.ToScreen(sx / n, sy / n, 0);
-            swiat.CameraX = Gfx.Width() / 2 - (p.x - swiat.CameraX);
-            swiat.CameraY = Gfx.Height() / 2 - (p.y - swiat.CameraY);
-        }
-        Console.WriteLine("mapa: " + n + " obiektow, " + mapa.Kafle.Count + " rodzajow, " + arkusze.Length + " arkuszy");
+        niewidzialne = widac;
+        foreach (IsoObiekt o in mapa.Obiekty)
+            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Widoczny = widac;
     }
 
     static void Update()
     {
         // przeciąganie palcem / myszą (dotyk zaczęty na pasku Gui nie przesuwa mapy)
+        IsoWorld w = mapa.Swiat;
         if (Input.Touching() && !Gui.ZajmujeDotyk())
         {
             float x = Input.TouchX(), y = Input.TouchY();
-            if (ciagne) { swiat.CameraX += x - poprzX; swiat.CameraY += y - poprzY; }
+            if (ciagne) { w.CameraX += x - poprzX; w.CameraY += y - poprzY; }
             poprzX = x; poprzY = y; ciagne = true;
         }
         else ciagne = false;
         float v = 12;
-        swiat.CameraX -= Input.StickX() * v;
-        swiat.CameraY -= Input.StickY() * v;
-        if (Input.Held(Btn.Right)) swiat.CameraX -= v;
-        if (Input.Held(Btn.Left)) swiat.CameraX += v;
-        if (Input.Held(Btn.Down)) swiat.CameraY -= v;
-        if (Input.Held(Btn.Up)) swiat.CameraY += v;
-        if (Input.Pressed(Btn.L)) UstawZoom(zoom / 1.25f);
-        if (Input.Pressed(Btn.R)) UstawZoom(zoom * 1.25f);
+        w.CameraX -= Input.StickX() * v;
+        w.CameraY -= Input.StickY() * v;
+        if (Input.Held(Btn.Right)) w.CameraX -= v;
+        if (Input.Held(Btn.Left)) w.CameraX += v;
+        if (Input.Held(Btn.Down)) w.CameraY -= v;
+        if (Input.Held(Btn.Up)) w.CameraY += v;
+        if (Input.Pressed(Btn.L)) Zoom(w.Zoom / 1.25f);
+        if (Input.Pressed(Btn.R)) Zoom(w.Zoom * 1.25f);
     }
 
-    // zoom wokół środka ekranu
-    static void UstawZoom(float z)
-    {
-        z = Mathf.Clamp(z, 0.1f, 4);
-        float cx = Gfx.Width() / 2, cy = Gfx.Height() / 2;
-        swiat.CameraX = cx + (swiat.CameraX - cx) * z / zoom;
-        swiat.CameraY = cy + (swiat.CameraY - cy) * z / zoom;
-        zoom = z;
-        swiat.Zoom = z;
-    }
+    static void Zoom(float z) { mapa.Zoom(Mathf.Clamp(z, 0.1f, 4), Gfx.Width() / 2, Gfx.Height() / 2); }
 
     static void Draw()
     {
         Gfx.Clear(Color.Black);
-        if (mapa == null) return;
-        // margines: wysokie ściany wystają ponad swoje pudełka
-        float m = 300 * zoom;
-        List<IsoObject> lista = swiat.Sort(-m, -m, Gfx.Width() + 2 * m, Gfx.Height() + 2 * m);
-        widoczne = lista.Count;
-        foreach (IsoObject o in lista)
-        {
-            KafelFT k = (KafelFT)o.Tag;
-            if (!niewidzialne && k.Nazwa.Contains("Invisible Tile")) continue;
-            if (pudelka) { swiat.Draw(o); continue; }
-            Vector2 p = swiat.ToScreen(o.X, o.Y, o.Z);
-            Gfx.ImagePart(arkusze[k.Arkusz], k.X, k.Y, k.W, k.H, p.x - k.KotwicaX * zoom, p.y - k.KotwicaY * zoom, zoom);
-        }
+        if (pudelka) mapa.Swiat.DrawAll();
+        else mapa.Rysuj();
     }
 
     static void OnGui()
@@ -184,17 +161,14 @@ class Program
         {
             Gui.Napis(Misja);
             Gui.Linia();
-            if (mapa != null)
-            {
-                Gui.Napis("obiektów: " + mapa.Obiekty.Count / 4);
-                Gui.Napis("rodzajów: " + mapa.Kafle.Count);
-                Gui.Napis("widać: " + widoczne);
-                Gui.Napis("par: " + swiat.Pairs);
-            }
-            float z = Gui.Suwak("Zoom", zoom, 0.1f, 4);
-            if (z != zoom) UstawZoom(z);
+            Gui.Napis("obiektów: " + mapa.Obiekty.Count);
+            Gui.Napis("widać: " + mapa.Widoczne);
+            Gui.Napis("par: " + mapa.Swiat.Pairs);
+            float z = Gui.Suwak("Zoom", mapa.Swiat.Zoom, 0.1f, 4);
+            if (z != mapa.Swiat.Zoom) Zoom(z);
             pudelka = Gui.Zaznacz("Pudełka", pudelka);
-            niewidzialne = Gui.Zaznacz("Niewidzialne", niewidzialne);
+            bool n = Gui.Zaznacz("Niewidzialne", niewidzialne);
+            if (n != niewidzialne) Niewidzialne(n);
             Gui.Koniec();
         }
     }

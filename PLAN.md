@@ -332,7 +332,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
          - kafle `.til` (`Tile::legacyLoad`, podobne do `.spr`) → PNG + `iso.json`;
          - na końcu nasz `mapa.json`.
        - **Najpierw przeglądarka mapy** (przewijanie, zoom): potwierdza format i sortowanie na dużej prawdziwej mapie.
-   (2) [ ] **`mapa.json` + `lib/IsoMapa`.**
+   (2) [x] **`mapa.json` + `lib/IsoMapa`** – zrobione 2026-12-09 (PC). Biblioteka `sdk/examples/lib/IsoMapa/IsoMapa.cs`
+       (na karcie `lib/IsoMapa`, wbudowana w `.nro`): `IsoMeta/IsoObraz/IsoSprajt` (iso.json + opcjonalny prostokąt
+       PX..PH i `Nazwa`), `MapaPlik/ObiektPlik` (mapa.json), `IsoObiekt` (Start/Update/Dotkniety/Rysuj, Przesun,
+       ZmienSprajt, Wlasciwosc, Widoczny), `Mapa` (Nowa/Wczytaj(plik, fabryka)/Zapisz/Dodaj/Usun/Update/Rysuj/Pod/Pole/
+       Zoom/Wysrodkuj). Obiekty ze skryptem = ruchome w Iso, reszta sortowana raz; arkusze ładowane przy 1. rysowaniu.
+       Przykład `MiastoSkrypty` (wbudowany), `MapaFT` przeszła na iso.json + mapa.json (wczytanie 0,3 s na PC), test
+       `tests/projects/isomapa`, rozdział 34. `MS_STUDIO_OPEN=<plik>` = Studio otwiera ten plik na starcie (zrzuty).
+       [ ] `Kolizja(inny)` z planu – jeszcze nie (potrzebna przy ruchu postaci).
+       Pierwotny opis:
        - **Klasa bazowa:** `class IsoObiekt { virtual Start() / Update() / Dotkniety() / Kolizja(inny) }`
          z pozycją, pudełkiem i właściwościami z mapy (słownik tekstów).
        - **Skrypty bez refleksji:** edytor generuje do projektu `Skrypty.cs` ze `switch (nazwa) { case "Drzwi": return new Drzwi(); }`

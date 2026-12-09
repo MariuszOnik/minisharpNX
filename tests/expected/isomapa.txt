@@ -1,0 +1,8 @@
+{"Katalog":"iso.json","Obiekty":[{"Obraz":"miasto.png","Komorka":5,"X":0,"Y":0,"Z":0},{"Obraz":"miasto.png","Komorka":5,"X":1,"Y":0,"Z":0},{"Obraz":"miasto.png","Komorka":5,"X":2,"Y":0,"Z":0},{"Obraz":"miasto.png","Komorka":7,"X":1,"Y":1,"Z":0,"Skrypt":"Licznik","Wlasciwosci":{"nazwa":"pierwszy"}},{"Obraz":"miasto.png","Komorka":4,"X":2,"Y":2,"Z":0,"Skrypt":"Nieznany"}]}
+obiektow: 5
+start pierwszy
+update: 2, x = 2, cialo x = 2
+sprajt: 8, pudelko z: 2.53
+nieznany skrypt: Nieznany False
+pole pod kamera: 0, 0
+po usunieciu: 4, w swiecie: 4
