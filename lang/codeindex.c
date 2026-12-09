@@ -696,6 +696,35 @@ int ci_complete(const CodeIndex* ci, int t, int cursor, int* start, char out[][C
     return n;
 }
 
+int ci_member_detail(const CodeIndex* ci, const char* type, const char* name, char* out, int cap) {
+    out[0] = 0;
+    /* the collections' members listed by ci_member_names: the values among them, the rest are methods */
+    static const char* VALUES[][2] = { { "List<", "Count" }, { "Dictionary<", "Count" }, { "Dictionary<", "Keys" },
+                                       { "Dictionary<", "Values" }, { "KeyValuePair<", "Key" }, { "KeyValuePair<", "Value" } };
+    static const char* COLL[] = { "List<", "Dictionary<", "KeyValuePair<", "Func<", "Action", "Predicate<", "Comparison<" };
+    for (size_t i = 0; i < sizeof COLL / sizeof COLL[0]; i++)
+        if (!strncmp(type, COLL[i], strlen(COLL[i]))) {
+            for (size_t v = 0; v < sizeof VALUES / sizeof VALUES[0]; v++)
+                if (!strcmp(VALUES[v][0], COLL[i]) && !strcmp(VALUES[v][1], name)) {
+                    snprintf(out, cap, "%s", !strcmp(name, "Count") ? "int" : "");
+                    return 2;
+                }
+            return 1;
+        }
+    int tl = (int)strlen(type);
+    if (!strcmp(name, "Length") && (!strcmp(type, "string") || (tl > 2 && type[tl - 1] == ']'))) { snprintf(out, cap, "int"); return 2; }
+    if (!strcmp(name, "GetLength") && tl > 2 && type[tl - 1] == ']') { snprintf(out, cap, "int"); return 1; }
+    const char* from[16];
+    int nf = lineage(ci, type, from, 16);
+    for (int f = 0; f < nf; f++)
+        for (int i = 0; i < ci->n; i++)
+            if (!strcmp(ci->m[i].cls, from[f]) && !strcmp(ci->m[i].name, name)) {
+                snprintf(out, cap, "%s", ci->m[i].type);
+                return ci->m[i].isMethod ? 1 : 2;
+            }
+    return 0;
+}
+
 const char* ci_signature(const CodeIndex* ci, const char* type, const char* name) {
     const char* from[16];
     int nf = lineage(ci, type, from, 16);

@@ -163,6 +163,7 @@ struct Sug {
     int sel = 0, n = 0, start = 0, cursor = 0;      /* start..cursor = the typed part of the word (bytes in g_svcText) */
     bool scrollToSel = false;
     char words[64][SVC_WORD];
+    char type[64][40]; signed char kind[64];       /* svc_detail: 1 a method (type = what it returns), 2 a value, 0 unknown */
     char sig[256] = ""; int sigArg = 0;
     int undo = -1, lines = -1, cl = -1, ci = -1;    /* what was seen last frame: a change = look again */
 } g_sug;
@@ -255,6 +256,7 @@ void sug_update() {
     /* after "expr." at once; a plain word (Con -> Console, names, keywords) from its second letter */
     if (n <= 0 || (!member && typed < 2)) { sug_close(); return; }
     if (!g_sug.open || start != g_sug.start) g_sug.sel = 0;
+    for (int i = 0; i < n; i++) g_sug.kind[i] = (signed char)svc_detail(g_svc, 0, start, g_sug.words[i], g_sug.type[i], sizeof g_sug.type[i]);
     g_sug.n = n; g_sug.start = start; g_sug.cursor = cursor;
     if (g_sug.sel >= n) g_sug.sel = 0;
     g_sug.open = true; g_edp->mPopupKeys = true;
@@ -287,9 +289,13 @@ void sug_ui(ImVec2 areaMin, ImVec2 areaMax) {
         sug_take(g_sug.sel); return;
     }
     float rowH = fs * 1.7f, pad = ImGui::GetStyle().WindowPadding.y;
-    float w = 0;
-    for (int i = 0; i < g_sug.n; i++) w = std::max(w, ImGui::CalcTextSize(g_sug.words[i]).x);
-    w += fs * 2.5f + ImGui::GetStyle().ScrollbarSize;
+    /* the name ("()" after a method) and, on the right, its type in grey: BackgroundColor   ConsoleColor */
+    float wName = 0, wType = 0;
+    for (int i = 0; i < g_sug.n; i++) {
+        wName = std::max(wName, ImGui::CalcTextSize(g_sug.words[i]).x + (g_sug.kind[i] == 1 ? ImGui::CalcTextSize("()").x : 0));
+        wType = std::max(wType, ImGui::CalcTextSize(g_sug.type[i]).x);
+    }
+    float w = wName + (wType > 0 ? wType + fs * 1.5f : 0) + fs * 2.5f + ImGui::GetStyle().ScrollbarSize;
     int rows = std::min(g_sug.n, 7);
     float h = rows * (rowH + ImGui::GetStyle().ItemSpacing.y) - ImGui::GetStyle().ItemSpacing.y + pad * 2;
     /* the list starts under the first letter of the word */
@@ -322,6 +328,12 @@ void sug_ui(ImVec2 areaMin, ImVec2 areaMax) {
         int k = std::min(typed, (int)strlen(wd));
         dl->AddText(tp, IM_COL32(255, 210, 90, 255), wd, wd + k);
         dl->AddText(ImVec2(tp.x + ImGui::CalcTextSize(wd, wd + k).x, tp.y), sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 205, 220, 255), wd + k);
+        if (g_sug.kind[i] == 1)     /* a method: called with ( ) */
+            dl->AddText(ImVec2(tp.x + ImGui::CalcTextSize(wd).x, tp.y), IM_COL32(140, 200, 255, 255), "()");
+        if (g_sug.type[i][0]) {
+            float tx = ImGui::GetItemRectMax().x - fs * 0.4f - ImGui::CalcTextSize(g_sug.type[i]).x;
+            dl->AddText(ImVec2(tx, tp.y), IM_COL32(150, 155, 175, 255), g_sug.type[i]);
+        }
         if (sel && g_sug.scrollToSel) { ImGui::SetScrollHereY(0.5f); g_sug.scrollToSel = false; }
         ImGui::PopID();
     }

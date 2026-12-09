@@ -58,6 +58,10 @@ int ci_complete(const CodeIndex* ci, int t, int cursor, int* start, char out[][C
 /* "void Hit(int dmg)" for type.name (also from a base class), or NULL */
 const char* ci_signature(const CodeIndex* ci, const char* type, const char* name);
 
+/* what type.name is, for the suggestion list: 1 = a method (out = its return type), 2 = a field or a property
+ * (out = its type), 0 = not known here (built-in natives and constants: service.c) */
+int ci_member_detail(const CodeIndex* ci, const char* type, const char* name, char* out, int cap);
+
 /* name of the innermost class the position is in, or NULL */
 const char* ci_class_at(const CodeIndex* ci, int t, int pos);
 

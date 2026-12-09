@@ -310,6 +310,27 @@ static int native_sig(const char* cls, const char* name, int arg, char* sig, int
     return 1;
 }
 
+int svc_detail(MsService* svc, int file, int start, const char* name, char* type, int cap) {
+    type[0] = 0;
+    if (!svc || file < 0 || file >= svc->n || start <= 0) return 0;
+    const char* s = svc->texts[file];
+    if (start > (int)strlen(s) || s[start - 1] != '.') return 0;
+    char t[48];
+    if (!ci_type_before(&svc->ci, file, start - 1, t, sizeof t)) return 0;
+    if (!strncmp(t, "namespace ", 10)) return 0;
+    int k = ci_member_detail(&svc->ci, t, name, type, cap);
+    if (k) return k;
+    const char* cls = !strcmp(t, "string") ? ".string" : t;
+    for (int i = 0; i < ms_nnatives; i++)          /* a built-in native: always called with ( ) */
+        if (!strcmp(ms_natives[i].cls, cls) && !strcmp(ms_natives[i].name, name)) { snprintf(type, cap, "%s", type_name(ms_natives[i].ret)); return 1; }
+    for (int i = 0; i < ms_nconsts; i++)
+        if (!strcmp(ms_consts[i].cls, t) && !strcmp(ms_consts[i].name, name)) {
+            snprintf(type, cap, "%s", ms_consts[i].isFloat == 2 ? "double" : ms_consts[i].isFloat == 3 ? "long" : ms_consts[i].isFloat ? "float" : "int");
+            return 2;
+        }
+    return 0;
+}
+
 int svc_signature(MsService* svc, int file, int cursor, char* sig, int cap, int* arg) {
     *arg = 0;
     if (!svc || file < 0 || file >= svc->n) return 0;

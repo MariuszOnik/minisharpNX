@@ -30,6 +30,11 @@ int svc_set_text(MsService* svc, int file, const char* text);     /* one file ch
  * (up to max) and sets *start to where the word begins (the suggestion replaces text[*start..cursor]). */
 int svc_complete(MsService* svc, int file, int cursor, int* start, char out[][SVC_WORD], int max);
 
+/* What the suggested 'name' is, for the word that starts at 'start' (svc_complete's *start): 1 = a method
+ * (type = what it returns), 2 = a field, property or constant (type = its type), 0 = not a member after a dot,
+ * or unknown. type may be "" when not known. */
+int svc_detail(MsService* svc, int file, int start, const char* name, char* type, int cap);
+
 /* The call the cursor is in, e.g. "void Hit(int dmg, bool crit)" for "ship.Hit(3, |". *arg = which argument
  * the cursor is at (0 = first). 0 = not inside a call or the method is unknown. */
 int svc_signature(MsService* svc, int file, int cursor, char* sig, int cap, int* arg);

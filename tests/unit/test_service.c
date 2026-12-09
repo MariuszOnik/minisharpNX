@@ -178,8 +178,29 @@ static void test_line(void) {
     check(n == 1 && !strcmp(out[0], "Join"), "string.Join in the hints (compiled by the compiler, listed in the table)");
 }
 
+/* the suggestion list: a method gets "()" and its return type, a field or property its type */
+static void test_detail(void) {
+    MsService* svc = svc_new();
+    char text[2048], type[48];
+    snprintf(text, sizeof text, "%sclass Game { static void Main() { Ship ship = new Ship(); ship.|} }", SHIP);
+    int cur = open1(svc, text);
+    check(svc_detail(svc, 0, cur, "hp", type, sizeof type) == 2 && !strcmp(type, "int"), "ship.hp: a field, int");
+    check(svc_detail(svc, 0, cur, "Hit", type, sizeof type) == 1 && !strcmp(type, "void"), "ship.Hit: a method, void");
+    cur = open1(svc, "class Game { static void Main() { Console.| } }");
+    check(svc_detail(svc, 0, cur, "BackgroundColor", type, sizeof type) == 2 && !strcmp(type, "ConsoleColor"),
+          "Console.BackgroundColor: a property, ConsoleColor");
+    check(svc_detail(svc, 0, cur, "WriteLine", type, sizeof type) == 1, "Console.WriteLine: a method");
+    cur = open1(svc, "class Game { static void Main() { List<int> a = new List<int>(); a.| } }");
+    check(svc_detail(svc, 0, cur, "Count", type, sizeof type) == 2, "list.Count: a property");
+    check(svc_detail(svc, 0, cur, "Clear", type, sizeof type) == 1, "list.Clear: a method");
+    cur = open1(svc, "class Game { static void Main() { Con| } }");
+    check(svc_detail(svc, 0, cur - 3, "Console", type, sizeof type) == 0, "not after a dot: nothing");
+    svc_free(svc);
+}
+
 int main(void) {
     lib_register_all();
+    test_detail();
     test_colors();
     test_complete();
     test_signature();

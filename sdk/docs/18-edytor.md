@@ -14,7 +14,8 @@ Ten rozdział opisuje samą aplikację na 3DS: jak pisać, uruchamiać i ustawia
 - Górny, zielony rząd klawiatury jest taki sam na każdej warstwie: `( ) { } [ ] ; = " < > +`. Cyfry są w drugim
   rzędzie warstwy liter i warstwy `#+=`.
 - Podpowiedzi: po kropce od razu (`Console.` → `WriteLine`…), a przy zwykłym słowie od drugiej litery
-  (`Con` → `Console`). Wybór: dotyk, krzyżak góra/dół; wstawienie: **A** (Enter) albo klawisz **tab**; krzyżak
+  (`Con` → `Console`). Przy metodzie lista pokazuje `()` (wywołujesz ją z nawiasami), a po prawej typ: przy
+  właściwości to jej typ (`BackgroundColor   ConsoleColor` – ustawiasz ją przez `=`), przy metodzie – co zwraca. Wybór: dotyk, krzyżak góra/dół; wstawienie: **A** (Enter) albo klawisz **tab**; krzyżak
   w lewo/prawo zamyka listę.
 
 ## Menu i lista plików
