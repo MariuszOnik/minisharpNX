@@ -4,8 +4,8 @@
 #   - floor tiles and ground floors: centred, standing on the bottom of the cell (the near corner of the top face is
 #     34 px above the bottom, 94 px below the top of the cell);
 #   - upper storeys and roofs (99 wide): centred, their top 1 px below the top of the cell like a ground floor's, so storey k is the
-#     cell drawn 36 * k px higher than the ground floor (a roof is drawn like the top storey: it lies on its top);
-#   - cars: twice as big (the vehicle pack is smaller), centred on the middle of the tile's top face.
+#     cell drawn 33 * k px higher than the ground floor (a roof: like the top storey, 2 px higher);
+#   - cars: twice as big (the vehicle pack is smaller), image centre at (66, 61); the point (66, 69) is the middle of the car on the ground.
 import os, sys
 from PIL import Image, ImageOps
 

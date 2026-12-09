@@ -30,13 +30,22 @@ class Program
     const int SZER = 132, WYS = 128, KOLUMNY = 7;
     const int DROGA_Y = 0, DROGA_X = 1, SKRZYZOWANIE = 2, CHODNIK = 3, DRZEWO = 4, TRAWA = 5, SKWER = 6;
     const int PARTER = 7, PIETRO = 21, DACH = 35, AUTA = 42;     // pierwsze komorki grup: 14 parterow, 14 pieter, 7 dachow
-    const int PIETRO_WYS = 36;                                  // o tyle pikseli wyzej stoi kazde kolejne pietro
+    const int PIETRO_WYS = 33;                                  // o tyle pikseli wyzej stoi kazde kolejne pietro (36 = rozjechane gzymsy)
+    const int DACH_WYZEJ = 2;                                   // dach lezy 2 px wyzej niz ostatnie pietro
+    const int AUTO_KOTWICA_Y = 70;                              // punkt komorki auta, ktory stoi na srodku jego pudelka (kola na podstawie)
+    const float PAS = 0.25f;                                    // pas ruchu: 0.25 / 0.75 kafelka, pudelka aut z naprzeciwka sie stykaja, nie przecinaja
 
     // Pudelka do sortowania musza obejmowac obrazki: kafelek z arkusza to gruba plyta (chodnik i ziemia, 34 px w dol),
     // wiec jego pudelko siega od z = -PLYTA do 0 (wierzch). Plaskie pudelka (wysokosc 0) nie maja miedzy soba kolejnosci
     // i sasiednie plyty raz sie przykrywaly, raz nie (miganie), a auto bywalo "pod droga".
     const float PLYTA = 34f / PIETRO_WYS;
-    const float AUTO_R = 0.25f;  // pol szerokosci pudelka auta (obrazek auta ma ok. pol kafelka)
+    // Pudelko auta obejmuje caly obrazek (policzone piksel po pikselu dla 4 kierunkow): 0.64 wzdluz jazdy, 0.5 w poprzek,
+    // 0.7 w gore. Za male pudelko (0.5 x 0.5) zostawialo przod auta poza nim i droga przed autem potrafila go zakryc (miganie).
+    const float AUTO_DL = 0.32f, AUTO_SZ = 0.25f, AUTO_WYS = 0.7f;     // polowa dlugosci, polowa szerokosci, wysokosc
+    // Dol pudelka auta 0.02 POD wierzchem drogi: przy rownym z (0 i 0) sortowanie nie zna kolejnosci auta i drogi obok
+    // (kraweznik nachodzi na kola) i raz rysuje droge przed autem, raz po (miganie); lekko zatopione auto ma ja zawsze.
+    const float AUTO_DOL = -0.02f;
+    const float ODSTEP = 0.7f;   // auto staje, gdy poprzednie jest blizej (wiecej niz dlugosc pudelka: pudelka nie moga sie przecinac)
 
     const int N = 21;           // miasto N x N kafelkow, ulice co 5
     static IsoWorld swiat;
@@ -121,14 +130,18 @@ class Program
         int linia = Random.Next(N / 5 + 1) * 5, gdzie = Random.Next(N);
         a.Kierunek = Random.Next(4);
         // pas ruchu: prawa strona drogi
-        if (a.Kierunek == 0) { a.X = gdzie + 0.5f; a.Y = linia + 0.3f; }
-        if (a.Kierunek == 1) { a.X = linia + 0.7f; a.Y = gdzie + 0.5f; }
-        if (a.Kierunek == 2) { a.X = gdzie + 0.5f; a.Y = linia + 0.7f; }
-        if (a.Kierunek == 3) { a.X = linia + 0.3f; a.Y = gdzie + 0.5f; }
-        a.Cialo = swiat.Add(a.X - AUTO_R, a.Y - AUTO_R, 0, 2 * AUTO_R, 2 * AUTO_R, 0.5f, true);
+        if (a.Kierunek == 0) { a.X = gdzie + 0.5f; a.Y = linia + PAS; }
+        if (a.Kierunek == 1) { a.X = linia + 1 - PAS; a.Y = gdzie + 0.5f; }
+        if (a.Kierunek == 2) { a.X = gdzie + 0.5f; a.Y = linia + 1 - PAS; }
+        if (a.Kierunek == 3) { a.X = linia + PAS; a.Y = gdzie + 0.5f; }
+        a.Cialo = swiat.Add(a.X - PolX(a), a.Y - PolY(a), AUTO_DOL, 2 * PolX(a), 2 * PolY(a), AUTO_WYS - AUTO_DOL, true);
         Zapisz(a.Cialo, AUTA + a.Typ * 4 + a.Kierunek);
         auta.Add(a);
     }
+
+    // polowa pudelka auta wzdluz x i y: dluzsze w kierunku jazdy
+    static float PolX(Auto a) { return a.Kierunek % 2 == 0 ? AUTO_DL : AUTO_SZ; }
+    static float PolY(Auto a) { return a.Kierunek % 2 == 0 ? AUTO_SZ : AUTO_DL; }
 
     static float DX(int k) { return k == 0 ? 1 : (k == 2 ? -1 : 0); }
     static float DY(int k) { return k == 1 ? 1 : (k == 3 ? -1 : 0); }
@@ -146,11 +159,12 @@ class Program
         }
         int nowy = ile > 0 ? mozliwe[Random.Next(ile)] : (a.Kierunek + 2) % 4;
         a.Kierunek = nowy;
-        if (nowy == 0) { a.X = ix + 0.5f; a.Y = iy + 0.3f; }
-        if (nowy == 1) { a.X = ix + 0.7f; a.Y = iy + 0.5f; }
-        if (nowy == 2) { a.X = ix + 0.5f; a.Y = iy + 0.7f; }
-        if (nowy == 3) { a.X = ix + 0.3f; a.Y = iy + 0.5f; }
+        if (nowy == 0) { a.X = ix + 0.5f; a.Y = iy + PAS; }
+        if (nowy == 1) { a.X = ix + 1 - PAS; a.Y = iy + 0.5f; }
+        if (nowy == 2) { a.X = ix + 0.5f; a.Y = iy + 1 - PAS; }
+        if (nowy == 3) { a.X = ix + PAS; a.Y = iy + 0.5f; }
         kawalki[a.Cialo.Id].Komorka = AUTA + a.Typ * 4 + nowy;
+        a.Cialo.Resize(2 * PolX(a), 2 * PolY(a), AUTO_WYS - AUTO_DOL);      // pudelko obraca sie z autem
     }
 
     // czy ktos stoi tuz przed autem na tym samym pasie
@@ -161,7 +175,7 @@ class Program
             if (b == a || b.Kierunek != a.Kierunek) continue;
             float przod = (b.X - a.X) * DX(a.Kierunek) + (b.Y - a.Y) * DY(a.Kierunek);
             float bok = (b.X - a.X) * DY(a.Kierunek) - (b.Y - a.Y) * DX(a.Kierunek);
-            if (przod > 0.01f && przod < 0.6f && bok > -0.05f && bok < 0.05f) return true;
+            if (przod > 0.01f && przod < ODSTEP && bok > -0.05f && bok < 0.05f) return true;
         }
         return false;
     }
@@ -182,7 +196,7 @@ class Program
             int iy = a.Kierunek % 2 == 0 ? (int)Mathf.Floor(a.Y) : kafel;
             Skrzyzowanie(a, ix, iy);
         }
-        a.Cialo.MoveTo(a.X - AUTO_R, a.Y - AUTO_R, 0);
+        a.Cialo.MoveTo(a.X - PolX(a), a.Y - PolY(a), AUTO_DOL);
     }
 
     static void Update()
@@ -230,9 +244,9 @@ class Program
             Kawalek k = kawalki[o.Id];
             if (k.Komorka >= AUTA)
             {
-                // auto: srodek komorki (66, 61) to srodek kafelka
-                Vector2 c = swiat.ToScreen(o.X + AUTO_R, o.Y + AUTO_R, 0);
-                Rysuj(k.Komorka, c.x - 66 * z, c.y - 61 * z);
+                // auto: punkt (66, AUTO_KOTWICA_Y) komorki stoi na srodku pudelka
+                Vector2 c = swiat.ToScreen(o.X + o.SizeX / 2, o.Y + o.SizeY / 2, 0);
+                Rysuj(k.Komorka, c.x - 66 * z, c.y - AUTO_KOTWICA_Y * z);
                 continue;
             }
             // kafelek i parter: blizszy rog gornej sciany jest 94 px pod gora komorki
@@ -240,7 +254,7 @@ class Program
             float x = p.x - 66 * z, y = p.y - 94 * z;
             Rysuj(k.Komorka, x, y);
             for (int i = 0; i < k.Pietra; i++) Rysuj(k.Pietro[i], x, y - (i + 1) * PIETRO_WYS * z);
-            if (k.Dach >= 0) Rysuj(k.Dach, x, y - k.Pietra * PIETRO_WYS * z);    // dach lezy na gorze ostatniego pietra
+            if (k.Dach >= 0) Rysuj(k.Dach, x, y - (k.Pietra * PIETRO_WYS + DACH_WYZEJ) * z);    // dach lezy na gorze ostatniego pietra
         }
         int teraz = Time.Millis();
         if (ostatnio > 0 && teraz > ostatnio) fps = fps * 0.9f + 1000f / (teraz - ostatnio) * 0.1f;
