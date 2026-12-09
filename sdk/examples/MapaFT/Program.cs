@@ -20,6 +20,7 @@ class Program
     static int[] arkusze;
     static int widoczne;
     static bool pudelka = false;
+    static bool niewidzialne = false;   // "Invisible Tile": blokady z edytora FT, w grze ich nie widać (różowe)
     static float zoom = 1;
     static float poprzX, poprzY;
     static bool ciagne;
@@ -169,8 +170,9 @@ class Program
         widoczne = lista.Count;
         foreach (IsoObject o in lista)
         {
-            if (pudelka) { swiat.Draw(o); continue; }
             KafelFT k = (KafelFT)o.Tag;
+            if (!niewidzialne && k.Nazwa.Contains("Invisible Tile")) continue;
+            if (pudelka) { swiat.Draw(o); continue; }
             Vector2 p = swiat.ToScreen(o.X, o.Y, o.Z);
             Gfx.ImagePart(arkusze[k.Arkusz], k.X, k.Y, k.W, k.H, p.x - k.KotwicaX * zoom, p.y - k.KotwicaY * zoom, zoom);
         }
@@ -192,6 +194,7 @@ class Program
             float z = Gui.Suwak("Zoom", zoom, 0.1f, 4);
             if (z != zoom) UstawZoom(z);
             pudelka = Gui.Zaznacz("Pudełka", pudelka);
+            niewidzialne = Gui.Zaznacz("Niewidzialne", niewidzialne);
             Gui.Koniec();
         }
     }

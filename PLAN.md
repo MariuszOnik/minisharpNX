@@ -321,7 +321,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        `C:\Program Files (x86)\Steam\steamapps\common\Fallout Tactics\core` (misje luzem w `campaigns/missions/core/`,
        kafle w `tiles_0.bos`). Import na PC: `build\minisharp.exe build\studio_home\MapaFT --frames 1` (2 s) → folder
        `mission01/` (arkusze + `mapa.json`, poza repo – `.gitignore`). `byte[]` / `File.ReadAllBytes` do 256 MB (było 64).
-       [ ] na konsoli (wgrać `MapaFT` z folderem `mission01` przez FTP): płynność przy ~3000 widocznych, przewijanie.
+       [x] na konsoli 2026-12-09: „w miarę ok”; cała mapa naraz (zoom 0.1, 17 671 kafli) przycina – nie będzie tak używana.
+           Różowe płyty nad namiotami = `Generic tiles/Invisible Tile` (blokady edytora FT) – chowane, przełącznik „Niewidzialne”.
+           [ ] użytkownik widział „kilka miejsc” ze złą kolejnością rysowania – do znalezienia, gdy wróci do map FT.
        [ ] obiekty z sprajtów (`<entity>`/drzwi, skrzynie, postacie) – dziś tylko kafle, jak FreeFT.
        [ ] `FileStream` czytający z dysku kawałkami (dziś cały plik w pamięci: 116 MB `tiles_0.bos` na Switchu?).
        Pierwotny opis: (tylko na użytek użytkownika: dane zostają na karcie, w repo tylko kod czytnika, jak SprajtyFT).
