@@ -388,7 +388,11 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
          z pozycją, pudełkiem i właściwościami z mapy (słownik tekstów).
        - **Skrypty bez refleksji:** edytor generuje do projektu `Skrypty.cs` ze `switch (nazwa) { case "Drzwi": return new Drzwi(); }`
          (język zamrożony – bez zmian w kompilatorze).
-   (4) [ ] **Edytor map (MiniSharp, na `Gui`).**
+   (4) [ ] **Edytor map (MiniSharp, na `Gui`).** 2026-12-09: pierwsza wersja `sdk/examples/EdytorMap` (wgrana na
+       konsolę, czeka na opinię): wybór mapy (foldery obok z iso.json + FT/mapy), tryby Wstaw/Zaznacz/Usuń, paleta na
+       dole (filtr nazw), kursor padem, przeciąganie obiektu po polach, wysokość, krok pola, cofanie (200 kroków),
+       panel obiektu (skrypt z klas `: IsoObiekt` w .cs folderu, właściwości), zapis z mapa.json.bak. „Graj” – brak
+       (MiniSharp nie umie uruchomić innego programu). `Gui.Lista`: przewijanie palcem, szeroka, nieprzezroczysta.
        - **Ekran:** mapa na cały ekran, z prawej wąski pasek (Wstaw / Przesuń / Usuń / Wysokość / Cofnij),
          na dole szuflada z paletą sprajtów z `iso.json`.
        - **Pad:** krzyżak = kursor po polach, A wstaw, B usuń, L/R poprzedni/następny sprajt.

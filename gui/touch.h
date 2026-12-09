@@ -13,7 +13,10 @@ inline void touch_scroll(bool horizontal = false) {
     ImGuiIO& io = ImGui::GetIO();
     ImGuiStorage* st = ImGui::GetStateStorage();
     ImGuiID idOwn = ImGui::GetID("##touch_own"), idVel = ImGui::GetID("##touch_vel"), idOn = ImGui::GetID("##touch_on");
-    bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    /* NoPopupHierarchy: a drop-down list (popup) opened from this window is not its child – a drag in the list
+       scrolls only the list, not the window under it */
+    bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy |
+                                          ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     if (ImGui::IsMouseClicked(0)) { st->SetBool(idOwn, hovered); st->SetBool(idOn, false); st->SetFloat(idVel, 0); }
     float vel = st->GetFloat(idVel, 0);
     float dt = io.DeltaTime > 0 ? io.DeltaTime : 1.0f / 60;

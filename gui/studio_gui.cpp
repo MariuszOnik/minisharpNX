@@ -4,6 +4,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "touch.h"
+#include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -108,6 +110,13 @@ int b_text(const char* s, const char* value, char* out, int cap) {
 int b_list(const char* s, int sel, const char* const* items, int n) {
     ImGui::SetNextItemWidth(item_width());
     const char* shown = sel >= 0 && sel < n ? items[sel] : "";
+    /* the list as wide as its longest item (names are not cut), not see-through (the window under it is busy) */
+    float wide = ImGui::CalcItemWidth();
+    for (int i = 0; i < n; i++) wide = std::max(wide, ImGui::CalcTextSize(items[i]).x);
+    wide += ImGui::GetStyle().WindowPadding.x * 2 + ImGui::GetStyle().ScrollbarSize + ImGui::GetStyle().ItemSpacing.x;
+    wide = std::min(wide, ImGui::GetIO().DisplaySize.x * 0.6f);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(wide, 0), ImVec2(wide, FLT_MAX));
+    ImGui::SetNextWindowBgAlpha(1.0f);
     if (!ImGui::BeginCombo(s, shown, ImGuiComboFlags_HeightLargest)) return sel;
     bool appearing = ImGui::IsWindowAppearing();
     int vis = n < 12 ? n : 12;

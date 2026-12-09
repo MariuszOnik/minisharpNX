@@ -330,10 +330,15 @@ public class Mapa
     // gdzie w obrazku leży sprajt obiektu
     public void Prostokat(IsoObiekt o, out int x, out int y, out int w, out int h)
     {
-        IsoSprajt s = o.Sprajt;
+        ProstokatSprajtu(o.Obraz, o.Sprajt, out x, out y, out w, out h);
+    }
+
+    // to samo dla sprajta z katalogu (np. paleta edytora)
+    public void ProstokatSprajtu(IsoObraz im, IsoSprajt s, out int x, out int y, out int w, out int h)
+    {
         if (s.PW > 0) { x = s.PX; y = s.PY; w = s.PW; h = s.PH; return; }
-        int kol = Math.Max(1, Gfx.ImageWidth(o.Arkusz) / o.Obraz.KomorkaSzer);
-        x = (s.Komorka % kol) * o.Obraz.KomorkaSzer; y = (s.Komorka / kol) * o.Obraz.KomorkaWys;
-        w = o.Obraz.KomorkaSzer; h = o.Obraz.KomorkaWys;
+        int kol = Math.Max(1, Gfx.ImageWidth(Arkusz(im.Plik)) / im.KomorkaSzer);
+        x = (s.Komorka % kol) * im.KomorkaSzer; y = (s.Komorka / kol) * im.KomorkaWys;
+        w = im.KomorkaSzer; h = im.KomorkaWys;
     }
 }
