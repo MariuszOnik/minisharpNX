@@ -2,6 +2,21 @@
 
 Ten rozdział opisuje samą aplikację na 3DS: jak pisać, uruchamiać i ustawiać edytor pod siebie.
 
+## Studio na Switchu – ekran
+
+- U góry jedna linia: **Menu**, **▶ Run** (w trakcie: **Stop**), **Cofnij**, **Klaw.** (klawiatura ekranowa),
+  **Konsola**, a obok nazwa pliku (`*` = niezapisany) i miejsce kursora `linia:kolumna`. Kropka przy „Konsola”
+  znaczy, że program coś wypisał, a konsola jest schowana.
+- Reszta ekranu to kod i klawiatura. Po **Run** konsola zajmuje miejsce klawiatury; **Klaw.** albo pisanie padem
+  przywraca klawiaturę.
+- **Menu** zakrywa cały ekran: zakładka **Czynności** (Zapisz, Ponów, zaznaczanie, Kopiuj/Wytnij/Wklej, Pomoc,
+  Asystent AI, A−/A+, Przyciski pada…) i zakładka **Pliki** (otwarcie pliku wraca do kodu). **← Wróć** zamyka.
+- Górny, zielony rząd klawiatury jest taki sam na każdej warstwie: `( ) { } [ ] ; = " < > +`. Cyfry są w drugim
+  rzędzie warstwy liter i warstwy `#+=`.
+- Podpowiedzi: po kropce od razu (`Console.` → `WriteLine`…), a przy zwykłym słowie od drugiej litery
+  (`Con` → `Console`). Wybór: dotyk, krzyżak góra/dół; wstawienie: **A** (Enter) albo klawisz **tab**; krzyżak
+  w lewo/prawo zamyka listę.
+
 ## Menu i lista plików
 
 - Menu to kafelki na dolnym ekranie: **Programs**, **Run main.cs**, **Terminal**, **Help**, **Tests**, **Quit**.
@@ -63,15 +78,15 @@ wszystkich wbudowanych klas. Możesz zapytać o błąd, poprosić o wyjaśnienie
 
 - Plik nie jest wysyłany sam z siebie, więc możesz zwyczajnie pogadać. Zaznaczone „dołącz mój kod do tego pytania”
   wysyła otwarty plik raz, z tym jednym pytaniem (potem pole samo się odznacza).
-- Pytanie piszesz klawiaturą ekranową Studio (przycisk **Klawiatura**), tak jak kod; na PC – zwykłą klawiaturą.
+- Pytanie piszesz klawiaturą ekranową Studio (przycisk **Klaw.**), tak jak kod; na PC – zwykłą klawiaturą.
 - Kod w odpowiedzi można zaznaczyć, przeciągając po nim palcem albo myszą; **Kopiuj** bierze zaznaczony kawałek
   (bez zaznaczenia – cały kod).
 - Kod z odpowiedzi Studio od razu kompiluje. Napis pod kodem mówi, czy się kompiluje; gdy nie, Studio samo prosi
   model o poprawkę (jeden raz).
 - Przyciski pod kodem: **Wstaw w kursor**, **Zastąp plik** (Cofnij przywraca stary), **Kopiuj**, **Zapisz jako...**
   (nowy plik w folderze programów).
-- **Napraw błąd** wysyła kod i koniec konsoli. Gdy program skończył się błędem, przy konsoli pojawia się też
-  przycisk „Zapytaj AI o błąd”.
+- **Napraw błąd** wysyła kod i koniec konsoli. Gdy program skończył się błędem, w górnej linii pojawia się też
+  przycisk **AI: błąd**.
 - **Obrazek** rysuje obrazek z opisu wpisanego w pole (np. „żółta gwiazdka, pixel art”): plik `obrazekN.png`
   1024 × 1024 z przezroczystym tłem trafia do folderu otwartego programu. W grze wczytujesz go przez `Gfx.LoadImage`,
   a rozmiar podają `Gfx.ImageWidth` i `Gfx.ImageHeight`; duży obrazek rysuj ze skalą, np. `Gfx.Image(obr, x, y, 0.05f)`.

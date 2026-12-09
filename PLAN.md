@@ -334,6 +334,14 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
    ZL+X/Y A-/A+, ZL+L/R cofnij/ponów, ZR+X Menu, ZR+Y klawiatura, ZR+A Run/Stop, ZR+B zapisz. Krzyżak stały (kursor).
    [x] zoom osobno dla paneli (kod, pomoc, konsola, pliki+pasek = `zoom.code/help/out/ui`): A-/A+ działa na panel dotknięty
    ostatnio (żółta ramka), osobna czcionka ImGui dla każdego panelu. Na konsoli jeszcze niesprawdzone (build-62+).
+   [x] układ pod mały ekran (2026-12-09, prośba użytkownika): górna linia Menu / Run / Cofnij / Klaw. / Konsola + plik,
+   `linia:kolumna`, status; **Menu na cały ekran** (`menu_screen_ui`: kafelki Czynności + zakładka Pliki – pasek plików
+   z lewej usunięty); konsola w miejscu klawiatury po Run (pisanie padem = `Osk::wantKeys` przywraca klawiaturę);
+   klawiatura 6 rzędów (48% wysokości), zielony rząd kodu `( ) { } [ ] ; = " < > +` na każdej warstwie, cyfry też
+   w warstwie `#+=`; kursor widoczny bez fokusu (`mShowCursorAlways`). Podpowiedzi także dla zwykłego słowa od 2. litery
+   (`Con` → `Console`), sortowane: zgodna wielkość liter, potem krótsze; tab bierze podpowiedź. Sprawdzian bez pada:
+   `MS_STUDIO_KEYS` (zdarzenia klawiatury/pada co 4 klatki), `MS_STUDIO_SHOT` (.bmp), `MS_STUDIO_DUMP` (tekst).
+   Menu radialne (ZR + gałka) – może później, tylko na padzie. Rozdział 18 dalej w większości o 3DS – do przepisania.
    **Następne:** zakładki plików, motywy kolorów,
    potem ekran gry (GfxBackend na SDL) i pad dla gier. Dawniej: grafika, dźwięk (`Audio`) i wejście na Switchu (SDL2, jeden ekran 1280×720, pad, dotyk) – szczegóły w sekcji N2 i w decyzjach.
    **Asystent AI (OpenAI) w Studio** (prośba użytkownika 2026-12-08, `edytor.Pomysly.md` pkt 5): [x] warstwa HTTPS

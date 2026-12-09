@@ -154,7 +154,7 @@ TextEditor* g_edp;                  /* made after ImGui::CreateContext (its cons
 std::string g_path;                 /* the open file ("" none) */
 int g_savedUndo;                    /* undo index when it was loaded or saved: different = changed */
 std::string g_status;
-bool g_showFiles = true, g_showOut = true;     /* the side panels; hidden = a narrow tab that opens them */
+bool g_showOut = false;              /* the console (in the keyboard's place; Run shows it) */
 
 /* ---------- suggestions: after "expr." a list of its members (lang/service.h), the call's signature above ---------- */
 MsService* g_svc;                   /* text 0 = the editor, then the project's other files */
@@ -234,10 +234,26 @@ void sug_update() {
     if (skip) { sug_close(); return; }
     int start = cursor;
     int n = svc_complete(g_svc, 0, cursor, &start, g_sug.words, 64);
+    {   /* the best first: the same letter case as typed, then the shorter name (Con -> Console before ConsoleColor) */
+        int typedN = cursor - start;
+        const char* tp = g_svcText.c_str() + start;
+        std::vector<int> idx(n);
+        for (int i = 0; i < n; i++) idx[i] = i;
+        auto exact = [&](int i) { return strncmp(g_sug.words[i], tp, typedN) == 0; };
+        std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) {
+            bool ea = exact(a), eb = exact(b);
+            if (ea != eb) return ea;
+            return strlen(g_sug.words[a]) < strlen(g_sug.words[b]);
+        });
+        char tmp[64][SVC_WORD];
+        for (int i = 0; i < n; i++) memcpy(tmp[i], g_sug.words[idx[i]], SVC_WORD);
+        memcpy(g_sug.words, tmp, sizeof(tmp[0]) * n);
+    }
     bool member = start > 0 && g_svcText[start - 1] == '.';
     int typed = cursor - start;
     if (n == 1 && (int)strlen(g_sug.words[0]) == typed && !strncmp(g_sug.words[0], g_svcText.c_str() + start, typed)) n = 0;  /* already whole */
-    if (!member || n <= 0) { sug_close(); return; }
+    /* after "expr." at once; a plain word (Con -> Console, names, keywords) from its second letter */
+    if (n <= 0 || (!member && typed < 2)) { sug_close(); return; }
     if (!g_sug.open || start != g_sug.start) g_sug.sel = 0;
     g_sug.n = n; g_sug.start = start; g_sug.cursor = cursor;
     if (g_sug.sel >= n) g_sug.sel = 0;
@@ -532,7 +548,9 @@ bool g_help;
 bool g_isoScreen;                       /* Menu -> Sprajty iso (studio_iso.cpp) */
 bool g_aiScreen;                        /* Menu -> Asystent AI (studio_ai.cpp) */
 std::string g_aiModel;                  /* ai.model in studio.cfg; "" = the default */
-bool g_openMenu;                        /* open Menu in the next frame */
+bool g_menuScreen;                      /* Menu over the whole screen (actions and files) */
+int g_menuTab;                          /* 0 the actions, 1 the files */
+size_t g_outSeen;                       /* the output's size when the console was last shown ("Konsola •") */
 /* selecting: a finger drag and the D-pad select text instead of scrolling / moving; a long press in the code turns it on,
    a short tap off (TextEditor keeps it), the Zaznacz button toggles it */
 #define g_select (g_edp->mTouchSelect)
@@ -598,7 +616,7 @@ void build_fonts() {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
     /* Latin with Polish letters (Latin Extended-A), punctuation, arrows, box lines */
-    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2500, 0x257F, 0 };
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0x2500, 0x257F, 0x25A0, 0x25FF, 0 };
     ImFontConfig fc; fc.FontDataOwnedByAtlas = false;
     for (int i = 0; i < Z_N; i++)       /* the first = the default font (the bar, the lists, the menus) */
         g_font[i] = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), (float)g_zoom[i], &fc, ranges);
@@ -620,7 +638,7 @@ void zoom_panel(int which, ImVec2 a, ImVec2 b) {
 /* what a pad button asked for (the Studio actions; typing comes as text events) */
 void pad_action(int act) {
     switch (act) {
-        case PA_MENU: g_openMenu = true; break;
+        case PA_MENU: g_menuScreen = !g_menuScreen; g_menuTab = 0; break;
         case PA_ZOOM_OUT: zoom_by(-2); break;
         case PA_ZOOM_IN: zoom_by(2); break;
         case PA_RUN: if (!running()) run_start(); else { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; } break;
@@ -629,7 +647,7 @@ void pad_action(int act) {
         case PA_REDO: if (!g_path.empty()) g_ed.Redo(); break;
         case PA_HELP: g_help = !g_help; break;
         case PA_SELECT: if (g_edp) g_select = !g_select; break;
-        case PA_FILES: { bool any = g_showFiles || g_showOut; g_showFiles = g_showOut = !any; } break;
+        case PA_FILES: g_menuScreen = !g_menuScreen; g_menuTab = 1; break;
     }
 }
 
@@ -663,7 +681,7 @@ void osk_events() {
         if (g_path.empty() || g_help || g_padScreen) continue;
         if (g_sug.open) {           /* the suggestion list: D-pad up / down chooses, Enter takes, left / right closes */
             if (e.kind == OSK_MOVE && e.dy) { sug_move(e.dy); continue; }
-            if (e.kind == OSK_ENTER) { sug_take(g_sug.sel); continue; }
+            if (e.kind == OSK_ENTER || (e.kind == OSK_TEXT && e.text == "    ")) { sug_take(g_sug.sel); continue; }   /* Enter or tab */
             if (e.kind == OSK_MOVE) sug_close();
         }
         if (e.kind == OSK_TEXT) {
@@ -790,89 +808,180 @@ void game_ui() {
     ImGui::End();
 }
 
+/* Menu over the whole screen: large tiles (the actions) and the files; it closes after an action */
+void menu_screen_ui(bool& quit, bool& openNew) {
+    float big = ImGui::GetFrameHeight() * 1.6f, fs = ImGui::GetFontSize();
+    auto on = [](bool b) { ImGui::PushStyleColor(ImGuiCol_Button, b ? ImVec4(0.26f, 0.42f, 0.7f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button)); };
+    if (ImGui::Button("\xe2\x86\x90 Wr\xc3\xb3\xc4\x87", ImVec2(fs * 7, big))) g_menuScreen = false;     /* ← Wróć */
+    ImGui::SameLine();
+    on(g_menuTab == 0); if (ImGui::Button("Czynno\xc5\x9b" "ci", ImVec2(fs * 8, big))) g_menuTab = 0; ImGui::PopStyleColor();
+    ImGui::SameLine();
+    on(g_menuTab == 1); if (ImGui::Button("Pliki", ImVec2(fs * 8, big))) g_menuTab = 1; ImGui::PopStyleColor();
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (big - fs) * 0.5f);
+    std::string rel = g_path.compare(0, strlen(g_cfg->appDir), g_cfg->appDir) == 0 ? g_path.substr(strlen(g_cfg->appDir) + 1) : g_path;
+    ImGui::TextDisabled("%s%s", g_path.empty() ? "(brak pliku)" : rel.c_str(), modified() ? " *" : "");
+    ImGui::Separator();
+    if (g_menuTab == 1) {
+        ImGui::BeginChild("menu_pliki", ImVec2(0, 0), ImGuiChildFlags_Borders);
+        touch_scroll();
+        if (ImGui::Button("Nowy plik", ImVec2(fs * 9, big))) { g_newName[0] = 0; g_newProject = false; openNew = true; g_menuScreen = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Nowy projekt", ImVec2(fs * 9, big))) { g_newName[0] = 0; g_newProject = true; openNew = true; g_menuScreen = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Od\xc5\x9bwie\xc5\xbc", ImVec2(fs * 9, big))) rescan();
+        std::string before = g_path;
+        tree_ui(g_tree);
+        if (g_path != before) g_menuScreen = false;     /* a file was opened: back to the code */
+        ImGui::EndChild();
+        return;
+    }
+    ImGui::BeginChild("kafelki", ImVec2(0, 0));
+    touch_scroll();
+    float avail = ImGui::GetContentRegionAvail().x, gap = ImGui::GetStyle().ItemSpacing.x;
+    int cols = std::max(2, (int)((avail + gap) / (fs * 10 + gap)));
+    float w = (avail - gap * (cols - 1)) / cols;
+    int n = 0;
+    auto T = [&](const char* label) { if (n++ % cols) ImGui::SameLine(); return ImGui::Button(label, ImVec2(w, big)); };
+    auto done = [] { g_menuScreen = false; };
+    if (T("Zapisz")) { save(); done(); }
+    if (T("Cofnij")) { g_ed.Undo(); done(); }
+    if (T("Pon\xc3\xb3w")) { g_ed.Redo(); done(); }
+    if (T("Zaznaczanie")) { g_select = true; done(); }
+    if (T("Kopiuj")) { g_ed.Copy(); done(); }
+    if (T("Wytnij")) { g_ed.Cut(); done(); }
+    if (T("Wklej")) { g_ed.Paste(); done(); }
+    if (T("Zaznacz wszystko")) { g_ed.SelectAll(); done(); }
+    if (T(g_showOut ? "Schowaj konsol\xc4\x99" : "Konsola")) { g_showOut = !g_showOut; done(); }
+    if (T(g_osk.visible ? "Schowaj klawiatur\xc4\x99" : "Klawiatura")) { g_osk.visible = !g_osk.visible; if (g_osk.visible) g_showOut = false; done(); }
+    if (T("Pomoc")) { g_help = true; g_aiScreen = g_isoScreen = g_padScreen = false; done(); }
+    if (T("Asystent AI")) { g_aiScreen = true; g_isoScreen = g_help = g_padScreen = false; done(); }
+    std::string zl = std::string("A\xe2\x88\x92 ") + Z_LABELS[g_zoomOf], zp = std::string("A+ ") + Z_LABELS[g_zoomOf];
+    if (T(zl.c_str())) zoom_by(-2);             /* stays open: the size is seen at once in the status */
+    if (T(zp.c_str())) zoom_by(2);
+    if (T("Przyciski pada")) { g_padScreen = true; g_help = g_aiScreen = g_isoScreen = false; done(); }
+    if (T("Sprajty iso")) {     /* the boxes of isometric sprites, in the folder of the open file */
+        std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
+        iso_editor_open(d, g_cfg->appDir);
+        g_isoScreen = true; g_help = g_padScreen = g_aiScreen = false; done();
+    }
+    if (g_cfg->askText && T("Klaw. systemowa")) {
+        done();
+        char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t);
+    }
+    if (T("Wyjd\xc5\xba")) quit = true;
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", g_status.c_str());
+    ImGui::EndChild();
+}
+
+/* the top line: few buttons (Menu, Run, Cofnij, Klaw., Konsola) and the file, the cursor's line and the status */
+void top_line() {
+    float bh = ImGui::GetFrameHeight() * 1.25f, fs = ImGui::GetFontSize();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2, 2));
+    ImGui::BeginChild("pasek", ImVec2(0, bh + 4), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    touch_scroll(true);
+    bool first = true;
+    auto B = [&](const char* label, int lit = 0) {      /* lit: 1 = on (blue), 2 = selecting (orange) */
+        if (!first) ImGui::SameLine();
+        first = false;
+        if (lit) ImGui::PushStyleColor(ImGuiCol_Button, lit == 2 ? ImVec4(0.75f, 0.55f, 0.1f, 1) : ImVec4(0.26f, 0.42f, 0.7f, 1));
+        bool r = ImGui::Button(label, ImVec2(0, bh));
+        if (lit) ImGui::PopStyleColor();
+        return r;
+    };
+    if (B("  Menu  ")) { g_menuScreen = true; g_menuTab = 0; }
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, running() ? ImVec4(0.55f, 0.18f, 0.18f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
+    if (!running()) { if (ImGui::Button("  \xe2\x96\xb6 Run  ", ImVec2(0, bh))) run_start(); }
+    else if (ImGui::Button("  Stop  ", ImVec2(0, bh))) { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
+    ImGui::PopStyleColor();
+    if (g_select) {             /* selecting: what can be done with the selection, right here */
+        if (B("Kopiuj")) { g_ed.Copy(); g_select = false; g_status = "skopiowano"; }
+        if (B("Wytnij")) { g_ed.Cut(); g_select = false; }
+        if (B("Wklej")) { g_ed.Paste(); g_select = false; }
+        if (B("Koniec zazn.", 2)) g_select = false;
+    } else if (B("Cofnij")) g_ed.Undo();
+    bool kbShown = g_osk.visible && (!g_showOut || g_run.waiting);
+    if (B("Klaw.", kbShown ? 1 : 0)) {
+        if (g_osk.visible && g_showOut && !g_run.waiting) g_showOut = false;    /* the console was in its place */
+        else g_osk.visible = !g_osk.visible;
+    }
+    bool newOut = !g_showOut && g_out.size() != g_outSeen;
+    if (B(newOut ? "Konsola \xe2\x80\xa2" : "Konsola", g_showOut ? 1 : 0)) g_showOut = !g_showOut;
+    if (g_lastError && !running() && B("AI: b\xc5\x82\xc4\x85" "d")) { g_aiScreen = true; g_help = false; ai_fix_error(); }
+    if (g_aiScreen || g_help || g_isoScreen || g_padScreen) {
+        if (B("\xe2\x86\x90 Kod")) g_aiScreen = g_help = g_isoScreen = g_padScreen = false;
+    }
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (bh - fs) * 0.5f);
+    std::string name = g_path.empty() ? "(brak pliku)" : g_path.substr(g_path.find_last_of('/') + 1);
+    int line = 0, col = 0;
+    if (!g_path.empty()) g_ed.GetCursorPosition(line, col);
+    ImGui::TextDisabled("%s%s   %d:%d   %s", name.c_str(), modified() ? " *" : "", line + 1, col + 1, g_status.c_str());
+    ImGui::EndChild();
+}
+
 bool frame_ui() {
     if (game_shown()) { game_ui(); return false; }
-    bool quit = false;
+    bool quit = false, openNew = false;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
     ImGui::Begin("Studio", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
-    /* the bar: few large buttons (easy to hit with a finger), the rest in Menu; it scrolls sideways with a finger
-       when it does not fit (a large zoom) */
-    float big = ImGui::GetFrameHeight() * 1.5f;
-    bool openNew = false;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2, 2));
-    ImGui::BeginChild("pasek", ImVec2(0, big + 4), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
-    ImGui::PopStyleVar();
-    touch_scroll(true);
-    auto B = [&](const char* label, bool first = false) { if (!first) ImGui::SameLine(); return ImGui::Button(label, ImVec2(0, big)); };
-    ImGui::PushStyleColor(ImGuiCol_Button, running() ? ImVec4(0.55f, 0.18f, 0.18f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
-    if (!running()) { if (B("  Run  ", true)) run_start(); }
-    else if (B("  Stop  ", true)) { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
-    ImGui::PopStyleColor();
-    if (B("Zapisz")) save();
-    if (B("Cofnij")) g_ed.Undo();
-    if (B("Ponów")) g_ed.Redo();
-    /* selecting text: a finger drag over the code (and the D-pad) selects; Copy / Cut / Paste right next to it */
-    if (g_select) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.55f, 0.1f, 1));
-    bool selClicked = B(g_select ? "Zaznaczanie: tak" : "Zaznacz");
-    if (g_select) ImGui::PopStyleColor();
-    if (selClicked) g_select = !g_select;
-    if (g_select) {
-        if (B("Kopiuj")) { g_ed.Copy(); g_select = false; g_status = "skopiowano"; }
-        if (B("Wytnij")) { g_ed.Cut(); g_select = false; }
-        if (B("Wklej")) { g_ed.Paste(); g_select = false; }
+    if (g_osk.wantKeys) { g_showOut = false; g_osk.wantKeys = false; }  /* the pad typed while the console had the keys' place */
+    if (g_showOut) g_outSeen = g_out.size();
+    if (g_menuScreen) menu_screen_ui(quit, openNew);
+    else {
+        top_line();
+        ImVec2 avail = ImGui::GetContentRegionAvail();
+        float sp = ImGui::GetStyle().ItemSpacing.y;
+        /* the bottom: the keyboard, or the console in its place (after Run); while Console.ReadLine waits with the
+           keyboard shown, the console moves up into the code's place */
+        bool waitKb = g_run.waiting && g_osk.visible;
+        int bottom = waitKb ? 1 : (g_showOut || g_run.waiting) ? 2 : g_osk.visible ? 1 : 0;
+        float botH = bottom == 0 ? 0 : g_osk.visible ? avail.y * 0.48f : avail.y * 0.36f;
+        float mainH = avail.y - (botH > 0 ? botH + sp : 0);
+        if (g_aiScreen) {
+            ImGui::BeginChild("ai_box", ImVec2(0, mainH));
+            if (!ai_ui(g_cfg->askText)) g_aiScreen = false;
+            ImGui::EndChild();
+        } else if (g_isoScreen) {
+            ImGui::BeginChild("iso_box", ImVec2(0, mainH));
+            if (!iso_editor_ui(g_cfg->askText)) g_isoScreen = false;
+            ImGui::EndChild();
+        } else if (g_padScreen) {
+            ImGui::BeginChild("przyciski_box", ImVec2(0, mainH));
+            pad_screen_ui();
+            ImGui::EndChild();
+        } else if (g_help) {
+            ImGui::PushFont(g_font[Z_HELP]);
+            ImGui::BeginChild("pomoc", ImVec2(0, mainH));
+            help_ui(g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs", try_example);
+            ImGui::EndChild();
+            ImGui::PopFont();
+            zoom_panel(Z_HELP, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        } else if (waitKb) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
+        else if (!g_path.empty()) {
+            ImGui::PushFont(g_font[Z_CODE]);
+            /* the cursor stays visible while the on-screen keyboard or the pad types (a tap on a key takes ImGui's focus) */
+            g_ed.mShowCursorAlways = g_osk.visible || g_osk.padSeen;
+            g_ed.Render("kod", false, ImVec2(0, mainH), true);
+            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            sug_update();
+            sug_ui(a, b);
+            ImGui::PopFont();
+            zoom_panel(Z_CODE, a, b);
+        } else {
+            ImGui::BeginChild("kod0", ImVec2(0, mainH), ImGuiChildFlags_Borders);
+            ImGui::TextWrapped("Otw\xc3\xb3rz program: Menu \xe2\x86\x92 Pliki (albo utw\xc3\xb3rz nowy). Pomoc: Menu \xe2\x86\x92 Pomoc.");
+            ImGui::EndChild();
+        }
+        if (bottom == 1) g_osk.Draw(avail.x, botH);
+        else if (bottom == 2) output_ui(botH);
     }
-    if (B(g_osk.visible ? "Schowaj klaw." : "Klawiatura")) g_osk.visible = !g_osk.visible;
-    if (B(g_help ? "Zamknij pomoc" : "Pomoc")) g_help = !g_help;
-    if (B(" A- ")) zoom_by(-2);     /* the panel with the lit frame (touched last) */
-    if (B(" A+ ")) zoom_by(2);
-    if (B("Menu") || g_openMenu) { ImGui::OpenPopup("menu"); g_openMenu = false; }
-    ImGui::SameLine();
-    ImGui::BeginGroup();
-    ImGui::TextDisabled("%s%s", g_path.empty() ? "(brak pliku)" : g_path.c_str(), modified() ? " *" : "");
-    ImGui::TextDisabled("%s   %.0f kl/s", g_status.c_str(), g_fps);
-    ImGui::EndGroup();
-    /* Menu: the less frequent actions, two large buttons a row */
-    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, ImGui::GetMainViewport()->WorkSize.y * 0.85f));
-    if (ImGui::BeginPopup("menu")) {
-        touch_scroll();
-        float w = ImGui::GetFontSize() * 11;
-        int n = 0;
-        auto M = [&](const char* label) { if (n++ % 2) ImGui::SameLine(); return ImGui::Button(label, ImVec2(w, big)); };
-        if (M("Nowy plik")) { g_newName[0] = 0; g_newProject = false; openNew = true; ImGui::CloseCurrentPopup(); }
-        if (M("Nowy projekt")) { g_newName[0] = 0; g_newProject = true; openNew = true; ImGui::CloseCurrentPopup(); }
-        if (M("Kopiuj")) { g_ed.Copy(); ImGui::CloseCurrentPopup(); }
-        if (M("Wytnij")) { g_ed.Cut(); ImGui::CloseCurrentPopup(); }
-        if (M("Wklej")) { g_ed.Paste(); ImGui::CloseCurrentPopup(); }
-        if (M("Zaznacz wszystko")) { g_ed.SelectAll(); ImGui::CloseCurrentPopup(); }
-        if (M(g_showFiles || g_showOut ? "Sam kod" : "Pokaż panele")) {    /* the code (and the keyboard) over the whole screen */
-            bool any = g_showFiles || g_showOut;
-            g_showFiles = g_showOut = !any;
-            ImGui::CloseCurrentPopup();
-        }
-        if (M("Odśwież pliki")) { rescan(); ImGui::CloseCurrentPopup(); }
-        if (M("Przyciski pada")) { g_padScreen = true; g_help = false; ImGui::CloseCurrentPopup(); }
-        if (M("Sprajty iso")) {     /* the boxes of isometric sprites, in the folder of the open file */
-            std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
-            iso_editor_open(d, g_cfg->appDir);
-            g_isoScreen = true; g_help = false; g_padScreen = false; g_showFiles = false;   /* the editor needs the width */
-            ImGui::CloseCurrentPopup();
-        }
-        if (M("Asystent AI")) {     /* a chat with an OpenAI model about MiniSharp (the key: <appDir>/openai.key) */
-            g_aiScreen = true; g_isoScreen = false; g_help = false; g_padScreen = false; g_showFiles = false;
-            ImGui::CloseCurrentPopup();
-        }
-        if (g_cfg->askText && M("Klaw. systemowa")) {
-            ImGui::CloseCurrentPopup();
-            char t[1024] = ""; if (g_cfg->askText("Wpisz tekst", t, sizeof t)) insert_text(t);
-        }
-        if (M("Wyjdź")) quit = true;
-        if (M("Zamknij menu")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
-    ImGui::EndChild();
     if (openNew) ImGui::OpenPopup("nowy");
     if (ImGui::BeginPopup("nowy")) {
         ImGui::Text(g_newProject ? "Nazwa projektu (folderu):" : "Nazwa pliku (.cs):");
@@ -885,89 +994,49 @@ bool frame_ui() {
     }
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) save();
     if (ImGui::IsKeyPressed(ImGuiKey_F5) && !running()) run_start();
-
-    {   /* typing on the on-screen keyboard: the console steps aside so the code keeps its room (back when it is hidden) */
-        static bool prevKb = false, outBefore = true;
-        if (g_osk.visible != prevKb) {
-            if (g_osk.visible) { outBefore = g_showOut; g_showOut = false; }
-            else g_showOut = outBefore;
-            prevKb = g_osk.visible;
-        }
-    }
-    if (g_run.waiting) g_showOut = true;
-    ImVec2 avail = ImGui::GetContentRegionAvail();
-    /* the programs, or a narrow tab when they are hidden */
-    if (g_showFiles) {
-        ImGui::BeginChild("pliki", ImVec2(ImGui::GetFontSize() * 11, avail.y), ImGuiChildFlags_Borders);
-        touch_scroll();
-        if (ImGui::Button("\xe2\x86\x90 schowaj", ImVec2(-1, ImGui::GetFrameHeight() * 1.3f))) g_showFiles = false;
-        tree_ui(g_tree);
-        ImGui::EndChild();
-        zoom_panel(Z_UI, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   /* the files' size = the bar's and the menus' */
-    } else {
-        ImGui::BeginChild("pliki_tab", ImVec2(ImGui::GetFontSize() * 2.2f, avail.y), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
-        if (ImGui::Button("\xe2\x86\x92", ImVec2(-1, ImGui::GetFontSize() * 3))) g_showFiles = true;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pliki");
-        ImGui::EndChild();
-    }
-    ImGui::SameLine();
-    /* the editor and the output */
-    ImGui::BeginChild("prawa", ImVec2(0, avail.y));
-    float sp = ImGui::GetStyle().ItemSpacing.y;
-    float kbH = g_osk.visible ? avail.y * 0.44f : 0;
-    float mainH = avail.y - (kbH > 0 ? kbH + sp : 0);
-    if (g_aiScreen) {
-        ImGui::BeginChild("ai_box", ImVec2(0, mainH));
-        if (!ai_ui(g_cfg->askText)) g_aiScreen = false;
-        ImGui::EndChild();
-    } else if (g_isoScreen) {
-        ImGui::BeginChild("iso_box", ImVec2(0, mainH));
-        if (!iso_editor_ui(g_cfg->askText)) g_isoScreen = false;
-        ImGui::EndChild();
-    } else if (g_padScreen) {
-        ImGui::BeginChild("przyciski_box", ImVec2(0, mainH));
-        pad_screen_ui();
-        ImGui::EndChild();
-    } else if (g_help) {
-        ImGui::PushFont(g_font[Z_HELP]);
-        ImGui::BeginChild("pomoc", ImVec2(0, mainH));
-        help_ui(g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs", try_example);
-        ImGui::EndChild();
-        ImGui::PopFont();
-        zoom_panel(Z_HELP, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    } else if (g_osk.visible && running()) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
-    else {
-        float tabH = ImGui::GetFrameHeight() * 1.2f;   /* the console's tab: open / hide */
-        float outH = !g_showOut ? 0 : g_osk.visible ? mainH * 0.25f : mainH * 0.32f;
-        float edH = mainH - outH - tabH - sp * (g_showOut ? 2 : 1);
-        if (!g_path.empty()) {
-            ImGui::PushFont(g_font[Z_CODE]);
-            /* the cursor stays visible while the on-screen keyboard or the pad types (a tap on a key takes ImGui's focus) */
-            g_ed.mShowCursorAlways = g_osk.visible || g_osk.padSeen;
-            g_ed.Render("kod", false, ImVec2(0, edH), true);
-            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            sug_update();
-            sug_ui(a, b);
-            ImGui::PopFont();
-            zoom_panel(Z_CODE, a, b);
-        }
-        else {
-            ImGui::BeginChild("kod0", ImVec2(0, edH), ImGuiChildFlags_Borders);
-            ImGui::TextWrapped("Wybierz program z listy po lewej albo utworz nowy. Pomoc: przycisk Pomoc.");
-            ImGui::EndChild();
-        }
-        if (ImGui::Button(g_showOut ? "\xe2\x86\x93 Konsola (schowaj)" : "\xe2\x86\x91 Konsola", ImVec2(0, tabH))) g_showOut = !g_showOut;
-        if (!g_showOut && !g_out.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(jest wynik)"); }
-        if (g_lastError && !running()) {    /* the program ended with an error: ask the assistant about it */
-            ImGui::SameLine();
-            if (ImGui::Button("Zapytaj AI o błąd", ImVec2(0, tabH))) { g_aiScreen = true; g_help = false; ai_fix_error(); }
-        }
-        if (g_showOut) output_ui(outH);
-    }
-    if (g_osk.visible) g_osk.Draw(ImGui::GetContentRegionAvail().x, kbH);
-    ImGui::EndChild();
     ImGui::End();
     return quit;
+}
+
+/* for checks on the PC without a pad: MS_STUDIO_KEYS = "Con|{down}|{enter}" is played one step every 4 frames
+   from frame 20 as the pad / on-screen keyboard events ({enter} {bs} {up} {down} {left} {right} {menu} {run},
+   other text typed); MS_STUDIO_SHOT = a .bmp written 15 frames after the last step (then Studio quits),
+   MS_STUDIO_DUMP = the editor's text written there at the same moment */
+int g_testFrame, g_testDone = -1;
+void test_keys() {
+    static const char* keys = getenv("MS_STUDIO_KEYS");
+    static size_t pos = 0;
+    g_testFrame++;
+    if (!keys) { if (g_testDone < 0) g_testDone = 20; return; }
+    if (g_testFrame < 20 || g_testFrame % 4 || g_testDone >= 0) return;
+    if (!keys[pos]) { g_testDone = g_testFrame; return; }
+    const char* e = strchr(keys + pos, '|');
+    std::string t(keys + pos, e ? e - (keys + pos) : strlen(keys + pos));
+    pos = e ? e - keys + 1 : strlen(keys);
+    OskEvent ev{ OSK_TEXT, t, 0, 0 };
+    if (t == "{enter}") ev.kind = OSK_ENTER;
+    else if (t == "{bs}") ev.kind = OSK_BACKSPACE;
+    else if (t == "{up}") { ev.kind = OSK_MOVE; ev.dy = -1; }
+    else if (t == "{down}") { ev.kind = OSK_MOVE; ev.dy = 1; }
+    else if (t == "{left}") { ev.kind = OSK_MOVE; ev.dx = -1; }
+    else if (t == "{right}") { ev.kind = OSK_MOVE; ev.dx = 1; }
+    else if (t == "{menu}") { ev.kind = OSK_ACTION; ev.dx = PA_MENU; }
+    else if (t == "{run}") { ev.kind = OSK_ACTION; ev.dx = PA_RUN; }
+    if (ev.kind != OSK_TEXT) ev.text.clear();
+    g_osk.events.push_back(ev);
+}
+bool test_shot(SDL_Renderer* ren) {
+    static const char* shot = getenv("MS_STUDIO_SHOT");
+    static const char* dump = getenv("MS_STUDIO_DUMP");
+    if ((!shot && !dump) || g_testDone < 0 || g_testFrame < g_testDone + 15) return false;
+    if (dump && g_edp) write_file(dump, g_ed.GetText());
+    if (shot) {
+        int w, h; SDL_GetRendererOutputSize(ren, &w, &h);
+        SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (sf && SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0) SDL_SaveBMP(sf, shot);
+        if (sf) SDL_FreeSurface(sf);
+    }
+    return true;
 }
 
 /* the AI assistant (studio_ai.cpp): what it may see and do in the editor */
@@ -1105,10 +1174,10 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (v == "menu") openMenu = true;
         if (v == "pad") g_padScreen = true;
         if (v == "ai") {
-            g_aiScreen = true; g_showFiles = false;
+            g_aiScreen = true;
             if (const char* d = getenv("MS_STUDIO_AI_DEMO")) { ai_demo(); g_osk.visible = strcmp(d, "2") != 0; }   /* 2 = without the keyboard */
         }
-        if (v == "iso") { iso_editor_open(getenv("MS_STUDIO_ISO") ? getenv("MS_STUDIO_ISO") : cfg->appDir, cfg->appDir); g_isoScreen = true; g_showFiles = false; }
+        if (v == "iso") { iso_editor_open(getenv("MS_STUDIO_ISO") ? getenv("MS_STUDIO_ISO") : cfg->appDir, cfg->appDir); g_isoScreen = true; }
     }
     {   /* start with main.cs when it is there */
         std::string m = std::string(cfg->appDir) + "/main.cs";
@@ -1149,18 +1218,20 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
-        if (openMenu) { g_openMenu = true; openMenu = false; }
+        if (openMenu) { g_menuScreen = true; openMenu = false; }
         if (frame_ui()) quit = true;
         if (io.MouseDown[0] && io.MouseSource == ImGuiMouseSource_TouchScreen)   /* a dot where the finger is: the touch got here */
             ImGui::GetForegroundDrawList()->AddCircleFilled(io.MousePos, g_select ? 22.0f : 14.0f,
                                                             g_select ? IM_COL32(255, 140, 30, 170) : IM_COL32(255, 220, 80, 140), 20);
         g_fps = g_fps * 0.95f + (io.DeltaTime > 0 ? 1.0f / io.DeltaTime : 60) * 0.05f;
+        test_keys();
         osk_events();
         ImGui::Render();
         SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
         SDL_SetRenderDrawColor(ren, 20, 22, 28, 255);
         SDL_RenderClear(ren);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), ren);
+        if (test_shot(ren)) quit = true;
         SDL_RenderPresent(ren);
     }
     if (running()) run_end(nullptr);

@@ -7,15 +7,19 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 
 namespace {
-/* rows of 11 units; {name:w} = a special key w units wide, other tokens are typed as they are */
-const char* ROWS[3][5] = {
-    { "1 2 3 4 5 6 7 8 9 0 {bs}", "q w e r t y u i o p {tab}", "a s d f g h j k l ; {enter}",
+/* the rows; a row's keys share its width ({name:w} = a special key w units wide, other tokens are typed as they are).
+   The first row is the same on every layer: the characters C# code needs most (the code row). */
+enum { NROWS = 6 };
+#define CODE_ROW "( ) { } [ ] ; = \" < > +"
+const char* ROWS[3][NROWS] = {
+    { CODE_ROW, "1 2 3 4 5 6 7 8 9 0 {bs}", "q w e r t y u i o p {tab}", "a s d f g h j k l ; {enter}",
       "{shift:2} z x c v b n m , .", "{layer:2} {space:5} {left} {right} {up} {down}" },
-    { "! @ # $ % ^ & * ( ) {bs}", "{ } [ ] < > = + - _ {tab}", "\" ' ` : ; ? | \\ ~ / {enter}",
+    { CODE_ROW, "! @ # $ % ^ & * ( ) {bs}", "1 2 3 4 5 6 7 8 9 0 {tab}", "\" ' ` : ; ? | \\ ~ / {enter}",
       "=> == != <= >= && || ++ -- . ,", "{layer:2} {space:5} {left} {right} {up} {down}" },
-    { "\xc4\x85 \xc4\x87 \xc4\x99 \xc5\x82 \xc5\x84 \xc3\xb3 \xc5\x9b \xc5\xba \xc5\xbc {bs:2}",
+    { CODE_ROW, "\xc4\x85 \xc4\x87 \xc4\x99 \xc5\x82 \xc5\x84 \xc3\xb3 \xc5\x9b \xc5\xba \xc5\xbc {bs:2}",
       "q w e r t y u i o p {tab}", "a s d f g h j k l ; {enter}",
       "{shift:2} z x c v b n m , .", "{layer:2} {space:5} {left} {right} {up} {down}" },
 };
@@ -34,6 +38,19 @@ std::string upper(const std::string& s) {
     return s;
 }
 float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+/* the width of a row in units: 1 a key, {name:w} w */
+float RowUnits(const char* p) {
+    float u = 0;
+    while (*p) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        const char* s = p;
+        while (*p && *p != ' ') p++;
+        const char* c = (const char*)memchr(s, ':', p - s);
+        u += (*s == '{' && p - s > 2 && c) ? (float)atof(c + 1) : 1.0f;
+    }
+    return u > 0 ? u : 1;
+}
 }
 
 void Osk::Emit(OskKind kind, const std::string& text, int dx, int dy) {
@@ -43,10 +60,9 @@ void Osk::Emit(OskKind kind, const std::string& text, int dx, int dy) {
 
 void Osk::Build(float w) {
     keys.clear();
-    float unit = w / 11.0f;
-    for (int r = 0; r < 5; r++) {
+    for (int r = 0; r < NROWS; r++) {
         const char* p = ROWS[layer][r];
-        float x = 0;
+        float x = 0, unit = w / RowUnits(p);
         while (*p) {
             while (*p == ' ') p++;
             if (!*p) break;
@@ -84,8 +100,8 @@ void Osk::Build(float w) {
 
 int Osk::KeyAt(float x, float y) const {
     if (boxH <= 0) return -1;
-    int row = (int)(y / (boxH / 5));
-    row = row < 0 ? 0 : row > 4 ? 4 : row;
+    int row = (int)(y / (boxH / NROWS));
+    row = row < 0 ? 0 : row > NROWS - 1 ? NROWS - 1 : row;
     int best = -1; float bestD = 1e9f;
     for (int i = 0; i < (int)keys.size(); i++) {
         if (keys[i].row != row) continue;
@@ -129,7 +145,7 @@ const PadActInfo PAD_ACTS[PA_COUNT] = {
     { "shift", "Shift (wielkie litery)" }, { "layer", "Następna warstwa klawiatury (abc / #+= / ąę)" },
     { "keyboard", "Pokaż / schowaj klawiaturę" }, { "menu", "Menu" }, { "zoomout", "A- (mniejszy tekst)" },
     { "zoomin", "A+ (większy tekst)" }, { "run", "Run / Stop" }, { "save", "Zapisz" }, { "undo", "Cofnij" },
-    { "redo", "Ponów" }, { "help", "Pomoc" }, { "select", "Zaznaczanie tak / nie" }, { "files", "Panele: sam kod / pokaż" },
+    { "redo", "Ponów" }, { "help", "Pomoc" }, { "select", "Zaznaczanie tak / nie" }, { "files", "Pliki (Menu)" },
 };
 const char* PAD_BUTTONS[PAD_NBUTTONS] = { "A", "B", "X", "Y", "L", "R", "+", "-", "L3", "R3" };
 namespace {
@@ -168,6 +184,7 @@ Osk::Osk() {
 void Osk::Do(int act) {
     switch (act) {
         case PA_KEY:
+            if (visible && drawnFrame < ImGui::GetFrameCount() - 2) { wantKeys = true; break; }   /* not on screen: show it first */
             if (visible && boxW > 0 && !keys.empty()) { stickActive = true; int k = KeyAt(cx, cy); if (k >= 0) Press(keys[k]); }
             break;
         case PA_ENTER: Emit(OSK_ENTER); break;
@@ -247,7 +264,7 @@ void Osk::Input(float dt) {
         if (pull > 0) {         /* the gentle pull to the middle of the key under the cursor */
             int k = KeyAt(cx, cy);
             if (k >= 0) {
-                float rowH = boxH / 5, f = 1 - std::exp(-pull * dt);
+                float rowH = boxH / NROWS, f = 1 - std::exp(-pull * dt);
                 cx += (keys[k].x + keys[k].w / 2 - cx) * f;
                 cy += ((keys[k].row + 0.5f) * rowH - cy) * f;
             }
@@ -262,6 +279,7 @@ void Osk::Draw(float w, float h) {
         Build(w);
     }
     boxW = w; boxH = h;
+    drawnFrame = ImGui::GetFrameCount();
     ImVec2 o = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##osk", ImVec2(w, h));
     if (ImGui::IsItemActivated()) {                     /* touch / mouse: the key under the finger */
@@ -271,7 +289,7 @@ void Osk::Draw(float w, float h) {
         stickActive = false;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    float rowH = h / 5, pad = 3;
+    float rowH = h / NROWS, pad = 3;
     int hot = stickActive ? KeyAt(cx, cy) : -1;
     int touched = -1;
     if (ImGui::IsItemActive()) { ImVec2 m = ImGui::GetIO().MousePos; touched = KeyAt(m.x - o.x, m.y - o.y); }
@@ -281,8 +299,9 @@ void Osk::Draw(float w, float h) {
         const Key& k = keys[i];
         ImVec2 a(o.x + k.x + pad, o.y + k.row * rowH + pad), b(o.x + k.x + k.w - pad, o.y + (k.row + 1) * rowH - pad);
         /* dark keys, white letters (high contrast); special keys darker blue with yellow labels */
-        ImU32 col = k.special ? IM_COL32(30, 40, 62, 255) : IM_COL32(44, 48, 58, 255);
-        ImU32 txt = k.special ? IM_COL32(255, 214, 110, 255) : IM_COL32(255, 255, 255, 255);
+        /* the code row: green keys */
+        ImU32 col = k.special ? IM_COL32(30, 40, 62, 255) : k.row == 0 ? IM_COL32(30, 58, 48, 255) : IM_COL32(44, 48, 58, 255);
+        ImU32 txt = k.special ? IM_COL32(255, 214, 110, 255) : k.row == 0 ? IM_COL32(150, 245, 200, 255) : IM_COL32(255, 255, 255, 255);
         if ((k.special == SP_SHIFT && shift)) col = IM_COL32(70, 110, 170, 255);
         if (i == hot) { col = IM_COL32(230, 236, 250, 255); txt = IM_COL32(10, 12, 18, 255); }       /* inverted */
         if (i == touched) { col = IM_COL32(120, 180, 255, 255); txt = IM_COL32(0, 0, 0, 255); }

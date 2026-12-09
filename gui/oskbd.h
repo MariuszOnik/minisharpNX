@@ -56,6 +56,7 @@ public:
     int capture = -1;               /* >= 0: the next button press (with ZL / ZR held: a shortcut) is assigned to this action */
     bool captured = false;          /* set when a capture took a button: Studio saves the settings */
     bool padSeen = false;           /* a pad is connected */
+    bool wantKeys = false;          /* the pad typed while the keyboard was not drawn (the console in its place): Studio shows it */
     Osk();
 
     /* once per frame before the ImGui frame is drawn: reads the pad (the buttons work also while it is hidden) */
@@ -77,6 +78,7 @@ private:
     void Do(int act);
     void *pad = nullptr;            /* SDL_GameController* */
     std::vector<Key> keys;
+    int drawnFrame = -10;           /* the ImGui frame it was last drawn in */
     int builtLayer = -1; bool builtShift = false; float builtW = 0;
     void Build(float w);
     int KeyAt(float x, float y) const;
