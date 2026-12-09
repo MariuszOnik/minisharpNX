@@ -1,0 +1,2 @@
+# czytnik formatu w podfolderze
+czytnik/

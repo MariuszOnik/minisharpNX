@@ -17,3 +17,8 @@ android/local.properties
 openai.key
 openai.key.txt
 /image.png
+
+# Fallout Tactics: dane gry tylko lokalnie (MapaFT robi z nich folder misji)
+sdk/examples/MapaFT/mission*/
+*.mis
+*.bos

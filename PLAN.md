@@ -316,7 +316,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
          - `Gui.ZajmujeDotyk`, żeby gra nie reagowała na stuknięcia w okna.
        - **Testy:** zwykłe testy PC nie mają ImGui, więc tam `Gui` = pusta zaślepka; wygląd sprawdzany zrzutami `studio.exe`.
        - **Przykład:** Loch albo nowy, na Switchu.
-   (3) [ ] **Import mapy Fallout Tactics** (tylko na użytek użytkownika: dane zostają na karcie, w repo tylko kod czytnika, jak SprajtyFT).
+   (3) [ ] **Import mapy Fallout Tactics** – 2026-12-09: [x] czytnik + przeglądarka `sdk/examples/MapaFT` (PC: Studio,
+       mission01 = 17 671 kafli z 1 836 rodzajów, 2 arkusze 2048², sortowanie `Iso` bez błędów na zrzucie). Gra:
+       `C:\Program Files (x86)\Steam\steamapps\common\Fallout Tactics\core` (misje luzem w `campaigns/missions/core/`,
+       kafle w `tiles_0.bos`). Import na PC: `build\minisharp.exe build\studio_home\MapaFT --frames 1` (2 s) → folder
+       `mission01/` (arkusze + `mapa.json`, poza repo – `.gitignore`). `byte[]` / `File.ReadAllBytes` do 256 MB (było 64).
+       [ ] na konsoli (wgrać `MapaFT` z folderem `mission01` przez FTP): płynność przy ~3000 widocznych, przewijanie.
+       [ ] obiekty z sprajtów (`<entity>`/drzwi, skrzynie, postacie) – dziś tylko kafle, jak FreeFT.
+       [ ] `FileStream` czytający z dysku kawałkami (dziś cały plik w pamięci: 116 MB `tiles_0.bos` na Switchu?).
+       Pierwotny opis: (tylko na użytek użytkownika: dane zostają na karcie, w repo tylko kod czytnika, jak SprajtyFT).
        - **Czytnik w MiniSharpie:**
          - `.bos` (ZIP) → `.mis`: `<world>`, gzip, `<mapManager>`, nazwy kafli, `<tile>` z bbox, regiony, instancje 56 B z pudełkami min/max;
          - kafle `.til` (`Tile::legacyLoad`, podobne do `.spr`) → PNG + `iso.json`;
