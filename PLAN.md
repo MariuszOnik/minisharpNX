@@ -279,7 +279,60 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-0. **NA JUTRO (ustalone z użytkownikiem 2026-12-08 wieczorem)** – stan: asystent AI i ekran „Sprajty iso” w Studio
+0. **TERAZ (ustalone z użytkownikiem 2026-12-09): edytor map iso ze skryptami obiektów.** Kolejność etapów 1 → 3 → 2 → 4,
+   każdy etap = osobny przykład sprawdzony na konsoli.
+   Ustalenia wstępne:
+   - **ImGui w grze.** `Draw()` gry jest wołane w tej samej pętli klatek i w tym samym wątku co okna Studio
+     (`run_frame` w `gui/studio.cpp`), więc natywne funkcje mogą wołać ImGui wprost w trakcie `Draw()`.
+   - **Rzut Fallout Tactics.** FreeFT `worldToScreen` (`D:\Programowanie\FreeFT\src\base.cpp`):
+     `(6·(x−z), 3·(x+z) − 7·y)` = romb 2:1 pod 45°, ten sam model co nasz `Iso`.
+     Kafle i instancje w `.mis` mają w pliku własne pudełka (min/max, `src/game/tile_map_legacy.cpp`), więc nic nie trzeba dopasowywać.
+
+   Architektura:
+   - **C:** `Iso` (jest), `Gui` (nowe, ImGui), `Gfx` / `Input`.
+   - **`lib/IsoMapa/` (MiniSharp):** runtime mapy.
+   - **Gra:** `using IsoMapa;`, klasy `: IsoObiekt`.
+   - **Edytor map:** projekt w MiniSharpie na `Gui` + `Iso` + `File` + `IsoMapa`.
+   - **Dane:** folder sprajtów + `iso.json` (z ekranu Sprajty iso / IsoObrys) = katalog obiektów.
+     `mapa.json` = rzut + lista `{sprajt, komórka, x, y, z, skrypt, właściwości}`.
+
+   (1) [ ] **`Gui` – ImGui dla programów MiniSharp** (`edytor.Pomysly.md` pkt 6).
+       - **API:** wąskie, w stylu C#, bez `ref`, wartość wraca z funkcji:
+         `if (Gui.Okno("Mapa")) { if (Gui.Przycisk("Zapisz")) …; v = Gui.Suwak("Skala", v, 0.25f, 4); s = Gui.Tekst("Nazwa", s); Gui.Koniec(); }`.
+         `Gui.Tekst` otwiera OSK, jak edytor Studio.
+       - **Mały ekran od razu:**
+         - duże przyciski liczone od rozmiaru czcionki;
+         - przewijanie palcem (`touch_scroll`);
+         - gotowe układy `Gui.Pasek(prawo, szer.)` i `Gui.Szuflada(dół)`;
+         - nawigacja padem;
+         - `Gui.ZajmujeDotyk`, żeby gra nie reagowała na stuknięcia w okna.
+       - **Testy:** zwykłe testy PC nie mają ImGui, więc tam `Gui` = pusta zaślepka; wygląd sprawdzany zrzutami `studio.exe`.
+       - **Przykład:** Loch albo nowy, na Switchu.
+   (3) [ ] **Import mapy Fallout Tactics** (tylko na użytek użytkownika: dane zostają na karcie, w repo tylko kod czytnika, jak SprajtyFT).
+       - **Czytnik w MiniSharpie:**
+         - `.bos` (ZIP) → `.mis`: `<world>`, gzip, `<mapManager>`, nazwy kafli, `<tile>` z bbox, regiony, instancje 56 B z pudełkami min/max;
+         - kafle `.til` (`Tile::legacyLoad`, podobne do `.spr`) → PNG + `iso.json`;
+         - na końcu nasz `mapa.json`.
+       - **Najpierw przeglądarka mapy** (przewijanie, zoom): potwierdza format i sortowanie na dużej prawdziwej mapie.
+   (2) [ ] **`mapa.json` + `lib/IsoMapa`.**
+       - **Klasa bazowa:** `class IsoObiekt { virtual Start() / Update() / Dotkniety() / Kolizja(inny) }`
+         z pozycją, pudełkiem i właściwościami z mapy (słownik tekstów).
+       - **Skrypty bez refleksji:** edytor generuje do projektu `Skrypty.cs` ze `switch (nazwa) { case "Drzwi": return new Drzwi(); }`
+         (język zamrożony – bez zmian w kompilatorze).
+   (4) [ ] **Edytor map (MiniSharp, na `Gui`).**
+       - **Ekran:** mapa na cały ekran, z prawej wąski pasek (Wstaw / Przesuń / Usuń / Wysokość / Cofnij),
+         na dole szuflada z paletą sprajtów z `iso.json`.
+       - **Pad:** krzyżak = kursor po polach, A wstaw, B usuń, L/R poprzedni/następny sprajt.
+       - **Dotyk:** stuknięcie = wstaw lub zaznacz, przeciągnięcie = przesuń.
+       - **Panel obiektu:** skrypt z listy klas `: IsoObiekt` znalezionych w `.cs` projektu, właściwości.
+       - **„Graj”** uruchamia projekt gry z mapą.
+       - Pudełka sprajtów dalej w ekranie Sprajty iso.
+
+   Odłożone:
+   - port Sceny 01 z `D:\Programowanie\unity-iso-tools` (dane wyciągnięte skryptem `unity_scena.py`, jeszcze nie przeniesione);
+   - poprawki rombu w Sprajty iso: pole wyśrodkowane pod pudełkiem, cieńsza linia, przełącznik siatki;
+   - ogólna macierz rzutu 2×2 (gdyby kiedyś trzeba było rzutu innego niż obrócony, spłaszczony kwadrat).
+0b. **NA JUTRO (ustalone z użytkownikiem 2026-12-08 wieczorem)** – stan: asystent AI i ekran „Sprajty iso” w Studio
    gotowe i wypchnięte (commit 60d1c4e), `.nro` z nimi już na konsoli, folder `SprajtyGra` na SD i w `build/studio_home`.
    (a) **Ekran GitHub w Studio** (Menu → GitHub): szukanie repo (`api.github.com/search/repositories`, ~10/min bez
        logowania), drzewo folderów/plików (`/repos/{o}/{r}/contents/{path}`, 60 zapytań/h bez tokena; opcjonalny token
