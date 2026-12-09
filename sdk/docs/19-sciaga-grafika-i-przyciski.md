@@ -66,6 +66,8 @@ i zielony przy pełnym życiu. Przezroczystość wraca do 1 na początku każdej
 
 ```text
 Gfx.LoadImage("plik.png")                              wczytuje obrazek, oddaje jego numer (int); 0 = brak
+Gfx.MakeImage(bajty, szer, wys)                        obrazek z bajtów R, G, B, A (szer * wys * 4), numer jak wyżej
+Gfx.FreeImage(obr)                                     zwalnia obrazek; jego numer może wrócić z MakeImage / LoadImage
 Gfx.Image(obr, x, y)                                   rysuje, x, y = lewy górny róg
 Gfx.Image(obr, x, y, skala)                            powiększony; ujemna skala odbija w poziomie
 Gfx.ImagePart(obr, sx, sy, szer, wys, x, y)            kawałek obrazka (klatka z arkusza)

@@ -22,3 +22,4 @@ openai.key.txt
 sdk/examples/MapaFT/mission*/
 *.mis
 *.bos
+sdk/examples/EksportFT/FT/

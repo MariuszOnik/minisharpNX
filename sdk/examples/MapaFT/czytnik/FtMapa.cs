@@ -91,6 +91,15 @@ class FtBos
         return w;
     }
 
+    // nazwy plików w archiwum (małe litery, "/") kończące się na koncowka, np. ".mis", po kolei
+    public List<string> Pliki(string koncowka)
+    {
+        var l = new List<string>();
+        foreach (string n in naglowki.Keys) if (n.EndsWith(koncowka)) l.Add(n);
+        l.Sort();
+        return l;
+    }
+
     public void Zamknij() { plik.Close(); }
 }
 
@@ -99,7 +108,12 @@ static class FtCzytnik
     // misja: nazwy rodzajów (bez "tiles/" i ".til"), pudełka rodzajów i instancje (rodzaj, min0..2, max0..2)
     public static void Misja(string sciezka, List<string> nazwy, List<int> instancje)
     {
-        byte[] plik = File.ReadAllBytes(sciezka);
+        MisjaZBajtow(File.ReadAllBytes(sciezka), sciezka, nazwy, instancje);
+    }
+
+    // to samo z bajtów pliku (np. misja wyjęta z archiwum .bos); sciezka tylko do komunikatów
+    public static void MisjaZBajtow(byte[] plik, string sciezka, List<string> nazwy, List<int> instancje)
+    {
         if (Encoding.ASCII.GetString(plik, 0, 7) != "<world>") throw new InvalidDataException(sciezka + ": not a mission (.mis)");
         var wynik = new MemoryStream();
         byte[] spak = new byte[plik.Length - 19];               // po 19 bajtach nagłówka: zlib

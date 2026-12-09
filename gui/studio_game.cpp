@@ -59,6 +59,7 @@ float b_text_width(const char* s, float size) {
     ImFont* f = g_font ? g_font : ImGui::GetFont();
     return f ? f->CalcTextSizeA(size, FLT_MAX, 0, s).x : 0;
 }
+std::vector<int> g_texDead;      /* freed by Gfx.FreeImage: destroyed at the next game_begin_draw (the last frame may use them) */
 int b_image_create(const unsigned char* rgba, int w, int h) {
     if (!g_ren) return -1;
     SDL_Texture* t = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);   /* RGBA bytes */
@@ -66,8 +67,16 @@ int b_image_create(const unsigned char* rgba, int w, int h) {
     SDL_UpdateTexture(t, nullptr, rgba, w * 4);
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
     SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);      /* pixel art stays sharp when scaled */
+    for (size_t i = 0; i < g_tex.size(); i++)              /* a place left by a destroyed texture */
+        if (!g_tex[i].t) { g_tex[i] = { t, w, h }; return (int)i; }
     g_tex.push_back({ t, w, h });
     return (int)g_tex.size() - 1;
+}
+void b_image_free(int id) { if (id >= 0 && id < (int)g_tex.size()) g_texDead.push_back(id); }
+static void destroy_dead_textures() {
+    for (int id : g_texDead)
+        if (id < (int)g_tex.size() && g_tex[id].t) { SDL_DestroyTexture(g_tex[id].t); g_tex[id].t = nullptr; }
+    g_texDead.clear();
 }
 void b_image(int id, float sx, float sy, float sw, float sh, float dx, float dy, float dw, float dh, float angle, uint32_t argb) {
     Cmd& c = add(C_IMAGE, argb);
@@ -78,6 +87,7 @@ void b_image(int id, float sx, float sy, float sw, float sh, float dx, float dy,
 void b_image_free_all() {
     for (Tex& t : g_tex) if (t.t) SDL_DestroyTexture(t.t);
     g_tex.clear();
+    g_texDead.clear();
     g_cmds.clear();
 }
 void b_triangles(const float* xy, int n, uint32_t argb) {
@@ -87,7 +97,7 @@ void b_triangles(const float* xy, int n, uint32_t argb) {
 }
 
 GfxBackend g_backend = { 1, { GAME_W, 0 }, { GAME_H, 0 }, b_select, b_clear, b_rect, b_circle, b_line, b_text, b_text_width,
-                         b_image_create, b_image, b_image_free_all, 0, b_triangles };
+                         b_image_create, b_image, b_image_free_all, 0, b_triangles, b_image_free };
 
 /* sound: one SDL audio device, 48000 Hz stereo, filled by the library's mixer (lib/audio.c) */
 SDL_AudioDeviceID g_audio;
@@ -116,7 +126,7 @@ void game_shutdown(void) {
     lib_audio_reset();
     b_image_free_all(); lib_set_gfx(nullptr); g_ren = nullptr;
 }
-void game_begin_draw(void) { g_cmds.clear(); g_tris.clear(); }
+void game_begin_draw(void) { g_cmds.clear(); g_tris.clear(); destroy_dead_textures(); }
 void game_set_font(ImFont* font) { g_font = font; }
 
 void game_render(ImDrawList* dl, float ox, float oy, float s, ImFont* font) {

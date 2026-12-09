@@ -30,6 +30,8 @@ typedef struct {
     int touchScreen;                                /* the physical screen with the touch (-1 = none) */
     /* filled triangles: n triangles, xy = 6 floats each (x1 y1 x2 y2 x3 y3); NULL = the backend cannot (nothing drawn) */
     void (*triangles)(const float* xy, int n, uint32_t argb);
+    /* forgets one picture (Gfx.FreeImage); its number may come back from a later imageCreate. NULL = cannot */
+    void (*imageFree)(int id);
 } GfxBackend;
 
 /* Gfx.Layout: the logical screens a program draws on (PLAN.md, decisions 2026-11-14). lib/gfx.c places them on the

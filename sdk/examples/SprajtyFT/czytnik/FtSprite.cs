@@ -16,6 +16,62 @@ class FtImage
     public byte[] Rgba;             // W * H * 4 bajty: R, G, B, A
 }
 
+// Krok animacji: Id >= 0 = numer klatki kolekcji; ujemne = zdarzenie (stałe Ev*), P0..P2 jego parametry.
+// Plik mówi tylko, KIEDY coś się dzieje (np. krok lewą nogą, wystrzał) – jaki dźwięk zagrać, wybiera gra.
+class FtFrame
+{
+    public const int EvStop = -2, EvTime = -3, EvRepeat = -4, EvJump = -5, EvOverlay = -6;
+    public const int EvStepLeft = -40, EvStepRight = -41, EvHit = -42, EvFire = -43, EvSound = -44, EvPickup = -45;
+    public int Id, P0, P1, P2;
+
+    public bool IsEvent => Id < 0;
+
+    // ile liczb parametrów idzie za zdarzeniem (FreeFT: Sprite::Frame::paramCount)
+    public static int ParamCount(int id)
+    {
+        if (id == EvStop || id == EvJump || id == EvTime) return 1;
+        if (id == EvFire) return 3;
+        return 0;
+    }
+
+    public static string EventName(int id)
+    {
+        switch (id)
+        {
+            case EvStop: return "stop";
+            case EvTime: return "czas";
+            case EvRepeat: return "powtorz";
+            case EvJump: return "skok";
+            case EvOverlay: return "nakladka";
+            case EvStepLeft: return "krok L";
+            case EvStepRight: return "krok P";
+            case EvHit: return "trafienie";
+            case EvFire: return "strzal";
+            case EvSound: return "dzwiek";
+            case EvPickup: return "podniesienie";
+        }
+        return "zdarzenie " + id;
+    }
+
+    public override string ToString()
+    {
+        if (!IsEvent) return "" + Id;
+        string n = EventName(Id);
+        int k = ParamCount(Id);
+        if (k == 1) n += " " + P0;
+        if (k == 3) n += " (" + P0 + ", " + P1 + ", " + P2 + ")";
+        return "[" + n + "]";
+    }
+}
+
+// animacja (sekwencja): nazwa, kolekcja z obrazkami i kroki – klatki w kolejności grania przeplecione zdarzeniami
+class FtAnimation
+{
+    public string Name;
+    public int Collection;
+    public List<FtFrame> Steps = new List<FtFrame>();
+}
+
 class FtCollection
 {
     public string Name;
@@ -32,7 +88,11 @@ class FtCollection
     }
 
     // wszystkie klatki na jednym obrazku: kolumna = klatka, wiersz = kierunek; warstwy nałożone (cień pod spodem)
-    public byte[] Sheet(out int width, out int height)
+    public byte[] Sheet(out int width, out int height) => Sheet(0, out width, out height);
+
+    // to samo, ale obrazek najwyżej maxWidth pikseli szeroki (0 = bez limitu): komórki po kolei (komórka
+    // i = kierunek * Frames + klatka) wierszami po tyle, ile się mieści – jak arkusz w iso.json (KomorkaSzer)
+    public byte[] Sheet(int maxWidth, out int width, out int height)
     {
         int minX = 99999, minY = 99999, maxX = -99999, maxY = -99999;
         foreach (var im in Images)
@@ -45,16 +105,22 @@ class FtCollection
         }
         int cw = Math.Max(maxX - minX, 1), ch = Math.Max(maxY - minY, 1);
         MinX = minX; MinY = minY; CellW = cw; CellH = ch;
-        width = cw * Frames;
-        height = ch * Dirs;
+        int cells = Frames * Dirs;
+        int cols = Frames;
+        if (maxWidth > 0) cols = Math.Max(1, Math.Min(cells, maxWidth / cw));
+        width = cw * cols;
+        height = ch * ((cells + cols - 1) / cols);
         byte[] sheet = new byte[width * height * 4];
         for (int d = 0; d < Dirs; d++)
             for (int f = 0; f < Frames; f++)
+            {
+                int i = d * Frames + f, cx = i % cols * cw, cy = i / cols * ch;
                 for (int l = 0; l < 4; l++)
                 {
                     FtImage im = Get(f, d, l);
-                    if (im != null) Draw(sheet, width, im, f * cw + im.X - minX, d * ch + im.Y - minY);
+                    if (im != null) Draw(sheet, width, im, cx + im.X - minX, cy + im.Y - minY);
                 }
+            }
         return sheet;
     }
 
@@ -80,6 +146,9 @@ class FtCollection
 class FtSprite
 {
     public List<string> Animations = new List<string>();
+    public List<FtAnimation> Anims = new List<FtAnimation>();  // pełne animacje: kroki i zdarzenia
+    public List<string> AnimNames = new List<string>();       // to samo osobno: nazwa animacji
+    public List<int> AnimCollections = new List<int>();       // i numer jej kolekcji
     public List<FtCollection> Collections = new List<FtCollection>();
     // Pudełko sortowania zapisane w pliku (jednostki świata FT: 6 px w bok, 3 px w dół, 7 px w górę na jednostkę;
     // w MiniSharpie to rzut new IsoWorld(6, 0.5f, 45, 7)). Y FT idzie w górę. Obiekt stoi w rogu (0, 0, 0) pudełka,
@@ -95,6 +164,53 @@ class FtSprite
         return sprite;
     }
 
+    // to samo z bajtów pliku (np. sprajt wyjęty z archiwum spr-*.bos)
+    public static FtSprite FromBytes(byte[] data)
+    {
+        var sprite = new FtSprite();
+        sprite.Read(new BinaryReader(new MemoryStream(data)));
+        return sprite;
+    }
+
+    // Bez rozpakowywania obrazków: tylko nazwy, pudełko i kolekcje (klatki, kierunki, prostokąty). Obrazki jednej
+    // kolekcji rozpakowuje dopiero Decode(c) – postać ma ich ok. 100, gra potrzebuje kilku naraz.
+    public static FtSprite Open(string path) => OpenBytes(File.ReadAllBytes(path));
+
+    public static FtSprite OpenBytes(byte[] data)
+    {
+        var sprite = new FtSprite();
+        sprite.lazy = true;
+        sprite.Read(new BinaryReader(new MemoryStream(data)));
+        return sprite;
+    }
+
+    // kolekcja c z rozpakowanymi obrazkami (po Open: rozpakowuje przy pierwszym wywołaniu)
+    public FtCollection Decode(int c)
+    {
+        FtCollection col = Collections[c];
+        if (col.Images == null)
+        {
+            src.BaseStream.Position = offsets[c];
+            ReadImages(src, col, c + 1 < offsets.Length ? offsets[c + 1] : (int)src.BaseStream.Length);
+        }
+        return col;
+    }
+
+    // zapomina obrazki kolekcji c (pamięć); Decode(c) rozpakuje je znowu
+    public void Forget(int c) { if (lazy) Collections[c].Images = null; }
+
+    // numer kolekcji animacji o tej nazwie (wielkość liter bez znaczenia), -1 = nie ma
+    public int CollectionOf(string animation)
+    {
+        string a = animation.ToLower();
+        for (int i = 0; i < AnimNames.Count; i++) if (AnimNames[i].ToLower() == a) return AnimCollections[i];
+        return -1;
+    }
+
+    bool lazy;
+    BinaryReader src;
+    int[] offsets;
+
     void Read(BinaryReader r)
     {
         Expect(r, "<sprite>\0");
@@ -109,10 +225,28 @@ class FtSprite
         {
             int entries = r.ReadInt16();
             r.ReadInt16();
-            r.ReadBytes(entries * 2 + entries * 4);      // numery klatek i ich parametry
+            // kroki: numer klatki albo zdarzenie (ujemne), po zdarzeniu jego parametry (FreeFT: sprite_legacy.cpp)
+            int[] d = new int[entries];
+            for (int e = 0; e < entries; e++) d[e] = r.ReadInt16();
+            r.ReadBytes(entries * 4);                    // druga tabela, nieużywana (FreeFT też jej nie czyta)
+            var an = new FtAnimation();
+            for (int e = 0; e < entries; e++)
+            {
+                var f = new FtFrame();
+                f.Id = d[e];
+                int k = FtFrame.ParamCount(f.Id);
+                if (k > 0 && e + 1 < entries) f.P0 = d[e + 1];
+                if (k > 1 && e + 2 < entries) f.P1 = d[e + 2];
+                if (k > 2 && e + 3 < entries) f.P2 = d[e + 3];
+                e += k;
+                an.Steps.Add(f);
+            }
             string name = Text(r);
             int col = r.ReadInt16();
+            an.Name = name; an.Collection = col;
+            Anims.Add(an);
             Animations.Add(name + " (kolekcja " + col + ")");
+            AnimNames.Add(name); AnimCollections.Add(col);
         }
 
         int count = r.ReadInt32();
@@ -136,6 +270,8 @@ class FtSprite
             Collections.Add(col);
         }
 
+        src = r; offsets = offset;
+        if (lazy) return;
         for (int c = 0; c < count; c++)
         {
             int end = c + 1 < count ? offset[c + 1] : (int)r.BaseStream.Length;

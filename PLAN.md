@@ -279,7 +279,17 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
-**NOTATKA DLA NOWEJ SESJI (2026-12-09 wieczorem) – zaczynasz od kroku (5) „Eksport zasobów FT” (użytkownik: „ok”).**
+**NOTATKA DLA NOWEJ SESJI (2026-12-09 późnym wieczorem) – krok (5) zrobiony na PC, czeka na pomiar na konsoli.**
+- Zrobione: `sdk/examples/EksportFT` → `FT/` (mapy PNG+json, sprajty jako oryginalne `.spr`, WAV), przeglądarka
+  `sdk/examples/AnimacjeFT` (gra animacje krok po kroku ze zdarzeniami), `Gfx.MakeImage`/`Gfx.FreeImage`.
+  Folder do skopiowania na kartę (USB, użytkownik): `build/karta/` (switch/MiniSharpNX.nro + minisharpnx/FT,
+  AnimacjeFT, SprajtyFT/czytnik). Gotowy `FT/` leży tylko tam (poza repo).
+- **Teraz:** użytkownik odpala AnimacjeFT na Switchu; czasy w `sdmc:/minisharpnx/AnimacjeFT/czasy.txt` – pobrać FTP
+  (`curl --disable-epsv ftp://192.168.1.22:5000/minisharpnx/AnimacjeFT/czasy.txt`) i ocenić: czy rozpakowanie
+  animacji w grze (PC 40–125 ms) jest do przyjęcia, czy trzeba szybciej (np. dekoder `<zar>` w C).
+- Zdarzenia animacji (`FtFrame`: krok L/P −40/−41, trafienie −42, strzał −43 z (x,y,z) lufy, dźwięk −44,
+  podniesienie −45): plik mówi KIEDY; JAKI dźwięk – gra (kroki wg podłoża, strzał wg broni) – mapowanie w kroku (7).
+- Stare (przed krokiem 5):
 - Stan: etapy 1 (Gui), 3 (MapaFT), 2 (IsoMapa) zrobione i sprawdzone na konsoli. Ostatni commit `bd46d68`.
 - Cel (5): narzędzie `sdk/examples/EksportFT` (MiniSharp, uruchamiane na PC: `build\minisharp.exe <folder> --frames 1`,
   pracuj w kopii w `build/studio_home/`, dane gry NIGDY do repo – `.gitignore` ma `*.mis`, `*.bos`,
@@ -386,8 +396,9 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
        - Pudełka sprajtów dalej w ekranie Sprajty iso.
 
    Dalej (propozycja 2026-12-09, po etapach 1–3, zakres od użytkownika: „baza do nauki nowej gry”):
-   (5) [ ] **Eksport zasobów FT** na PC → karta (dane tylko lokalnie): 115 misji (kafle + iso.json/mapa.json),
-       918 sprajtów (arkusze animacji), 2044 WAV; MP3 (711) pominięte – MiniSharp nie ma dekodera MP3.
+   (5) [x] **Eksport zasobów FT** – 2026-12-09 (PC): `EksportFT` → `FT/` 1,7 GB: 103 misje (12 luźnych = kopie z
+       archiwów), 918 `.spr` bez zmian (gra rozpakowuje animacje sama: `FtSprite.Open/Decode` + `Gfx.MakeImage`),
+       2044 WAV; MP3 pominięte. [ ] pomiar AnimacjeFT na konsoli (`czasy.txt`).
    (6) [ ] **Rzeczy z map FT** (encje w .mis: postacie, skrzynie, drzwi) jako obiekty IsoMapa.
    (4) edytor map – jak wyżej.
    (7) [ ] **Postać**: animacje z arkuszy FT (8 kierunków), ruch po siatce z A* (biblioteka z tests/projects/astar),

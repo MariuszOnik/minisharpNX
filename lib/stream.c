@@ -1,7 +1,7 @@
 /* MiniSharp - streams (System.IO): Stream, MemoryStream, FileStream, BinaryReader / BinaryWriter, StreamReader /
  * StreamWriter, and Encoding (System.Text), written in MiniSharp (ms_register_source) over byte[] and a few natives:
  * Array.Copy and the hidden __Bits (float bits, UTF-8). A FileStream holds the whole file in memory (files on the
- * console are small; up to 256 MB): opening reads it, Flush / Close / Dispose writes it back when it was changed.
+ * console are small; up to MS_MAX_BYTES: 256 MB there, 1 GB on the PC): opening reads it, Flush / Close / Dispose writes it back when it was changed.
  * Not here: async methods, long (Position and Length are int), ReadInt64 / ReadDouble's full precision (double is
  * float in MiniSharp, so BinaryWriter.Write(double) writes 4 bytes). */
 #include "libvalue.h"

@@ -96,6 +96,8 @@ typedef struct { int id, w, h; char path[600]; } Img;
 static Img images[MAX_IMAGES];
 static int nimages;
 
+static Img* image_slot(int* number);
+
 static void forget_images(void) {
     if (nimages && be && be->imageFreeAll) be->imageFreeAll();
     nimages = 0;
@@ -328,7 +330,10 @@ static Value n_loadimage(VM* vm, Value* a) {
     lib_path(name, path, sizeof path);
     for (int i = 0; i < nimages; i++) if (!strcmp(images[i].path, path)) return vint(i + 1);
     if (!be || !be->imageCreate) return vint(0);            /* no screen (tests of text programs): nothing to draw on */
-    if (nimages == MAX_IMAGES) { ms_vm_fail(vm, "Gfx.LoadImage: at most %d pictures", MAX_IMAGES); return vint(0); }
+    int number;
+    Img* im = image_slot(&number);
+    if (!im) { ms_vm_fail(vm, "Gfx.LoadImage: at most %d pictures", MAX_IMAGES); return vint(0); }
+    im->id = -1; im->path[0] = 0;                           /* free until the picture is ready */
     int w, h;
     const char* why = "";
     unsigned char* px = image_load_file(path, &w, &h, &why);
@@ -336,17 +341,59 @@ static Value n_loadimage(VM* vm, Value* a) {
     int id = be->imageCreate(px, w, h);
     image_free_pixels(px);
     if (id < 0) { ms_vm_fail(vm, "Gfx.LoadImage: '%s' is too big for the screen's memory (%d x %d)", path, w, h); return vint(0); }
-    Img* im = &images[nimages++];
     im->id = id; im->w = w; im->h = h;
     snprintf(im->path, sizeof im->path, "%s", path);
-    return vint(nimages);
+    return vint(number);
 }
 
 static Img* image_of(VM* vm, Value v, const char* what) {
     int i = v.as.i;
     if (i == 0 && !be) return NULL;                         /* LoadImage without a screen gave 0: drawing does nothing */
     if (i < 1 || i > nimages) { ms_vm_fail(vm, "%s: %d is not a picture from Gfx.LoadImage", what, i); return NULL; }
+    if (images[i - 1].id < 0) { ms_vm_fail(vm, "%s: picture %d was freed (Gfx.FreeImage)", what, i); return NULL; }
     return &images[i - 1];
+}
+
+/* a free place in the table of pictures: one left by Gfx.FreeImage, else a new one; NULL = full */
+static Img* image_slot(int* number) {
+    for (int i = 0; i < nimages; i++) if (images[i].id < 0) { *number = i + 1; return &images[i]; }
+    if (nimages == MAX_IMAGES) return NULL;
+    *number = ++nimages;
+    return &images[nimages - 1];
+}
+
+/* Gfx.MakeImage(rgba, w, h): a picture from RGBA bytes (rows from the top), e.g. decoded by the program itself */
+static Value n_makeimage(VM* vm, Value* a) {
+    if (a[0].t != V_OBJ) { ms_vm_fail(vm, "Gfx.MakeImage: the pixels are null"); return vint(0); }
+    ObjBytes* px = (ObjBytes*)a[0].as.o;
+    int w = a[1].as.i, h = a[2].as.i;
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384) { ms_vm_fail(vm, "Gfx.MakeImage: bad size %d x %d", w, h); return vint(0); }
+    if ((int64_t)w * h * 4 != px->len) {
+        ms_vm_fail(vm, "Gfx.MakeImage: %d x %d needs %d bytes (4 per pixel), the array has %d", w, h, w * h * 4, px->len);
+        return vint(0);
+    }
+    if (!be || !be->imageCreate) return vint(0);            /* no screen: nothing to draw on */
+    int number;
+    Img* im = image_slot(&number);
+    if (!im) { ms_vm_fail(vm, "Gfx.MakeImage: at most %d pictures (free unused ones with Gfx.FreeImage)", MAX_IMAGES); return vint(0); }
+    im->id = -1; im->path[0] = 0;                           /* free until the picture is ready */
+    int id = be->imageCreate(px->items, w, h);
+    if (id < 0) {
+        ms_vm_fail(vm, "Gfx.MakeImage: %d x %d is too big for the screen's memory", w, h);
+        return vint(0);
+    }
+    im->id = id; im->w = w; im->h = h; im->path[0] = 0;
+    return vint(number);
+}
+
+/* Gfx.FreeImage(img): forgets a picture (its memory on the screen); the number may come back from MakeImage / LoadImage */
+static Value n_freeimage(VM* vm, Value* a) {
+    if (a[0].as.i == 0 && !be) return vnone();
+    Img* im = image_of(vm, a[0], "Gfx.FreeImage");
+    if (!im) return vnone();
+    if (be && be->imageFree) be->imageFree(im->id);
+    im->id = -1; im->path[0] = 0;
+    return vnone();
 }
 
 int lib_image_backend_id(int picture) { return picture >= 1 && picture <= nimages ? images[picture - 1].id : -1; }
@@ -457,6 +504,8 @@ static const NativeDef gfx[] = {
     {"Gfx", "ImagePart", 8, {I, F, F, F, F, F, F, F}, VD, n_imagepart8},
     {"Gfx", "ImageRot", 5, {I, F, F, F, F}, VD, n_imagerot},
     {"Gfx", "Anchor", 2, {F, F}, VD, n_anchor},
+    {"Gfx", "MakeImage", 3, {BA, I, I}, I, n_makeimage},
+    {"Gfx", "FreeImage", 1, {I}, VD, n_freeimage},
     {"Gfx", "ImageWidth", 1, {I}, I, n_imagewidth},
     {"Gfx", "ImageHeight", 1, {I}, I, n_imageheight},
     {"Gfx", "Width", 0, {0}, I, n_width},

@@ -85,12 +85,22 @@ static Pic pics[MAX_PICS];
 static int npics;
 
 static int s_image_create(const unsigned char* rgba, int w, int h) {
-    if (npics == MAX_PICS || w <= 0 || h <= 0 || w > 4096 || h > 4096) return -1;
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return -1;
+    int i = 0;
+    while (i < npics && pics[i].px) i++;                    /* a place left by s_image_free, else a new one */
+    if (i == MAX_PICS) return -1;
     unsigned char* c = (unsigned char*)malloc((size_t)w * h * 4);
     if (!c) return -1;
     memcpy(c, rgba, (size_t)w * h * 4);
-    pics[npics].px = c; pics[npics].w = w; pics[npics].h = h;
-    return npics++;
+    pics[i].px = c; pics[i].w = w; pics[i].h = h;
+    if (i == npics) npics++;
+    return i;
+}
+
+static void s_image_free(int id) {
+    if (id < 0 || id >= npics) return;
+    free(pics[id].px);
+    pics[id].px = NULL; pics[id].w = pics[id].h = 0;
 }
 
 static void s_image_free_all(void) {
@@ -144,7 +154,7 @@ static void s_triangles(const float* t, int n, uint32_t argb) {
 }
 
 static const GfxBackend BACKEND = { 2, { 400, 320 }, { 240, 240 }, s_select, s_clear, s_rect, s_circle, s_line, s_text, s_width,
-                                     s_image_create, s_image, s_image_free_all, 1, s_triangles };
+                                     s_image_create, s_image, s_image_free_all, 1, s_triangles, s_image_free };
 
 const GfxBackend* swgfx_init(void) {
     for (int i = 0; i < 2; i++) {

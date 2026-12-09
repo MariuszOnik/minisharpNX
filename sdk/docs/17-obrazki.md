@@ -174,3 +174,22 @@ Monety zbiera `RemoveAll` z lambdą (zob. rozdział 13): usuwa te, które są bl
 > klatek jest tańszy niż wiele osobnych plików. Rysowanie bierze najbliższy piksel (bez rozmywania), co pasuje do
 > pixel artu. Oprócz PNG działają też JPG, BMP, GIF (pierwsza klatka) i TGA. Numer obrazka to zwykły `int`; `0`
 > znaczy „brak obrazka”. Obrazki znikają z pamięci, gdy program się kończy.
+
+
+## Obrazek zrobiony przez program
+
+Obrazek nie musi leżeć w pliku PNG. `Gfx.MakeImage(bajty, szer, wys)` robi go z tablicy `byte[]`, w której każdy
+piksel to 4 bajty: czerwony, zielony, niebieski i przezroczystość (0 = niewidoczny, 255 = pełny), wierszami od góry.
+Tak program może pokazać grafikę, którą sam rozpakował z innego formatu – np. przykład `AnimacjeFT` czyta sprajty
+Fallout Tactics (`.spr`) i robi obrazek tylko z oglądanej animacji.
+
+```text
+byte[] px = new byte[2 * 1 * 4];        // 2 x 1: czerwony i niebieski piksel
+px[0] = 255; px[3] = 255;
+px[6] = 255; px[7] = 255;
+int obr = Gfx.MakeImage(px, 2, 1);
+```
+
+Program może mieć naraz najwyżej 256 obrazków. Gdy robi je w kółko (inna animacja, inna postać), niepotrzebny
+zwalnia przez `Gfx.FreeImage(obr)` – zwolniony numer wraca przy następnym `MakeImage` albo `LoadImage`, a rysowanie
+zwolnionego obrazka kończy program błędem.

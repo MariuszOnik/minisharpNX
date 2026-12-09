@@ -2044,8 +2044,8 @@ static int vm_run_loop(VM* vm, int startFp) {
                 int kind = ARG();
                 int n = sp[-1].as.i;
                 if (n < 0) FAIL("array size cannot be negative");
-                if (kind == MS_KIND_BYTES) {             /* byte[]: up to 256 MB, a file read into memory */
-                    if (n > 256 * 1024 * 1024) FAIL("array too big");
+                if (kind == MS_KIND_BYTES) {             /* byte[]: up to MS_MAX_BYTES, a file read into memory */
+                    if (n > MS_MAX_BYTES) FAIL("array too big");
                     SYNC();
                     Value b = vm_make_bytes(vm, NULL, n);
                     if (b.t == V_NULL) FAIL("out of memory");

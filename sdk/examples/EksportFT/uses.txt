@@ -1,0 +1,3 @@
+# czytniki formatów z przykładów MapaFT i SprajtyFT
+../MapaFT/czytnik/
+../SprajtyFT/czytnik/

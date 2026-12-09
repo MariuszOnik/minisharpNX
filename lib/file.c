@@ -22,7 +22,7 @@
 #define RMDIR(p) rmdir(p)
 #endif
 
-#define MAX_FILE (256 * 1024 * 1024)    /* the largest byte[] (lang/vm.c OP_NEWARR) */
+#define MAX_FILE MS_MAX_BYTES           /* the largest byte[] (lang/vm.c OP_NEWARR) */
 
 static char baseDir[300];
 
@@ -73,7 +73,7 @@ static char* read_all(VM* vm, Value pathv, long* len) {
     long n = -1;
     if (!fseek(f, 0, SEEK_END)) n = ftell(f);
     if (n < 0 || fseek(f, 0, SEEK_SET)) { fclose(f); ms_vm_fail(vm, "Cannot read file '%.150s'.", name); return NULL; }
-    if (n > MAX_FILE) { fclose(f); ms_vm_fail(vm, "Cannot read file '%.150s': bigger than 256 MB.", name); return NULL; }
+    if (n > MAX_FILE) { fclose(f); ms_vm_fail(vm, "Cannot read file '%.150s': bigger than %d MB.", name, MAX_FILE >> 20); return NULL; }
     char* buf = (char*)malloc((size_t)n + 1);
     if (!buf) { fclose(f); ms_vm_fail(vm, "out of memory"); return NULL; }
     size_t got = fread(buf, 1, (size_t)n, f);

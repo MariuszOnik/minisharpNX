@@ -6,6 +6,13 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* the largest byte[] (a file read into memory): 256 MB on the console, 1 GB on the PC (big game archives in tools) */
+#ifdef __SWITCH__
+#define MS_MAX_BYTES (256 * 1024 * 1024)
+#else
+#define MS_MAX_BYTES (1024 * 1024 * 1024)
+#endif
+
 typedef struct Program Program;         /* a compiled program (opaque outside lang/) */
 typedef struct VM VM;                   /* a running program (opaque outside lang/) */
 
