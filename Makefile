@@ -42,7 +42,7 @@ UNIT_BIN := $(UNIT_SRC:tests/unit/%.c=$(BUILD)/unit/%$(EXE))
 .PHONY: all test clean switch studio
 
 # Nintendo Switch (devkitPro): build/MiniSharpNX.nro; Makefile of the platform in platform/switch.
-switch:
+switch: | $(TMPDIR)
 	@$(MAKE) --no-print-directory -C platform/switch TOPDIR=$(CURDIR)
 
 all: $(if $(HOST),$(BIN),$(if $(SRC),$(OBJ),nothing))

@@ -31,11 +31,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Buduj MiniSharpNX.nro
+        shell: bash
         run: |
+          # błąd = ostatnie linie logu jako adnotacje (widać je na stronie przebiegu bez logowania)
+          fail() { tail -40 ci.log | sed 's/^/::error::/'; exit 1; }
           # Studio (gui/) potrzebuje SDL2 i curl (asystent AI) dla Switcha; jeśli obraz już go ma, pacman nic nie robi
-          dkp-pacman -Sy --noconfirm --needed switch-sdl2 switch-curl switch-zlib
+          dkp-pacman -Sy --noconfirm --needed switch-sdl2 switch-curl switch-zlib > ci.log 2>&1 || fail
           # numer buildu i commit w tytule (Homebrew Menu) i w menu aplikacji, żeby buildy dało się odróżnić
-          make switch BUILD_NUM=${{ github.run_number }} GIT_ID=$(echo "$GITHUB_SHA" | cut -c1-7)
+          make switch BUILD_NUM=${{ github.run_number }} GIT_ID=$(echo "$GITHUB_SHA" | cut -c1-7) >> ci.log 2>&1 || fail
+          tail -3 ci.log
           cp build/MiniSharpNX.nro MiniSharpNX-${{ github.run_number }}.nro
       - uses: actions/upload-artifact@v4
         with:
