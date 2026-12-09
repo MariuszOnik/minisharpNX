@@ -50,7 +50,7 @@ class Program
         }
         foreach (Kropka k in kropki)
         {
-            if (k.Obrazek >= 0) Gfx.Image(k.Obrazek, k.X - 16, k.Y - 16, 2);
+            if (k.Obrazek >= 0) Gfx.Image(stemple[k.Obrazek], k.X - 16, k.Y - 16, 2);   // Obrazek = numer stempla w szufladzie
             else Gfx.Circle(k.X, k.Y, k.R, k.Kolor);
         }
         Gfx.Text(20, 20, tytul, Color.White, 32);
