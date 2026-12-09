@@ -1,0 +1,1 @@
+compile error: line 4: 'BackgroundColor' is a property of 'Console', not a method: set it with Console.BackgroundColor = value; (read it without ( ))

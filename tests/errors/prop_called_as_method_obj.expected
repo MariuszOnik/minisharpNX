@@ -1,0 +1,1 @@
+compile error: line 2: 'Hp' is a property of A, not a method: set it with x.Hp = value; (read it without ( ))

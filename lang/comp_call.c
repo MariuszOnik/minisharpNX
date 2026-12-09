@@ -952,6 +952,9 @@ Type* compile_call(C* c, Expr* e) {
                 CField* df = m ? NULL : use_field(c, find_field(c, r.idx, f->name, f->nlen), e->line);
                 CProp* dp = m || df ? NULL : find_prop(c, r.idx, f->name, f->nlen);
                 if ((df && df->type->k == T_FUNC) || (dp && dp->type->k == T_FUNC)) { Type* ft = compile_expr(c, f); return invoke(c, e, ft); }      /* Game.onWin() */
+                if (!m && (df || dp))       /* Console.BackgroundColor(ConsoleColor.Blue): a property, set with = */
+                    cfail(c, e->line, "'%.*s' is a %s of '%.*s', not a method: set it with %.*s.%.*s = value; (read it without ( ))",
+                          f->nlen, f->name, dp ? "property" : "field", f->a->nlen, f->a->name, f->a->nlen, f->a->name, f->nlen, f->name);
                 if (!m) cfail(c, e->line, "class '%.*s' has no method '%.*s'", f->a->nlen, f->a->name, f->nlen, f->name);
                 if (!m->isStatic) cfail(c, e->line, "'%.*s' is not static; call it on an object", f->nlen, f->name);
                 return call_method(c, e, m, 0, 0);
@@ -1022,6 +1025,9 @@ Type* compile_call(C* c, Expr* e) {
             if (df && df->type->k == T_FUNC && !df->isStatic) { emit_op1(c, OP_GETFIELD, df->slot); return invoke(c, e, df->type); }
             if (dp && dp->type->k == T_FUNC && !dp->isStatic) { emit_get(c, dp, f->a->k != E_BASE, e->line); return invoke(c, e, dp->type); }
             if (!m && !df && !dp && is_object_method(f, e->nargs)) return object_method(c, e, t, 1);    /* object's Equals, GetHashCode */
+            if (!m && (df || dp))
+                cfail(c, e->line, "'%.*s' is a %s of %s, not a method: set it with x.%.*s = value; (read it without ( ))",
+                      f->nlen, f->name, dp ? "property" : "field", type_name(c, t), f->nlen, f->name);
             if (!m) cfail(c, e->line, "%s has no method '%.*s'", type_name(c, t), f->nlen, f->name);
             if (m->isStatic && f->a->k == E_NAME && nameeq(f->a->name, f->a->nlen, c->classes[t->cls].name, c->classes[t->cls].nlen)) {
                 emit_op(c, OP_POP);         /* 'Distance Distance' (a member named like its type): Distance.M() is the type's static M, as in C# */
