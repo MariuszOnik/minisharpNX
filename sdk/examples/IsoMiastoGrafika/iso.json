@@ -518,46 +518,46 @@
         {
           "Komorka": 46,
           "KotwicaX": 66,
-          "KotwicaY": 70,
-          "DX": -0.32,
+          "KotwicaY": 77,
+          "DX": -0.34,
           "DY": -0.25,
           "Z": -0.02,
-          "SX": 0.64,
+          "SX": 0.68,
           "SY": 0.5,
-          "SZ": 0.72
+          "SZ": 1.02
         },
         {
           "Komorka": 47,
           "KotwicaX": 66,
-          "KotwicaY": 70,
+          "KotwicaY": 77,
           "DX": -0.25,
-          "DY": -0.32,
+          "DY": -0.34,
           "Z": -0.02,
           "SX": 0.5,
-          "SY": 0.64,
-          "SZ": 0.72
+          "SY": 0.68,
+          "SZ": 1.02
         },
         {
           "Komorka": 48,
           "KotwicaX": 66,
-          "KotwicaY": 70,
-          "DX": -0.32,
+          "KotwicaY": 77,
+          "DX": -0.34,
           "DY": -0.25,
           "Z": -0.02,
-          "SX": 0.64,
+          "SX": 0.68,
           "SY": 0.5,
-          "SZ": 0.72
+          "SZ": 1.02
         },
         {
           "Komorka": 49,
           "KotwicaX": 66,
-          "KotwicaY": 70,
+          "KotwicaY": 77,
           "DX": -0.25,
-          "DY": -0.32,
+          "DY": -0.34,
           "Z": -0.02,
           "SX": 0.5,
-          "SY": 0.64,
-          "SZ": 0.72
+          "SY": 0.68,
+          "SZ": 1.02
         },
         {
           "Komorka": 50,

@@ -32,20 +32,22 @@ class Program
     const int PARTER = 7, PIETRO = 21, DACH = 35, AUTA = 42;     // pierwsze komorki grup: 14 parterow, 14 pieter, 7 dachow
     const int PIETRO_WYS = 33;                                  // o tyle pikseli wyzej stoi kazde kolejne pietro (36 = rozjechane gzymsy)
     const int DACH_WYZEJ = 2;                                   // dach lezy 2 px wyzej niz ostatnie pietro
-    const int AUTO_KOTWICA_Y = 70;                              // punkt komorki auta, ktory stoi na srodku jego pudelka (kola na podstawie)
     const float PAS = 0.25f;                                    // pas ruchu: 0.25 / 0.75 kafelka, pudelka aut z naprzeciwka sie stykaja, nie przecinaja
 
     // Pudelka do sortowania musza obejmowac obrazki: kafelek z arkusza to gruba plyta (chodnik i ziemia, 34 px w dol),
     // wiec jego pudelko siega od z = -PLYTA do 0 (wierzch). Plaskie pudelka (wysokosc 0) nie maja miedzy soba kolejnosci
     // i sasiednie plyty raz sie przykrywaly, raz nie (miganie), a auto bywalo "pod droga".
     const float PLYTA = 34f / PIETRO_WYS;
-    // Pudelko auta obejmuje caly obrazek (policzone piksel po pikselu dla 4 kierunkow): 0.64 wzdluz jazdy, 0.5 w poprzek,
-    // 0.7 w gore. Za male pudelko (0.5 x 0.5) zostawialo przod auta poza nim i droga przed autem potrafila go zakryc (miganie).
-    const float AUTO_DL = 0.32f, AUTO_SZ = 0.25f, AUTO_WYS = 0.7f;     // polowa dlugosci, polowa szerokosci, wysokosc
+    // Pudelko auta obejmuje caly obrazek (policzone piksel po pikselu, kazdy typ w 4 kierunkach). Za male pudelko zostawialo
+    // czesc auta poza nim i droga obok potrafila ja zakryc (miganie). Karetka jest dluzsza, wyzsza i lezy nizej w komorce.
+    //                                  taksowka karetka policja
+    static float[] AUTO_DL = { 0.32f, 0.34f, 0.32f };      // polowa dlugosci (wzdluz jazdy)
+    static float[] AUTO_WYS = { 0.7f, 1.0f, 0.7f };        // wysokosc
+    static int[] AUTO_KOTWICA_Y = { 70, 77, 70 };          // punkt (66, y) komorki stoi na srodku pudelka
+    const float AUTO_SZ = 0.25f;                           // polowa szerokosci: pas 0.25 -> pudelka aut z naprzeciwka sie stykaja
     // Dol pudelka auta 0.02 POD wierzchem drogi: przy rownym z (0 i 0) sortowanie nie zna kolejnosci auta i drogi obok
     // (kraweznik nachodzi na kola) i raz rysuje droge przed autem, raz po (miganie); lekko zatopione auto ma ja zawsze.
     const float AUTO_DOL = -0.02f;
-    const float ODSTEP = 0.7f;   // auto staje, gdy poprzednie jest blizej (wiecej niz dlugosc pudelka: pudelka nie moga sie przecinac)
 
     const int N = 21;           // miasto N x N kafelkow, ulice co 5
     static IsoWorld swiat;
@@ -134,14 +136,14 @@ class Program
         if (a.Kierunek == 1) { a.X = linia + 1 - PAS; a.Y = gdzie + 0.5f; }
         if (a.Kierunek == 2) { a.X = gdzie + 0.5f; a.Y = linia + 1 - PAS; }
         if (a.Kierunek == 3) { a.X = linia + PAS; a.Y = gdzie + 0.5f; }
-        a.Cialo = swiat.Add(a.X - PolX(a), a.Y - PolY(a), AUTO_DOL, 2 * PolX(a), 2 * PolY(a), AUTO_WYS - AUTO_DOL, true);
+        a.Cialo = swiat.Add(a.X - PolX(a), a.Y - PolY(a), AUTO_DOL, 2 * PolX(a), 2 * PolY(a), AUTO_WYS[a.Typ] - AUTO_DOL, true);
         Zapisz(a.Cialo, AUTA + a.Typ * 4 + a.Kierunek);
         auta.Add(a);
     }
 
     // polowa pudelka auta wzdluz x i y: dluzsze w kierunku jazdy
-    static float PolX(Auto a) { return a.Kierunek % 2 == 0 ? AUTO_DL : AUTO_SZ; }
-    static float PolY(Auto a) { return a.Kierunek % 2 == 0 ? AUTO_SZ : AUTO_DL; }
+    static float PolX(Auto a) { return a.Kierunek % 2 == 0 ? AUTO_DL[a.Typ] : AUTO_SZ; }
+    static float PolY(Auto a) { return a.Kierunek % 2 == 0 ? AUTO_SZ : AUTO_DL[a.Typ]; }
 
     static float DX(int k) { return k == 0 ? 1 : (k == 2 ? -1 : 0); }
     static float DY(int k) { return k == 1 ? 1 : (k == 3 ? -1 : 0); }
@@ -164,7 +166,7 @@ class Program
         if (nowy == 2) { a.X = ix + 0.5f; a.Y = iy + 1 - PAS; }
         if (nowy == 3) { a.X = ix + PAS; a.Y = iy + 0.5f; }
         kawalki[a.Cialo.Id].Komorka = AUTA + a.Typ * 4 + nowy;
-        a.Cialo.Resize(2 * PolX(a), 2 * PolY(a), AUTO_WYS - AUTO_DOL);      // pudelko obraca sie z autem
+        a.Cialo.Resize(2 * PolX(a), 2 * PolY(a), AUTO_WYS[a.Typ] - AUTO_DOL);      // pudelko obraca sie z autem
     }
 
     // czy ktos stoi tuz przed autem na tym samym pasie
@@ -175,7 +177,8 @@ class Program
             if (b == a || b.Kierunek != a.Kierunek) continue;
             float przod = (b.X - a.X) * DX(a.Kierunek) + (b.Y - a.Y) * DY(a.Kierunek);
             float bok = (b.X - a.X) * DY(a.Kierunek) - (b.Y - a.Y) * DX(a.Kierunek);
-            if (przod > 0.01f && przod < ODSTEP && bok > -0.05f && bok < 0.05f) return true;
+            // staje, zanim pudelka sie zetkna: pudelka nie moga sie przecinac
+            if (przod > 0.01f && przod < AUTO_DL[a.Typ] + AUTO_DL[b.Typ] + 0.06f && bok > -0.05f && bok < 0.05f) return true;
         }
         return false;
     }
@@ -244,9 +247,9 @@ class Program
             Kawalek k = kawalki[o.Id];
             if (k.Komorka >= AUTA)
             {
-                // auto: punkt (66, AUTO_KOTWICA_Y) komorki stoi na srodku pudelka
+                // auto: punkt (66, AUTO_KOTWICA_Y[typ]) komorki stoi na srodku pudelka
                 Vector2 c = swiat.ToScreen(o.X + o.SizeX / 2, o.Y + o.SizeY / 2, 0);
-                Rysuj(k.Komorka, c.x - 66 * z, c.y - AUTO_KOTWICA_Y * z);
+                Rysuj(k.Komorka, c.x - 66 * z, c.y - AUTO_KOTWICA_Y[(k.Komorka - AUTA) / 4] * z);
                 continue;
             }
             // kafelek i parter: blizszy rog gornej sciany jest 94 px pod gora komorki
