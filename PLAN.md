@@ -279,6 +279,36 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
+**NOTATKA DLA NOWEJ SESJI (2026-12-09 wieczorem) – zaczynasz od kroku (5) „Eksport zasobów FT” (użytkownik: „ok”).**
+- Stan: etapy 1 (Gui), 3 (MapaFT), 2 (IsoMapa) zrobione i sprawdzone na konsoli. Ostatni commit `bd46d68`.
+- Cel (5): narzędzie `sdk/examples/EksportFT` (MiniSharp, uruchamiane na PC: `build\minisharp.exe <folder> --frames 1`,
+  pracuj w kopii w `build/studio_home/`, dane gry NIGDY do repo – `.gitignore` ma `*.mis`, `*.bos`,
+  `sdk/examples/MapaFT/mission*/`; dopisz wyjście eksportu). Wynik: folder np. `FT/` z podfolderami:
+  `mapy/<misja>/` (kafle_N.png + iso.json + mapa.json – kod jest w `MapaFT/Program.cs` `Importuj`, wydziel go),
+  `sprajty/` (arkusze animacji + iso.json – kod w `SprajtyFT/czytnik/FtSprite.cs` i `SprajtyFT/Program.cs`),
+  `dzwieki/` (WAV kopiowane z `sound_0.bos`, `sound_amb.bos`). MP3 (711) pomijamy (brak dekodera). Najpierw policz
+  rozmiar wyniku i pokaż użytkownikowi; na kartę raczej przez czytnik SD niż FTP (GB).
+- Gra: `C:\Program Files (x86)\Steam\steamapps\common\Fallout Tactics\core`. Misje luzem:
+  `campaigns/missions/core/*.mis` (12) + w `Mis-Main_0.bos`, `mis-core_*.bos`, `mis-tutor_A.bos` (razem 103 .mis).
+  Kafle `tiles_0.bos` (29 957 .til, 116 MB), sprajty `spr-*.bos` (918 .spr, 856 MB po rozpakowaniu), `entities_0.bos`
+  (1 498 .ent – definicje encji), dźwięki `sound_0.bos`/`sound_amb.bos` (2 044 WAV). `.bos` = zwykły ZIP (deflate).
+- Formaty (źródło: FreeFT `D:\Programowanie\FreeFT\src`, użytkownik wskazał go jako wzorzec): `.mis` = `<world>\0` +
+  11 B + zlib (NIE gzip) od bajtu 19, `<mapManager>`: nazwy kafli, 33 B/rodzaj, 28 B, regiony `<region>` z instancjami
+  56 B (min/max int×3). Róg w IsoWorld = (min0, min2, min1), rozmiar (max0−min0, max2−min2, max1−min1), rzut
+  `IsoWorld(6, 0.5f, 45, 7)`, kotwica kafla = (posX, posY) z .til − przesunięcie klatki. `.til`: `<tile>`, `<tiledata>`,
+  `<zar>` z własną paletą. Encje (postacie, skrzynie, drzwi) są w `.mis` POZA `<mapManager>` – krok (6), jeszcze nieczytane
+  (FreeFT: `src/game/*_legacy*`, `entity_map`?).
+- Braki MiniSharpa (obejść w kodzie, język zamrożony): `string.LastIndexOf`, `string.Replace(char, char)`,
+  `MemoryStream(byte[], int, int)`, `BitConverter`. `FileStream` trzyma cały plik w pamięci (limit 256 MB, 2026-12-09).
+  Limit 256 obrazków `Gfx.LoadImage` na program → kafle pakuj w arkusze 2048² (`FtArkusze` w `MapaFT/czytnik`).
+- Biblioteka map: `sdk/examples/lib/IsoMapa/IsoMapa.cs` (na karcie `lib/IsoMapa`, wbudowana w `.nro` w
+  `platform/switch/main_switch.c` EXAMPLES). `IsoSprajt` ma opcjonalny prostokąt PX/PY/PW/PH i `Nazwa` (import FT).
+- Sprawdzanie wyglądu: `MS_STUDIO_OPEN=<plik projektu> MS_STUDIO_KEYS="{run}|||..." MS_STUDIO_SHOT=x.bmp build\studio.exe build/studio_home`.
+- Konsola: `sh tools/nx_ftp.sh nro` + `curl --disable-epsv -T plik ftp://192.168.1.22:5000/minisharpnx/...`;
+  użytkownik pisze „ftp on”, gdy ftpd działa. CI: build `.nro` padał na 403 z pkg.devkitpro.org (nie nasz kod).
+- Potem: (6) encje z map, (4) edytor map na Gui (wstawianie z `Mapa.Pole`, usuwanie, skrypty, meta-bloki),
+  (7) postać (animacje FT, A*, „wszedł na pole”), (8) NPC i walka turowa.
+
 0. **TERAZ (ustalone z użytkownikiem 2026-12-09): edytor map iso ze skryptami obiektów.** Kolejność etapów 1 → 3 → 2 → 4,
    każdy etap = osobny przykład sprawdzony na konsoli.
    Ustalenia wstępne:
