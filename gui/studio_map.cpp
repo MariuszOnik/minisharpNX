@@ -93,7 +93,8 @@ struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 
    it goes back to where it was taken from) */
 bool g_freeMove;
 /* gravity: after a move sideways the tile in hand / the selected object comes down onto the highest top under it
-   (it steps onto things up to CLIMB higher than its bottom: floors, kerbs; not onto roofs above it); with nothing
+   (it steps onto things up to CLIMB higher than its bottom: floors, kerbs; the tile in hand onto things up to its own
+   height - one box on another - but not onto roofs above it); Postaw drops it first; with nothing
    under it, it stays where it is (also below 0: no ground level stops it) and the plumb line shows it in red */
 bool g_gravity = true;
 const float CLIMB = 1;
@@ -617,7 +618,7 @@ void ghost_at(float x, float y, float fromZ) {
     b[0] = std::round((x - s.sx * 0.5f) / q) * q; b[1] = std::round((y - s.sy * 0.5f) / q) * q;
     b[3] = s.sx; b[4] = s.sy; b[5] = s.sz;
     b[2] = fromZ;
-    if (g_gravity) b[2] = rest_z(b, -1);
+    if (g_gravity) b[2] = rest_z(b, -1, std::max(CLIMB, s.sz));
     g_gh.x = b[0] - s.dx; g_gh.y = b[1] - s.dy; g_gh.z = b[2] - s.z;
 }
 /* a tap in the palette: the tile in hand, in the middle of the view (or where the previous one in hand was) */
@@ -639,13 +640,18 @@ void ghost_move(int axis, int dir) {
     g_blocker = -1;
     if (axis != 2 && g_gravity) {
         float b[6]; ghost_box(b);
-        g_gh.z = std::round((g_gh.z + rest_z(b, -1) - b[2]) * 100) / 100;
+        g_gh.z = std::round((g_gh.z + rest_z(b, -1, std::max(CLIMB, b[5])) - b[2]) * 100) / 100;
     }
 }
 /* puts the tile in hand on the map, unless it would enter another box; the ghost stays (to put more of it) */
 void ghost_put() {
     if (!g_gh.on) return;
     float b[6]; ghost_box(b);
+    if (g_gravity) {                    /* it lands where the plumb line shows: never left in the air */
+        float z = rest_z(b, -1, 0);
+        g_gh.z = std::round((g_gh.z + z - b[2]) * 100) / 100;
+        ghost_box(b);
+    }
     int k = collides(b);
     if (k >= 0) {
         g_blocker = k; g_blockedUntil = ImGui::GetTime() + 0.6;
@@ -661,6 +667,10 @@ void ghost_put() {
     g_dirty = true; g_blocker = -1;
     g_status = "postawiono: " + short_name(o) + " (przesun i Postaw = nastepny)";
     mlog("   postaw %s: %.2f %.2f %.2f", spr_of(o).name.c_str(), o.x, o.y, o.z);
+    if (g_gravity) {                    /* the next one in hand sits on it: Postaw, Postaw = a stack */
+        ghost_box(b);
+        g_gh.z = std::round((g_gh.z + rest_z(b, -1, std::max(CLIMB, b[5])) - b[2]) * 100) / 100;
+    }
 }
 
 void undo() {
@@ -1032,6 +1042,11 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
        steps for it, e.g. "rrdl" */
     if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
     if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;       /* free moving of selected objects */
+    if (const char* v = getenv("MS_STUDIO_MAP_AT")) {           /* "x,y": the view on that map point (at the ground) */
+        float x = (float)atof(v), y = 0;
+        if (const char* k = strchr(v, ',')) y = (float)atof(k + 1);
+        iso_to_screen(g_iso, x, y, g_base, &g_panX, &g_panY);
+    }
     if (const char* v = getenv("MS_STUDIO_MAP_LAYER")) { g_allLayers = false; g_layer = atoi(v); }
     if (const char* v = getenv("MS_STUDIO_MAP_ZOOM")) g_zoom = (float)atof(v);
     if (getenv("MS_STUDIO_MAP_SEL")) {
