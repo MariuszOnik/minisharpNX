@@ -19,6 +19,12 @@
 #include <cctype>
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define MKDIR(p) _mkdir(p)
+#else
+#define MKDIR(p) mkdir(p, 0777)
+#endif
 extern "C" {
 #include "image.h"
 #include "iso_sort.h"
@@ -76,6 +82,11 @@ bool g_collide = true;
 const float STEPS[] = { 0.1f, 0.25f, 0.5f, 1, 2, 3, 6, 12 };
 int g_stepIdx = 3;                      /* the fixed step (when not "Sprajt"): STEPS[g_stepIdx] */
 std::string g_askOpen;                  /* a map to open after the question about unsaved changes */
+std::string g_newDir;                   /* g_askOpen is a new map: its folder is made only after the answer */
+char g_newName[64];                     /* "Nowa mapa" on the PC (no system keyboard): the name typed in the list */
+bool g_newForm;
+std::string g_newErr;
+int (*g_askText)(const char* header, char* out, int cap);   /* the console's keyboard (swkbd), null on the PC */
 bool g_dragging, g_touchPan; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;   /* touchPan: the finger only moves the view */
 int g_padDx, g_padDy;
 bool g_pickMap;                         /* the list of maps shown instead of the view */
@@ -446,6 +457,56 @@ void save() {
     mlog("   ZAPIS %s: %d B, obiektow %d", p.c_str(), (int)out.size(), (int)g_objs.size());
     if (FILE* f = fopen(p.c_str(), "wb")) { fwrite(out.data(), 1, out.size(), f); fclose(f); g_dirty = false; g_status = "zapisano (stara w mapa.json.bak)"; }
     else g_status = "nie umiem zapisac mapa.json";
+}
+
+/* ---------- a new map ---------- */
+/* <appDir>/mapy/<name>: the user's own maps, apart from the FT ones (FT/mapy); tiles from the catalogue by name, so
+   iso.json has only the FT geometry (the catalogue's: tile 6, ratio 0.5, 45 degrees, Z unit 7) and no sheets */
+std::string new_map_dir(const std::string& name, std::string* err) {
+    std::string n = name;
+    while (!n.empty() && n.back() == ' ') n.pop_back();
+    while (!n.empty() && n[0] == ' ') n.erase(0, 1);
+    if (n.empty()) { *err = "podaj nazwe"; return ""; }
+    for (char c : n)
+        if (!(std::isalnum((unsigned char)c) || c == '_' || c == '-' || c == ' ')) { *err = "w nazwie tylko litery (bez polskich), cyfry, spacja, _ i -"; return ""; }
+    std::string dir = g_appDir + "/mapy/" + n;
+    if (exists(dir)) { *err = "jest juz mapy/" + n; return ""; }
+    err->clear();
+    return dir;
+}
+bool create_map(const std::string& dir) {
+    MKDIR((g_appDir + "/mapy").c_str());
+    MKDIR(dir.c_str());
+    bool ok = false;
+    if (FILE* f = fopen((dir + "/iso.json").c_str(), "wb")) {
+        fputs("{\"Kafel\":6,\"Proporcja\":0.5,\"Kat\":45,\"JednostkaZ\":7,\"Obrazy\":[]}", f);
+        fclose(f);
+        if (FILE* g = fopen((dir + "/mapa.json").c_str(), "wb")) {
+            fputs("{\"Katalog\":\"iso.json\",\"Grunt\":0,\"Obiekty\":[]}", g);
+            ok = fclose(g) == 0;
+        }
+    }
+    mlog("== NOWA MAPA %s: %s", dir.c_str(), ok ? "ok" : "BLAD");
+    if (!ok) { g_status = "nie umiem utworzyc " + dir; return false; }
+    g_maps.push_back(dir);
+    return true;
+}
+/* opens g_askOpen (the answer to the question, or at once): a new map is made first */
+void open_asked() {
+    std::string d = g_askOpen;
+    bool isNew = !g_newDir.empty() && d == g_newDir;
+    g_askOpen.clear(); g_newDir.clear(); g_pickMap = false;
+    if (isNew && !create_map(d)) return;
+    load(d);
+    if (isNew) g_status = "nowa mapa " + d.substr(d.find_last_of('/') + 1) + " - wybierz kafel w palecie (Kategoria)";
+}
+/* "Nowa mapa": the name checked; with unsaved changes the question first (nothing is made before the answer) */
+void start_new(const std::string& name) {
+    std::string dir = new_map_dir(name, &g_newErr);
+    if (dir.empty()) return;
+    g_newForm = false;
+    g_askOpen = g_newDir = dir;
+    if (!g_dirty) open_asked();
 }
 
 /* ---------- boxes ---------- */
@@ -961,13 +1022,42 @@ void canvas(ImVec2 size) {
 void map_list() {
     if (!g_askOpen.empty()) {               /* unsaved changes: never saved without asking */
         float h = ImGui::GetFrameHeight() * 1.6f, w = ImGui::GetContentRegionAvail().x;
+        bool isNew = !g_newDir.empty();
+        if (isNew) ImGui::TextWrapped("Nowa mapa: %s", g_newDir.substr(g_newDir.find_last_of('/') + 1).c_str());
         ImGui::TextWrapped("Mapa %s ma niezapisane zmiany (%d krokow do cofniecia). Co z nimi zrobic?",
                            g_dir.substr(g_dir.find_last_of('/') + 1).c_str(), (int)g_undo.size());
         ImGui::Spacing();
-        if (ImGui::Button("Zapisz i otworz nowa", ImVec2(w, h))) { save(); load(g_askOpen); g_askOpen.clear(); g_pickMap = false; }
-        if (ImGui::Button("Odrzuc zmiany i otworz nowa", ImVec2(w, h))) { load(g_askOpen); g_askOpen.clear(); g_pickMap = false; }
-        if (ImGui::Button("Anuluj (zostan na tej mapie)", ImVec2(w, h))) { g_askOpen.clear(); g_pickMap = false; }
+        if (ImGui::Button(isNew ? "Zapisz i utworz nowa" : "Zapisz i otworz nowa", ImVec2(w, h))) { save(); open_asked(); }
+        if (ImGui::Button(isNew ? "Odrzuc zmiany i utworz nowa" : "Odrzuc zmiany i otworz nowa", ImVec2(w, h))) open_asked();
+        if (ImGui::Button("Anuluj (zostan na tej mapie)", ImVec2(w, h))) { g_askOpen.clear(); g_newDir.clear(); g_pickMap = false; }
         return;
+    }
+    /* "Nowa mapa": the console's keyboard, on the PC a line here */
+    {
+        float h = ImGui::GetFrameHeight() * 1.5f;
+        if (!g_newForm && ImGui::Button("+ Nowa mapa", ImVec2(-1, h))) {
+            g_newErr.clear();
+            if (g_askText) { char t[64] = ""; if (g_askText("Nazwa nowej mapy", t, sizeof t)) start_new(t); }
+            else { g_newForm = true; g_newName[0] = 0; }
+        }
+        if (g_newForm) {
+            ImGui::TextUnformatted("Nazwa nowej mapy:");
+            static int focusFrame = -1;     /* the cursor in the line once, when it appears */
+            if (focusFrame != ImGui::GetFrameCount() - 1) ImGui::SetKeyboardFocusHere();
+            focusFrame = ImGui::GetFrameCount();
+            ImGui::SetNextItemWidth(-1);
+            bool enter = ImGui::InputText("##nowa", g_newName, sizeof g_newName, ImGuiInputTextFlags_EnterReturnsTrue);
+            float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+            if (ImGui::Button("Utworz", ImVec2(w2, h)) || enter) start_new(g_newName);
+            ImGui::SameLine();
+            if (ImGui::Button("Anuluj##nowa", ImVec2(w2, h))) { g_newForm = false; g_newErr.clear(); }
+        }
+        if (!g_newErr.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.45f, 1));
+            ImGui::TextWrapped("%s", g_newErr.c_str());
+            ImGui::PopStyleColor();
+        }
+        if (!g_askOpen.empty()) return;     /* the question, from the next frame */
     }
     ImGui::BeginChild("mapy_lista", ImVec2(0, 0), ImGuiChildFlags_Borders);
     touch_scroll();
@@ -976,6 +1066,7 @@ void map_list() {
     for (const std::string& m : g_maps) {
         std::string rel = m.compare(0, g_appDir.size(), g_appDir) == 0 ? m.substr(std::min(m.size(), g_appDir.size() + 1)) : m;
         if (ImGui::Selectable(rel.c_str(), m == g_dir, 0, ImVec2(0, h)) && m != g_dir) {
+            g_newDir.clear();
             if (g_dirty) g_askOpen = m;          /* first the question below */
             else { load(m); g_pickMap = false; }
         }
@@ -1108,6 +1199,8 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
             while (*p && *p != ',') p++;
             if (*p) p++;
         }
+    /* MS_STUDIO_MAP_NEW = "Nowa mapa" with this name (with unsaved changes: the question, in the list) */
+    if (const char* v = getenv("MS_STUDIO_MAP_NEW")) { start_new(v); if (!g_askOpen.empty() || !g_newErr.empty()) g_pickMap = true; }
     /* MS_STUDIO_MAP_THEN = save this map and open that one (the path of a user on the console) */
     if (const char* t = getenv("MS_STUDIO_MAP_THEN")) {
         if (getenv("MS_STUDIO_MAP_SAVE")) save();
@@ -1122,7 +1215,8 @@ void map_editor_pad(int dx, int dy) {
     move_sel(axis, dir);
 }
 
-bool map_editor_ui() {
+bool map_editor_ui(int (*askText)(const char*, char*, int)) {
+    g_askText = askText;
     bool open = true;
     if (!g_iso) return false;
     float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;

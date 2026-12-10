@@ -298,6 +298,14 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   arkusze mapy przy zapisie, `IsoMapa` czyta `"Kafel"`. Uwaga: `mission05`, `missiony05`, `missionz05` to RÓŻNE mapy
   FT (serie mission 22, missiony 42, missionz 26, missiont 4) – to nie duplikaty (fałszywy alarm 2026-12-10).
   Nie przebudowuj UI bez pytania (użytkownik zatrzymał przebudowę panelu).
+- **„Nowa mapa” zrobiona 2026-12-10 (PC zrzuty; `.nro` czeka na test na konsoli):** w liście map (Mapa ▼) przycisk
+  „+ Nowa mapa”: na konsoli klawiatura systemowa (`askText`), na PC linia w liście. Nazwa: litery bez polskich, cyfry,
+  spacja, `_`, `-`; istniejąca = komunikat. Folder `<appDir>/mapy/<nazwa>/` (własne mapy osobno od `FT/mapy`):
+  `mapa.json` `{"Katalog":"iso.json","Grunt":0,"Obiekty":[]}` + `iso.json` z geometrią FT (6 / 0.5 / 45 / 7, bez arkuszy –
+  kafle z katalogu po nazwie). Przy niezapisanych zmianach najpierw pytanie Zapisz/Odrzuć/Anuluj – folder powstaje
+  dopiero po odpowiedzi (Anuluj = nic nie powstaje). Zrzuty PC: `MS_STUDIO_MAP_NEW=<nazwa>`. Spostrzeżenie: na pustej
+  mapie kafel w ręce po Postaw siada na postawionym, a obok nie ma pod nim nic → zostaje wyżej (podłoga „schodkuje”
+  0, 1, 2) – do decyzji użytkownika / rozwiąże rysowanie prostokątem. Następne: rysowanie prostokątem.
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →

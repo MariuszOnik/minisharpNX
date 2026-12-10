@@ -1001,7 +1001,7 @@ bool frame_ui() {
             ImGui::EndChild();
         } else if (g_mapScreen) {
             ImGui::BeginChild("mapa_box", ImVec2(0, mainH));
-            if (!map_editor_ui()) g_mapScreen = false;
+            if (!map_editor_ui(g_cfg->askText)) g_mapScreen = false;
             ImGui::EndChild();
         } else if (g_isoScreen) {
             ImGui::BeginChild("iso_box", ImVec2(0, mainH));

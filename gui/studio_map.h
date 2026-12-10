@@ -14,8 +14,8 @@ struct SDL_Renderer;
 void map_editor_init(SDL_Renderer* ren);
 /* folder: a folder with mapa.json (or a folder to look in); appDir: where other maps are looked for */
 void map_editor_open(const std::string& folder, const std::string& appDir);
-/* the screen in the current ImGui window; returns false = closed */
-bool map_editor_ui();
+/* the screen in the current ImGui window; returns false = closed; askText: the console's keyboard (null on the PC) */
+bool map_editor_ui(int (*askText)(const char* header, char* out, int cap));
 /* the D-pad: moves the selected object (or the cursor) along the map's axes */
 void map_editor_pad(int dx, int dy);
 
