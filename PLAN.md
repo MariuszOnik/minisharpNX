@@ -333,6 +333,13 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   maź 47; jednolitych (do wypełniania) tylko 5 grup. Za to **odmiany z nazw FT**: `<nazwa>_<nr>_<kierunek>` → 680 grup
   ≥ 3 odmian, 9 329 z 9 431 podłóg. Decyzja: krok 3 = odmiany liczone z nazw w edytorze (bez pliku FreeFT); grupy
   FreeFT (8 boków) najwyżej później do przejść na brzegach tych 4 terenów.
+- **Odmiany w prostokącie zrobione 2026-12-10 (PC; `.nro` wgrane, czeka na test):** przy wczytaniu kategorii podłogi
+  (`_Floor_`, `<rdzeń>_<nr>_<NE|NW|SE|SW>`) dostają grupy: `rot` = ten sam numer, inne kierunki (tylko środkowe:
+  Centre/Center/Flat/Plain/Patch), `var` = wszystkie numery (brzegowe: tylko ten sam kierunek). Przycisk w bloku
+  prostokąta: „Odmiany: obroty (n)” (domyślnie) → „wszystkie” → „nie”. **Numery to często inne odcienie** (SandDirtCentre
+  _1 jasny piasek, _2 ciemna ziemia) – „wszystkie” daje szachownicę plam, dlatego domyślnie obroty. Losowanie stałe
+  dla pola (podgląd = wynik), nowe po każdym Postaw. Zrzuty: `MS_STUDIO_MAP_VAR=0/1/2`. Następne: przejścia na brzegach
+  / obrys pokoju (do ustalenia).
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →

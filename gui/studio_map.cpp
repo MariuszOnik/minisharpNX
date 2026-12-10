@@ -39,6 +39,7 @@ struct Spr {
     float ax = 0, ay = 0, dx = 0, dy = 0, z = 0, sx = 1, sy = 1, sz = 1;
     int cell = 0, px = 0, py = 0, pw = 0, ph = 0;
     bool invisible = false;             /* FT "Invisible Tile": the editor's blockers */
+    int var = -1, rot = -1;             /* its groups of variants (g_vars): all numbers / the same number turned, -1 none */
 };
 struct Img {
     std::string file, path;             /* path: where it is read from (catalogue sheets are not in the map's folder) */
@@ -111,7 +112,13 @@ bool g_freeMove;
 /* the rectangle: "Prostokat od tu" fixes a corner at the tile in hand; moving it spans cells of the tile's size from
    there; Postaw fills the free ones (colliding ones are left out), one undo step for all */
 struct Rect { bool on = false; float ax = 0, ay = 0; } g_rect;
-struct RectCell { float x, y, z; bool hit; };
+struct RectCell { float x, y, z; bool hit; int img, spr; };
+/* variants: floors of the catalogue that differ only in the number (and for middle tiles the direction) of
+   "<stem>_<nr>_<NE|NW|SE|SW>", worked out from the names when a category is read; the rectangle picks one at random
+   for each cell (the same pick in the preview and when put; a new draw after each put) */
+std::vector<std::vector<std::pair<int, int>>> g_vars;
+int g_varMode = 1;                      /* 0 none, 1 turned (the same number, other directions), 2 all numbers */
+unsigned g_varSeed = 1;
 std::vector<RectCell> g_cells;          /* worked out again only when something changed (17 000 objects x cells) */
 const int RECT_MAX = 30;
 int g_groupSeq;
@@ -221,7 +228,7 @@ void free_all() {
     for (Img& i : g_imgs) if (i.tex) SDL_DestroyTexture(i.tex);
     g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
     for (Cat& c : g_cats) { c.loaded = false; c.img0 = -1; c.nimg = 0; }   /* its sheets were in g_imgs */
-    g_byName.clear(); g_pal.clear(); g_stash.clear();
+    g_byName.clear(); g_pal.clear(); g_stash.clear(); g_vars.clear();
     g_sel = -1; g_dirty = false;
     if (g_iso) iso_clear(g_iso);
 }
@@ -323,6 +330,45 @@ void load_category(int c) {
     k.nimg = (int)g_imgs.size() - k.img0;
     for (int i = k.img0; i < k.img0 + k.nimg; i++)
         for (size_t s = 0; s < g_imgs[i].spr.size(); s++) g_byName[lower(g_imgs[i].spr[s].name)] = { i, (int)s };
+    /* the variants of floors: the key = folder + stem (+ direction, unless a middle tile) + footprint */
+    std::map<std::string, std::vector<std::pair<int, int>>> groups, turned;
+    for (int i = k.img0; i < k.img0 + k.nimg; i++)
+        for (size_t s = 0; s < g_imgs[i].spr.size(); s++) {
+            const Spr& p = g_imgs[i].spr[s];
+            std::string low = lower(p.name);
+            size_t sl = low.find_last_of('/');
+            std::string base = sl == std::string::npos ? low : low.substr(sl + 1);
+            if (base.find("_floor_") == std::string::npos) continue;
+            size_t u2 = base.find_last_of('_');
+            if (u2 == std::string::npos || u2 == 0) continue;
+            std::string dir = base.substr(u2 + 1);
+            if (dir != "ne" && dir != "nw" && dir != "se" && dir != "sw") continue;
+            size_t u1 = base.find_last_of('_', u2 - 1);
+            if (u1 == std::string::npos) continue;
+            std::string num = base.substr(u1 + 1, u2 - u1 - 1);
+            if (num.empty() || num.find_first_not_of("0123456789") != std::string::npos) continue;
+            std::string stem = base.substr(0, u1);
+            bool middle = stem.find("centre") != std::string::npos || stem.find("center") != std::string::npos ||
+                          stem.find("flat") != std::string::npos || stem.find("plain") != std::string::npos ||
+                          stem.find("patch") != std::string::npos;
+            char fp[48]; snprintf(fp, sizeof fp, "|%g|%g", p.sx, p.sy);
+            std::string folder = sl == std::string::npos ? "" : low.substr(0, sl);
+            groups[folder + "/" + stem + (middle ? "" : "_" + dir) + fp].push_back({ i, (int)s });
+            if (middle) turned[folder + "/" + stem + "_" + num + fp].push_back({ i, (int)s });   /* the numbers differ in shade */
+        }
+    int nv = 0;
+    for (auto& gr : groups) {
+        if (gr.second.size() < 2) continue;
+        for (auto& e : gr.second) g_imgs[e.first].spr[e.second].var = (int)g_vars.size();
+        g_vars.push_back(gr.second);
+        nv++;
+    }
+    for (auto& gr : turned) {
+        if (gr.second.size() < 2) continue;
+        for (auto& e : gr.second) g_imgs[e.first].spr[e.second].rot = (int)g_vars.size();
+        g_vars.push_back(gr.second);
+    }
+    if (nv) mlog("   kategoria %s: grup odmian %d", k.name.c_str(), nv);
     mlog("   kategoria %s: %d arkuszy, %u ms", k.name.c_str(), k.nimg, SDL_GetTicks() - t0);
 }
 /* the category of an FT tile name, as EksportKafli makes it: the first two folders ("Inne" = none) */
@@ -805,7 +851,7 @@ void rect_cells() {
     if (!g_gh.on) g_rect.on = false;
     if (!g_rect.on) { g_cells.clear(); key[0] = 1e30f; return; }
     float k[8] = { g_gh.x, g_gh.y, g_gh.z, g_rect.ax, g_rect.ay, (float)g_gh.img * 100000 + g_gh.spr,
-                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide) };
+                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide + g_varMode * 4 + (g_varSeed % 1000) * 16) };
     if (memcmp(k, key, sizeof k) == 0) return;
     memcpy(key, k, sizeof k);
     g_cells.clear();
@@ -818,8 +864,18 @@ void rect_cells() {
         for (int j = 0; j <= ny; j++) {
             RectCell c;
             c.x = std::round((g_rect.ax + i * sx * w) * 100) / 100; c.y = std::round((g_rect.ay + j * sy * d) * 100) / 100; c.z = g_gh.z;
-            float b[6] = { c.x + s.dx, c.y + s.dy, c.z + s.z, s.sx, s.sy, s.sz };
-            if (g_gravity) { float z = rest_z(b, -1, 0); c.z = std::round((c.z + z - b[2]) * 100) / 100; b[2] = c.z + s.z; }
+            c.img = g_gh.img; c.spr = g_gh.spr;
+            int vg = g_varMode == 2 ? s.var : g_varMode == 1 ? s.rot : -1;
+            if (vg >= 0) {                      /* a variant: the same for this cell until the next put */
+                const auto& v = g_vars[vg];
+                unsigned h = (unsigned)std::lround(c.x) * 73856093u ^ (unsigned)std::lround(c.y) * 19349663u ^ g_varSeed * 83492791u;
+                h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+                c.img = v[h % v.size()].first; c.spr = v[h % v.size()].second;
+            }
+            const Spr& cs = g_imgs[c.img].spr[c.spr];
+            c.x += s.dx - cs.dx; c.y += s.dy - cs.dy; c.z += s.z - cs.z;   /* the same box as the tile in hand */
+            float b[6] = { c.x + cs.dx, c.y + cs.dy, c.z + cs.z, cs.sx, cs.sy, cs.sz };
+            if (g_gravity) { float z = rest_z(b, -1, 0); c.z = std::round((c.z + z - b[2]) * 100) / 100; b[2] = c.z + cs.z; }
             c.hit = collides(b) >= 0;
             g_cells.push_back(c);
         }
@@ -836,7 +892,7 @@ void rect_put() {
     int put = 0, hit = 0, grp = ++g_groupSeq;
     for (const RectCell& c : g_cells) {
         if (c.hit) { hit++; continue; }
-        Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = c.x; o.y = c.y; o.z = c.z;
+        Obj o; o.img = c.img; o.spr = c.spr; o.x = c.x; o.y = c.y; o.z = c.z;
         g_objs.push_back(o);
         int i = (int)g_objs.size() - 1;
         put_in_sorter(i, false);
@@ -846,6 +902,7 @@ void rect_put() {
     }
     if (put) g_dirty = true;
     g_rect.on = false; g_cells.clear(); g_blocker = -1;
+    g_varSeed++;                        /* the next rectangle gets a new draw */
     char t[160];
     if (hit) snprintf(t, sizeof t, "prostokat: postawiono %d, pominieto %d (koliduja) - Cofnij zdejmie caly", put, hit);
     else snprintf(t, sizeof t, "prostokat: postawiono %d - Cofnij zdejmie caly", put);
@@ -1096,11 +1153,11 @@ void canvas(ImVec2 size) {
     rect_cells();
     if (g_gh.on && g_rect.on) {             /* the rectangle: each cell like the tile in hand */
         for (const RectCell& rc : g_cells) {
-            Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = rc.x; o.y = rc.y; o.z = rc.z;
+            Obj o; o.img = rc.img; o.spr = rc.spr; o.x = rc.x; o.y = rc.y; o.z = rc.z;
             draw_sprite(dl, c, o, rc.hit ? IM_COL32(255, 120, 120, 150) : IM_COL32(255, 255, 255, 150));
         }
         for (const RectCell& rc : g_cells) {
-            const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+            const Spr& s = g_imgs[rc.img].spr[rc.spr];
             float b[6] = { rc.x + s.dx, rc.y + s.dy, rc.z + s.z, s.sx, s.sy, s.sz };
             draw_box(dl, c, b, rc.hit ? IM_COL32(255, 60, 60, 255) : IM_COL32(80, 255, 120, 200), false, 1.5f);
         }
@@ -1290,6 +1347,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
        steps for it, e.g. "rrdl" */
     if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
     if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;
+    if (const char* v = getenv("MS_STUDIO_MAP_VAR")) g_varMode = atoi(v);   /* variants: 0 none, 1 turned, 2 all */
     if (const char* v = getenv("MS_STUDIO_MAP_ANIM")) g_animFrame = atoi(v);   /* a fixed animation frame (screenshots) */       /* free moving of selected objects */
     if (const char* v = getenv("MS_STUDIO_MAP_AT")) {           /* "x,y": the view on that map point (at the ground) */
         float x = (float)atof(v), y = 0;
@@ -1415,6 +1473,13 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
             int ny = (int)std::lround(std::fabs(g_gh.y - g_rect.ay) / std::max(0.01f, s2.sy)) + 1;
             ImGui::Text("%d x %d = %d", std::min(nx, RECT_MAX), std::min(ny, RECT_MAX), (int)g_cells.size());
             if (hits) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "koliduje %d (pominie)", hits);
+            if (s2.var >= 0 || s2.rot >= 0) {   /* none -> turned -> all numbers (they differ in shade) -> none */
+                int vg = g_varMode == 2 ? s2.var : g_varMode == 1 ? s2.rot : -1;
+                char vt[64];
+                if (vg >= 0) snprintf(vt, sizeof vt, "Odmiany: %s (%d)", g_varMode == 1 ? "obroty" : "wszystkie", (int)g_vars[vg].size());
+                else snprintf(vt, sizeof vt, "Odmiany: %s", g_varMode == 0 ? "nie" : "brak");
+                if (Sel(vt, vg >= 0, -1)) g_varMode = (g_varMode + 1) % 3;
+            }
             if (nx > RECT_MAX || ny > RECT_MAX) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "najwyzej %d x %d", RECT_MAX, RECT_MAX);
         }
         if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);
