@@ -25,4 +25,24 @@ int navi_levels(const NaviMap* m);
 int navi_height(const NaviMap* m, int x, int y, int level);           /* the top there, NAVI_NONE = nothing */
 int navi_stand(const NaviMap* m, int x, int y, int level, int agent); /* a character of agent x agent fits there */
 
+/* The graph for one character size (FreeFT's NaviMap::extractQuads): the cells where it stands are glued into
+ * rectangles of one height (at most NAVI_QUAD on a side); two rectangles are joined when cells of them touch side by
+ * side and differ by at most 1 in height. Links join two places that are not next to each other (ladders): each end
+ * goes to the rectangle within 2 + agent cells of it whose height is nearest (at most 2 away). Regions: rectangles
+ * that can reach each other get the same number (a goal in another region cannot be reached). */
+#define NAVI_QUAD 24
+typedef struct NaviGraph NaviGraph;
+typedef struct NaviLink { float x0, y0, z0, x1, y1, z1, cost; } NaviLink;  /* cost: added to the way along it */
+typedef struct NaviQuad { int x, y, w, h, z, region; } NaviQuad;
+typedef struct NaviEdge { int a, b, link; } NaviEdge;                       /* link: its index, -1 side by side */
+
+NaviGraph* navi_graph(const NaviMap* m, int agent, const NaviLink* links, int nlinks);
+void navi_graph_free(NaviGraph* g);
+int navi_quads(const NaviGraph* g);
+const NaviQuad* navi_quad(const NaviGraph* g, int i);
+int navi_edges(const NaviGraph* g);
+const NaviEdge* navi_edge(const NaviGraph* g, int i);
+int navi_link_ok(const NaviGraph* g, int link);                         /* both ends found a rectangle */
+int navi_quad_at(const NaviGraph* g, int x, int y, int z);              /* the rectangle with (x, y) nearest z, -1 */
+
 #endif

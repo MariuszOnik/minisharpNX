@@ -120,3 +120,175 @@ int navi_stand(const NaviMap* m, int x, int y, int level, int agent) {
             if (abs(hs[ty][tx] - hs[ty + 1][tx]) > 1 || abs(hs[ty][tx] - hs[ty + 1][tx + 1]) > 1) return 0;
     return 1;
 }
+
+/* ---------- the graph: rectangles of cells where a character stands ---------- */
+struct NaviGraph {
+    int x0, y0, w, h, levels;
+    int* cell;                      /* [level][y][x]: the rectangle, -1 */
+    short* zc;                      /* [level][y][x]: the height there (copied, for the neighbours) */
+    NaviQuad* q; int nq, cq;
+    NaviEdge* e; int ne, ce;
+    int* linkOk; int nlinks;
+};
+
+static int add_quad(NaviGraph* g, NaviQuad q) {
+    if (g->nq == g->cq) {
+        int c = g->cq ? g->cq * 2 : 256;
+        NaviQuad* p = (NaviQuad*)realloc(g->q, sizeof(NaviQuad) * c);
+        if (!p) return -1;
+        g->q = p; g->cq = c;
+    }
+    g->q[g->nq] = q;
+    return g->nq++;
+}
+static int add_edge(NaviGraph* g, int a, int b, int link) {
+    if (g->ne == g->ce) {
+        int c = g->ce ? g->ce * 2 : 512;
+        NaviEdge* p = (NaviEdge*)realloc(g->e, sizeof(NaviEdge) * c);
+        if (!p) return 0;
+        g->e = p; g->ce = c;
+    }
+    NaviEdge e = { a < b ? a : b, a < b ? b : a, link };
+    g->e[g->ne++] = e;
+    return 1;
+}
+static int edge_cmp(const void* p, const void* q) {
+    const NaviEdge* a = (const NaviEdge*)p; const NaviEdge* b = (const NaviEdge*)q;
+    if (a->a != b->a) return a->a - b->a;
+    if (a->b != b->b) return a->b - b->b;
+    return a->link - b->link;
+}
+static int* gcell(const NaviGraph* g, int x, int y, int l) { return &g->cell[((size_t)l * g->h + y) * g->w + x]; }
+static short* gz(const NaviGraph* g, int x, int y, int l) { return &g->zc[((size_t)l * g->h + y) * g->w + x]; }
+
+/* the rectangle near (x, y) with the height nearest z (at most 2 away), searched within r cells */
+static int quad_near(const NaviGraph* g, float fx, float fy, float fz, int r) {
+    int cx = (int)floorf(fx) - g->x0, cy = (int)floorf(fy) - g->y0, best = -1;
+    float bd = 1e30f;
+    for (int y = cy - r; y <= cy + r; y++)
+        for (int x = cx - r; x <= cx + r; x++) {
+            if (x < 0 || y < 0 || x >= g->w || y >= g->h) continue;
+            for (int l = 0; l < g->levels; l++) {
+                int q = *gcell(g, x, y, l);
+                if (q < 0) continue;
+                float dz = fabsf(*gz(g, x, y, l) - fz);
+                if (dz > 2) continue;
+                float d = dz * 4 + (float)((x - cx) * (x - cx) + (y - cy) * (y - cy));
+                if (d < bd) { bd = d; best = q; }
+            }
+        }
+    return best;
+}
+
+NaviGraph* navi_graph(const NaviMap* m, int agent, const NaviLink* links, int nlinks) {
+    NaviGraph* g = (NaviGraph*)calloc(1, sizeof(NaviGraph));
+    if (!g) return NULL;
+    g->x0 = m->x0; g->y0 = m->y0; g->w = m->w; g->h = m->h; g->levels = m->levels;
+    size_t n = (size_t)g->w * g->h * (g->levels ? g->levels : 1);
+    g->cell = (int*)malloc(sizeof(int) * n);
+    g->zc = (short*)malloc(sizeof(short) * n);
+    g->linkOk = (int*)calloc(nlinks > 0 ? nlinks : 1, sizeof(int));
+    g->nlinks = nlinks;
+    if (!g->cell || !g->zc || !g->linkOk) { navi_graph_free(g); return NULL; }
+    for (int l = 0; l < g->levels; l++)
+        for (int y = 0; y < g->h; y++)
+            for (int x = 0; x < g->w; x++) {
+                int ok = navi_stand(m, x + m->x0, y + m->y0, l, agent);
+                *gcell(g, x, y, l) = ok ? -2 : -1;          /* -2: stands here, no rectangle yet */
+                *gz(g, x, y, l) = *at(m, x, y, l);
+            }
+    /* rectangles: from each free cell as wide as it goes (one height), then as many rows as fit */
+    for (int l = 0; l < g->levels; l++)
+        for (int y = 0; y < g->h; y++)
+            for (int x = 0; x < g->w; x++) {
+                if (*gcell(g, x, y, l) != -2) continue;
+                short z = *gz(g, x, y, l);
+                int w = 1, h = 1;
+                while (x + w < g->w && w < NAVI_QUAD && *gcell(g, x + w, y, l) == -2 && *gz(g, x + w, y, l) == z) w++;
+                for (;;) {
+                    if (y + h >= g->h || h >= NAVI_QUAD) break;
+                    int k = 0;
+                    while (k < w && *gcell(g, x + k, y + h, l) == -2 && *gz(g, x + k, y + h, l) == z) k++;
+                    if (k < w) break;
+                    h++;
+                }
+                NaviQuad q = { x + g->x0, y + g->y0, w, h, z, -1 };
+                int id = add_quad(g, q);
+                if (id < 0) { navi_graph_free(g); return NULL; }
+                for (int yy = y; yy < y + h; yy++)
+                    for (int xx = x; xx < x + w; xx++) *gcell(g, xx, yy, l) = id;
+            }
+    /* side by side: a cell and its right / lower neighbour on any level at most 1 higher or lower */
+    for (int l = 0; l < g->levels; l++)
+        for (int y = 0; y < g->h; y++)
+            for (int x = 0; x < g->w; x++) {
+                int a = *gcell(g, x, y, l);
+                if (a < 0) continue;
+                short z = *gz(g, x, y, l);
+                for (int d = 0; d < 2; d++) {
+                    int nx = x + (d == 0), ny = y + (d == 1);
+                    if (nx >= g->w || ny >= g->h) continue;
+                    for (int l2 = 0; l2 < g->levels; l2++) {
+                        int b = *gcell(g, nx, ny, l2);
+                        if (b < 0 || b == a || abs(*gz(g, nx, ny, l2) - z) > 1) continue;
+                        if (!add_edge(g, a, b, -1)) { navi_graph_free(g); return NULL; }
+                    }
+                }
+            }
+    for (int i = 0; i < nlinks; i++) {
+        const NaviLink* k = &links[i];
+        int a = quad_near(g, k->x0, k->y0, k->z0, 2 + agent), b = quad_near(g, k->x1, k->y1, k->z1, 2 + agent);
+        if (a < 0 || b < 0 || a == b) continue;
+        g->linkOk[i] = 1;
+        if (!add_edge(g, a, b, i)) { navi_graph_free(g); return NULL; }
+    }
+    qsort(g->e, g->ne, sizeof(NaviEdge), edge_cmp);
+    int k = 0;                      /* each pair once for side by side, each link on its own */
+    for (int i = 0; i < g->ne; i++) {
+        const NaviEdge* p = k ? &g->e[k - 1] : NULL;
+        if (p && p->a == g->e[i].a && p->b == g->e[i].b && p->link == g->e[i].link) continue;
+        g->e[k++] = g->e[i];
+    }
+    g->ne = k;
+    /* regions: union of what is joined */
+    int* up = (int*)malloc(sizeof(int) * (g->nq ? g->nq : 1));
+    if (!up) { navi_graph_free(g); return NULL; }
+    for (int i = 0; i < g->nq; i++) up[i] = i;
+    for (int i = 0; i < g->ne; i++) {
+        int a = g->e[i].a, b = g->e[i].b;
+        while (up[a] != a) a = up[a] = up[up[a]];
+        while (up[b] != b) b = up[b] = up[up[b]];
+        if (a != b) up[a] = b;
+    }
+    int nr = 0;
+    for (int i = 0; i < g->nq; i++) {
+        int r = i;
+        while (up[r] != r) r = up[r];
+        if (g->q[r].region < 0) g->q[r].region = nr++;
+        g->q[i].region = g->q[r].region;
+    }
+    free(up);
+    return g;
+}
+
+void navi_graph_free(NaviGraph* g) {
+    if (!g) return;
+    free(g->cell); free(g->zc); free(g->q); free(g->e); free(g->linkOk); free(g);
+}
+int navi_quads(const NaviGraph* g) { return g->nq; }
+const NaviQuad* navi_quad(const NaviGraph* g, int i) { return &g->q[i]; }
+int navi_edges(const NaviGraph* g) { return g->ne; }
+const NaviEdge* navi_edge(const NaviGraph* g, int i) { return &g->e[i]; }
+int navi_link_ok(const NaviGraph* g, int link) { return link >= 0 && link < g->nlinks && g->linkOk[link]; }
+int navi_quad_at(const NaviGraph* g, int x, int y, int z) {
+    x -= g->x0; y -= g->y0;
+    if (x < 0 || y < 0 || x >= g->w || y >= g->h) return -1;
+    int best = -1, bd = 1 << 30;
+    for (int l = 0; l < g->levels; l++) {
+        int q = *gcell(g, x, y, l);
+        if (q < 0) continue;
+        int d = abs(*gz(g, x, y, l) - z);
+        if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+}

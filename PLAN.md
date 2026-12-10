@@ -454,10 +454,15 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
     chodzi się, `_Object_`/`Stone` = blokuje, Invisible/SPECIAL pominięte jak w FreeFT). Edytor: „Chodzenie: postać 3”
     (2/3/4/7 jak FreeFT; zielone = stoi, czerwone = podłoga, ale nie zmieści się), test `MS_STUDIO_MAP_NAVI=3`.
     mission01: 17 580 pudeł, 690 x 785 pól, 6 ms na PC.
-  - [ ] 2. sklejenie pól w prostokąty (FreeFT `extractQuads`) + połączenia między nimi; **drabiny** (FT je miał, FreeFT
-    nie): kafle `Generic tiles/Ladders` (1x2x1, w mapach ułożone jeden na drugim, sprawdzić na `tut2a`, co jest na górze)
-    = połączenie dół-góra z większym kosztem; postacie mają `Climb`/`StandClimbup`/`StandClimbdown` (30 z 34),
-    dźwięki `standheavy*ladder*.wav`; cecha „drabina” w E11, gdy automat źle trafi górę.
+  - [x] 2. prostokąty + połączenia + drabiny (`navi_graph` w navi.c, 2026-12-10): pola, gdzie postać stoi, sklejone w
+    prostokąty jednej wysokości (najwyżej 24 x 24), połączone, gdy stykają się bokiem z różnicą wysokości ≤ 1; obszary
+    (union-find). **Drabiny** (FT je miał, FreeFT nie): stos segmentów `Generic tiles/Ladders` (1x2x1 / 2x1x1, jeden na
+    drugim) = jedna drabina; szersza wzdłuż X (NW) stoi przy ścianie od +Y: wchodzi się od −Y, góra za nią na +Y (NE tak
+    samo wzdłuż X) – na mapach FT 154/162 stosów ma podłogę przy szczycie; połączenie dół-góra kosztuje 2 x wysokość.
+    Edytor: prostokąty w kolorach obszarów, drabiny żółte (fioletowe = nie znalazła końca), w pasku „obszarów, drabin
+    n/m”. 25 map FT: drabin 147/152, graf 2–191 ms na PC (do sprawdzenia na konsoli; gdyby za wolno – zapis do pliku
+    przy zapisie mapy). Postacie mają `Climb`/`StandClimbup`/`StandClimbdown` (30 z 34), dźwięki `standheavy*ladder*.wav`;
+    cecha „drabina” w E11 dla tych 5, gdzie automat nie trafia.
   - [ ] 3. A* po prostokątach, numery obszarów (cel w odciętym obszarze = od razu „nie dojdzie”), prostowanie drogi;
     w grze `IsoMapa`: start + cel → lista punktów (funkcja w C).
   - [ ] 4. przy walce turowej: Dijkstra z limitem punktów akcji (zasięg ruchu); flow field dopiero przy wielu NPC.

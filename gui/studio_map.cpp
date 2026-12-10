@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1399,27 +1400,65 @@ int navi_kind(const Spr& s) {
     return 0;
 }
 NaviMap* g_navi;
+NaviGraph* g_ngraph;
+std::vector<NaviLink> g_ladders;        /* FT ladders: stacks of segments, bottom in front, top behind (the wall side) */
+int g_naviRegions;
 int g_naviAgent;                        /* 0 = not shown; else the character's size (FreeFT: 2, 3, 4, 7) */
 std::string g_naviKey;                  /* what the map was made of: made again when it changes */
 void navi_update() {
     char k[128];
     snprintf(k, sizeof k, "%s|%d|%d|%d", g_dir.c_str(), (int)g_objs.size(), (int)g_undo.size(), g_naviSeq);
-    if (g_navi && g_naviKey == k) return;
-    navi_free(g_navi); g_navi = nullptr; g_naviKey = k;
+    char k2[160];
+    snprintf(k2, sizeof k2, "%s|%d", k, g_naviAgent);
+    if (g_navi && g_naviKey == k2) return;
+    navi_graph_free(g_ngraph); g_ngraph = nullptr;
+    navi_free(g_navi); g_navi = nullptr; g_naviKey = k2;
     std::vector<NaviBox> bs;
+    /* ladders: segments at one x, y, size and direction are one ladder from the lowest bottom to the highest top; a
+       ladder wider along X (NW) stands against a wall on its +Y side: one climbs it from -Y onto what is behind it at
+       its top; one wider along Y (NE) likewise along X (checked on the FT maps: 154 of 162 ladders have a floor there) */
+    std::map<std::string, std::pair<float, float>> lad;
+    std::map<std::string, std::array<float, 4>> ladBox;
     for (const Obj& o : g_objs) {
         if (o.del || o.img < 0) continue;
-        int kind = navi_kind(spr_of(o));
-        if (kind < 0) continue;
+        const Spr& sp = spr_of(o);
         float b[6]; box_of(o, b);
+        if (sp.name.find("/Ladders/") != std::string::npos) {
+            char lk[96]; snprintf(lk, sizeof lk, "%g,%g,%g,%g", b[0], b[1], b[3], b[4]);
+            auto it = lad.find(lk);
+            if (it == lad.end()) { lad[lk] = { b[2], b[2] + b[5] }; ladBox[lk] = { b[0], b[1], b[3], b[4] }; }
+            else { it->second.first = std::min(it->second.first, b[2]); it->second.second = std::max(it->second.second, b[2] + b[5]); }
+        }
+        int kind = navi_kind(sp);
+        if (kind < 0) continue;
         bs.push_back({ b[0], b[1], b[2], b[3], b[4], b[5], kind });
+    }
+    g_ladders.clear();
+    for (auto& L : lad) {
+        const auto& bx = ladBox[L.first];
+        float z0 = L.second.first, z1 = L.second.second;
+        if (z1 - z0 < 3) continue;          /* a piece, not a ladder */
+        NaviLink k3;
+        if (bx[2] >= bx[3]) { k3.x0 = k3.x1 = bx[0] + bx[2] * 0.5f; k3.y0 = bx[1] - 1; k3.y1 = bx[1] + bx[3] + 1; }
+        else { k3.y0 = k3.y1 = bx[1] + bx[3] * 0.5f; k3.x0 = bx[0] - 1; k3.x1 = bx[0] + bx[2] + 1; }
+        k3.z0 = z0; k3.z1 = z1; k3.cost = (z1 - z0) * 2;
+        g_ladders.push_back(k3);
     }
     Uint32 t0 = SDL_GetTicks();
     g_navi = navi_build(bs.data(), (int)bs.size());
-    if (g_navi) {
-        int x0, y0, w, h; navi_area(g_navi, &x0, &y0, &w, &h);
-        mlog("   CHODZENIE: %d pudel, pola %d x %d od %d,%d, poziomow %d, %u ms", (int)bs.size(), w, h, x0, y0, navi_levels(g_navi), SDL_GetTicks() - t0);
+    if (!g_navi) return;
+    Uint32 t1 = SDL_GetTicks();
+    g_ngraph = navi_graph(g_navi, g_naviAgent, g_ladders.data(), (int)g_ladders.size());
+    g_naviRegions = 0;
+    int ok = 0;
+    if (g_ngraph) {
+        for (int i = 0; i < navi_quads(g_ngraph); i++) g_naviRegions = std::max(g_naviRegions, navi_quad(g_ngraph, i)->region + 1);
+        for (int i = 0; i < (int)g_ladders.size(); i++) ok += navi_link_ok(g_ngraph, i);
     }
+    int x0, y0, w, h; navi_area(g_navi, &x0, &y0, &w, &h);
+    mlog("   CHODZENIE: %d pudel, pola %d x %d, poziomow %d, %u ms; postac %d: prostokatow %d, polaczen %d, obszarow %d, drabin %d/%d, %u ms",
+         (int)bs.size(), w, h, navi_levels(g_navi), t1 - t0, g_naviAgent, g_ngraph ? navi_quads(g_ngraph) : -1,
+         g_ngraph ? navi_edges(g_ngraph) : -1, g_naviRegions, ok, (int)g_ladders.size(), SDL_GetTicks() - t1);
 }
 
 /* ---------- drawing ---------- */
@@ -1619,17 +1658,39 @@ void canvas(ImVec2 size) {
             int bx = std::min(x0 + w, (int)hi[0] + 2), by = std::min(y0 + h, (int)hi[1] + 2);
             long cells = (long)std::max(0, bx - ax) * std::max(0, by - ay) * navi_levels(g_navi);
             if (cells > 400000) dl->AddText(ImVec2(a.x + 8, a.y + 8), IM_COL32(255, 230, 120, 255), "Chodzenie: przybliz widok");
-            else
+            else {
+                /* floors where it does not fit: red cells; where it stands: the rectangles, one colour a region */
                 for (int l = 0; l < navi_levels(g_navi); l++)
                     for (int y = ay; y < by; y++)
                         for (int x = ax; x < bx; x++) {
                             int t = navi_height(g_navi, x, y, l);
-                            if (t == NAVI_NONE) continue;
-                            bool ok = navi_stand(g_navi, x, y, l, g_naviAgent);
+                            if (t == NAVI_NONE || navi_stand(g_navi, x, y, l, g_naviAgent)) continue;
                             ImVec2 q0 = P(c, x + 0.08f, y + 0.08f, (float)t), q1 = P(c, x + 0.92f, y + 0.08f, (float)t);
                             ImVec2 q2 = P(c, x + 0.92f, y + 0.92f, (float)t), q3 = P(c, x + 0.08f, y + 0.92f, (float)t);
-                            dl->AddQuadFilled(q0, q1, q2, q3, ok ? IM_COL32(60, 255, 90, 110) : IM_COL32(255, 60, 60, 70));
+                            dl->AddQuadFilled(q0, q1, q2, q3, IM_COL32(255, 60, 60, 70));
                         }
+                if (g_ngraph)
+                    for (int i = 0; i < navi_quads(g_ngraph); i++) {
+                        const NaviQuad* q = navi_quad(g_ngraph, i);
+                        if (q->x + q->w < ax || q->x > bx || q->y + q->h < ay || q->y > by) continue;
+                        float hue = std::fmod(q->region * 0.61803f + 0.33f, 1.0f), r, gg, bb;
+                        ImGui::ColorConvertHSVtoRGB(hue, 0.75f, 1.0f, r, gg, bb);
+                        ImU32 col = IM_COL32((int)(r * 255), (int)(gg * 255), (int)(bb * 255), 95);
+                        float zt = (float)q->z;
+                        ImVec2 q0 = P(c, (float)q->x, (float)q->y, zt), q1 = P(c, (float)(q->x + q->w), (float)q->y, zt);
+                        ImVec2 q2 = P(c, (float)(q->x + q->w), (float)(q->y + q->h), zt), q3 = P(c, (float)q->x, (float)(q->y + q->h), zt);
+                        dl->AddQuadFilled(q0, q1, q2, q3, col);
+                        dl->AddQuad(q0, q1, q2, q3, (col & 0x00FFFFFF) | 0xC0000000, 1);
+                    }
+                for (int i = 0; i < (int)g_ladders.size(); i++) {
+                    const NaviLink& L = g_ladders[i];
+                    bool ok = g_ngraph && navi_link_ok(g_ngraph, i);
+                    ImU32 col = ok ? IM_COL32(255, 230, 40, 255) : IM_COL32(255, 60, 255, 255);
+                    ImVec2 p0 = P(c, L.x0, L.y0, L.z0), p1 = P(c, L.x1, L.y1, L.z1);
+                    dl->AddLine(p0, p1, col, 3);
+                    dl->AddCircleFilled(p0, 5, col); dl->AddCircleFilled(p1, 5, col);
+                }
+            }
         }
     }
     if (logp) if (FILE* f = fopen(logp, "a")) {
@@ -2143,6 +2204,10 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         char nt[48];
         if (g_naviAgent) snprintf(nt, sizeof nt, "Chodzenie: postac %d", g_naviAgent); else snprintf(nt, sizeof nt, "Chodzenie: nie");
         if (Sel(nt, g_naviAgent > 0, -1)) g_naviAgent = g_naviAgent == 0 ? 3 : g_naviAgent == 3 ? 4 : g_naviAgent == 4 ? 7 : g_naviAgent == 7 ? 2 : 0;
+        if (g_naviAgent > 0 && g_ngraph) {
+            int ok = 0; for (int i = 0; i < (int)g_ladders.size(); i++) ok += navi_link_ok(g_ngraph, i);
+            ImGui::TextDisabled("obszarow %d, drabin %d/%d", g_naviRegions, ok, (int)g_ladders.size());
+        }
     }
     if (Sel(g_showInvisible ? "Niewidz.: tak" : "Niewidz.: nie", g_showInvisible, -1)) { g_showInvisible = !g_showInvisible; select(-1); }
 
