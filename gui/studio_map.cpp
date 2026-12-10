@@ -70,7 +70,7 @@ int g_layer = 0;                        /* the layer shown on top */
 bool g_allLayers = true, g_showInvisible = false, g_dirty, g_hideBelow;   /* hideBelow: layers under the chosen one hidden, not dimmed */
 float g_base = 127, g_layerH = 12;      /* layers: from the ground, every layerH units */
 float g_zoom = 2.5f, g_panX, g_panY;    /* g_pan: the base pixel in the canvas' middle */
-double g_blockedUntil;
+double g_blockedUntil = -100;
 int g_blocker = -1;                     /* the object that stopped the last move (shown red, even on a hidden layer) */
 bool g_collide = true;
 const float STEPS[] = { 0.1f, 0.25f, 0.5f, 1, 2, 3, 6, 12 };
@@ -92,6 +92,10 @@ struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 
 /* moving a selected object: with the lock (stops at neighbours) or free (through them; when it is let go and collides,
    it goes back to where it was taken from) */
 bool g_freeMove;
+/* gravity: after a move sideways the tile in hand / the selected object comes down onto the highest top under it
+   (it steps onto things up to CLIMB higher than its bottom: floors, kerbs; not onto roofs above it), else the ground */
+bool g_gravity = true;
+const float CLIMB = 1;
 float g_fromX, g_fromY, g_fromZ;        /* where the selected object was taken from */
 size_t g_undoMark;                      /* the undo list's length when it was taken */
 int collides(const float b[6], int skip = -1);
@@ -335,6 +339,8 @@ void load(const std::string& dir) {
     int best = 0;
     for (auto& p : zs) if (p.second > best) { best = p.second; g_base = (float)p.first; }
     for (auto& p : zs) if (p.second * 10 >= (int)g_objs.size()) { g_base = (float)p.first; break; }
+    if (g_objs.empty()) g_base = 0;     /* an empty map: nothing to measure (not the previous map's ground) */
+    if (const JVal* gr = g_root.get("Grunt")) if (gr->t == 1) g_base = (float)gr->n;   /* set in mapa.json */
     for (size_t i = 0; i < g_objs.size(); i++) put_in_sorter((int)i, false);
     center_view();
     g_layer = 0; g_allLayers = true;    /* all: a fixed layer height hides most of a hilly map (15 of 103 FT maps lost >30%) */
@@ -493,12 +499,39 @@ float step_of(int axis) {
     return std::max(1.0f, axis == 0 ? s.sx : axis == 1 ? s.sy : s.sz);
 }
 
+/* where box b (bottom b[2]) comes to rest; skip = itself */
+float rest_z(const float b[6], int skip) {
+    float best = -1e30f;
+    for (size_t k = 0; k < g_objs.size(); k++) {
+        const Obj& o = g_objs[k];
+        if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;
+        float c[6]; box_of(o, c);
+        if (!(b[0] < c[0] + c[3] - 0.001f && c[0] < b[0] + b[3] - 0.001f && b[1] < c[1] + c[4] - 0.001f && c[1] < b[1] + b[4] - 0.001f)) continue;
+        float top = c[2] + c[5];
+        if (top <= b[2] + CLIMB + 0.001f && top > best) best = top;
+    }
+    if (best > -1e29f) return best;
+    return b[2] > g_base ? g_base : b[2];
+}
+/* gravity for the selected object after it moved sideways (part of the same step for undo) */
+void fall_sel() {
+    if (!g_gravity || g_sel < 0) return;
+    Obj& o = g_objs[g_sel];
+    float b[6]; box_of(o, b);
+    float z = rest_z(b, g_sel);
+    if (std::fabs(z - b[2]) < 0.001f) return;
+    o.z = std::round((o.z + z - b[2]) * 100) / 100;
+    box_of(o, b);
+    iso_move(g_iso, o.id, b[0], b[1], b[2]);
+}
+
 void ghost_move(int axis, int dir);
 void move_sel(int axis, int dir) {
     if (g_gh.on) { ghost_move(axis, dir); return; }
     if (g_sel < 0) return;
     float want = step_of(axis) * dir;
     float got = try_move(g_sel, axis, want);
+    if (axis != 2 && got != 0) fall_sel();
     if (std::fabs(got) < std::fabs(want) - 0.001f) {
         g_blockedUntil = ImGui::GetTime() + 0.35;
         g_status = got == 0 ? "zablokowane" : "dosuniete do sasiada";
@@ -544,17 +577,6 @@ void delete_sel() {
     g_status = "usuniete (Cofnij przywraca)";
 }
 
-/* where a standing box at x, y begins: on the flat boxes (floors, SZ <= 1) near the ground under it, else the ground */
-float floor_top(const float b[6]) {
-    float z = g_base;
-    for (const Obj& o : g_objs) {
-        if (o.del) continue;
-        float c[6]; box_of(o, c);
-        if (c[5] > 1 || c[2] < g_base - 1 || c[2] > g_base + 2) continue;
-        if (b[0] < c[0] + c[3] && c[0] < b[0] + b[3] && b[1] < c[1] + c[4] && c[1] < b[1] + b[4]) z = std::max(z, c[2] + c[5]);
-    }
-    return z;
-}
 /* ---------- the tile in hand ---------- */
 void ghost_box(float b[6]) {
     const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
@@ -577,23 +599,25 @@ std::string short_name(const Obj& o) {
 }
 std::string short_name_of(int i) { return short_name(g_objs[i]); }
 /* the ghost's box with its middle at iso x, y (on the grid of the step), standing on the floor there */
-void ghost_at(float x, float y) {
+void ghost_at(float x, float y, float fromZ) {
     const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
     float q = g_step == S_SPRITE ? GRID : STEPS[g_stepIdx];
     float b[6];
     b[0] = std::round((x - s.sx * 0.5f) / q) * q; b[1] = std::round((y - s.sy * 0.5f) / q) * q;
     b[3] = s.sx; b[4] = s.sy; b[5] = s.sz;
-    b[2] = floor_top(b);
+    b[2] = fromZ;
+    if (g_gravity) b[2] = rest_z(b, -1);
     g_gh.x = b[0] - s.dx; g_gh.y = b[1] - s.dy; g_gh.z = b[2] - s.z;
 }
 /* a tap in the palette: the tile in hand, in the middle of the view (or where the previous one in hand was) */
 void ghost_start(int img, int spr) {
     float x, y;
-    if (g_gh.on) { float b[6]; ghost_box(b); x = b[0] + b[3] * 0.5f; y = b[1] + b[4] * 0.5f; }
+    float z = g_base;
+    if (g_gh.on) { float b[6]; ghost_box(b); x = b[0] + b[3] * 0.5f; y = b[1] + b[4] * 0.5f; z = b[2]; }
     else iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
     select(-1);
     g_gh.on = true; g_gh.img = img; g_gh.spr = spr;
-    ghost_at(x, y);
+    ghost_at(x, y, z);
     const std::string& n = g_imgs[img].spr[spr].name;
     g_status = "w rece: " + n.substr(n.find_last_of('/') + 1) + " - przesun (krzyzak / stuknij mape) i Postaw";
 }
@@ -602,6 +626,10 @@ void ghost_move(int axis, int dir) {
     float* p = axis == 0 ? &g_gh.x : axis == 1 ? &g_gh.y : &g_gh.z;
     *p = std::round((*p + d) * 100) / 100;
     g_blocker = -1;
+    if (axis != 2 && g_gravity) {
+        float b[6]; ghost_box(b);
+        g_gh.z = std::round((g_gh.z + rest_z(b, -1) - b[2]) * 100) / 100;
+    }
 }
 /* puts the tile in hand on the map, unless it would enter another box; the ghost stays (to put more of it) */
 void ghost_put() {
@@ -735,7 +763,8 @@ void canvas(ImVec2 size) {
             if (g_gh.on) {                      /* the tile in hand goes where the finger was */
                 float x, y;
                 iso_from_screen(g_iso, (g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom, g_base, &x, &y);
-                ghost_at(x, y);
+                float b[6]; ghost_box(b);
+                ghost_at(x, y, b[2]);
                 g_blocker = -1;
             } else { select(pick(c, g_dragFrom)); g_status.clear(); }
         }
@@ -984,7 +1013,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
                 map_editor_pad(*p == 'r' ? 1 : *p == 'l' ? -1 : 0, *p == 'd' ? 1 : *p == 'u' ? -1 : 0);
     }
     /* MS_STUDIO_MAP_CAT = the palette's category (a name from kategorie.json), MS_STUDIO_MAP_PUT = "3,3,5": put those
-       tiles of the palette in hand; "p" puts it, "<>^v" = D-pad, "x" deletes the selected one, "o" lets it go, "u" undoes */
+       tiles of the palette in hand; "p" puts it, "<>^v" = D-pad, "+-" = Z, "x" deletes the selected one, "o" lets it go, "u" undoes */
     if (const char* v = getenv("MS_STUDIO_MAP_CAT"))
         for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == lower(v)) choose_category((int)i);
     if (const char* v = getenv("MS_STUDIO_MAP_PUT"))
@@ -994,6 +1023,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
             else if (*p == 'u') undo();
             else if (*p == 'p') ghost_put();
             else if (*p == 'o') select(-1);
+            else if (*p == '+' || *p == '-') move_sel(2, *p == '+' ? 1 : -1);
             else if (*p == '>' || *p == '<' || *p == '^' || *p == 'v')
                 map_editor_pad(*p == '>' ? 1 : *p == '<' ? -1 : 0, *p == 'v' ? 1 : *p == '^' ? -1 : 0);
             else if (k >= 0 && k < (int)g_pal.size()) ghost_start(g_pal[k].first, g_pal[k].second);
@@ -1073,6 +1103,7 @@ bool map_editor_ui() {
         if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);
         ImGui::SameLine();
         if (ImGui::Button("Z +", ImVec2(w2, big))) ghost_move(2, 1);
+        if (Sel(g_gravity ? "Grawitacja: tak" : "Grawitacja: nie", !g_gravity, -1)) g_gravity = !g_gravity;
         if (ImGui::Button("Anuluj (odloz)", ImVec2(-1, big))) { g_gh.on = false; g_status.clear(); }
         ImGui::Separator();
     } else if (g_sel >= 0) {
@@ -1102,6 +1133,7 @@ bool map_editor_ui() {
             }
         }
         if (Sel(g_freeMove ? "Przesuw: swobodny" : "Przesuw: z blokada", g_freeMove, -1)) g_freeMove = !g_freeMove;
+        if (Sel(g_gravity ? "Grawitacja: tak" : "Grawitacja: nie", !g_gravity, -1)) g_gravity = !g_gravity;
         if (ImGui::Button("Odznacz", ImVec2(w2, big))) select(-1);
         ImGui::SameLine();
         if (ImGui::Button("Usun", ImVec2(w2, big))) delete_sel();
