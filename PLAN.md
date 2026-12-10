@@ -289,20 +289,43 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   jeszcze nie); w GRZE chowanie dachów/sufitów/pięter przez **przesłony jak FreeFT** (`src/occluder_map.cpp`: grupa
   połączonych obiektów od klikniętego kafla, znika, gdy postać pod nią) – nie stała wysokość warstwy; podziemie = osobna
   mapa albo ujemne warstwy. Krzyżak obrócony o 45° (↑ = +X), kompas w rogu.
-- E1 [x] (PC 2026-12-10, [ ] konsola): wczytanie mapa.json + katalogu, widok Sprajty/Pudła/Oba, warstwy (grunt = najniższe
-  Z z ≥10% obiektów, start na warstwie 0, wyżej schowane, niżej przyciemnij/schowaj, zaznaczony zawsze widoczny), kursor
-  po osiach iso, zaznaczanie stuknięciem, przesuwanie z kolizją, Z −/+, cofanie, zapis (`mapa.json.bak`). Zrzuty bez pada:
-  `MS_STUDIO_SCREEN=mapa MS_STUDIO_MAP=<folder> MS_STUDIO_MAP_VIEW/LAYER/ZOOM/SEL/MOVE`, `MS_STUDIO_MAP_LOG=<plik>` = czasy.
-  Przy okazji: `imgui_impl_sdlrenderer2.cpp` podaje SDL tylko wierzchołki danego polecenia (było: wszystkie pozostałe
-  → bunker01 w „Oba” 350 ms/klatkę, teraz ~10 ms; może też przycinanie MapaFT na konsoli).
-- E2 [ ] wstawianie z palety, usuwanie, **Nowa mapa** (prośba użytkownika), rysowanie prostokątem (podstawa, potem
-  wysokość: wypełnij sprajtem / meta-blok / zaznacz), zapis ustawień warstw w mapa.json.
-- E3 [ ] katalog wszystkich kafli FT (`tiles_0.bos`, 29 957 `.til`; dziś każda mapa ma tylko swoje kafle w arkuszach).
-- E4 [ ] grupy + przesłony (edycja, podgląd „co zniknie”).
+- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:00): NASTĘPNY KROK = E3** (decyzja użytkownika: najpierw katalog kafli,
+  potem E2). Zacznij od policzenia rozmiaru (pokaż użytkownikowi), potem eksport. Ostatni commit `ae06c04`.
+- E1 [x] PC i konsola (2026-12-10, sprawdzone: 60 kl/s, sort 1,7–2 ms na konsoli). Jest: wczytanie mapa.json + katalogu,
+  lista map (przycisk „Mapa: … ▼”, pytanie Zapisz/Odrzuć/Anuluj przy niezapisanych zmianach – NIGDY zapis bez pytania),
+  widok Sprajty/Pudła/Oba (obrysy bez płaskich podłóg), warstwy jako filtr (start „wsz.”, bo stała wysokość chowała do 78%
+  górzystych map; „Niżej: przyciemnij/schowaj”, zakres Z warstwy w opisie, zaznaczony zawsze widoczny), krzyżak po osiach
+  iso + kompas, lewa gałka = kamera, prawa = zoom, „Dotyk: zaznacz/przesuń” (ruch palca z io.MouseDelta jak touch_scroll –
+  InvisibleButton gubił przeciąganie na Switchu), zaznaczanie stuknięciem, przesuwanie z kolizją (dosuwanie do styku,
+  blokujący obiekt na czerwono + nazwa i warstwa, „Kolizja: tak/nie”), krok „Sprajt” albo 0.1/0.25/0.5/1/2/3/6/12
+  (pozycje zaokrąglane do 0.01), Z −/+, cofanie, zapis (`mapa.json.bak`), licznik kl/s.
+  Diagnostyka: dziennik `<appDir>/mapa_log.txt` (wczytanie, pominięte, tekstury, 3 klatki po wczytaniu, zapisy);
+  zrzuty konsoli: FTP `emuMMC/RAW1/Nintendo/Album/<rrrr>/<mm>/<dd>/`. Zrzuty PC bez pada: `MS_STUDIO_SCREEN=mapa
+  MS_STUDIO_MAP=<folder> MS_STUDIO_MAP_VIEW/LAYER/ZOOM/SEL/MOVE/SAVE/THEN`, `MS_STUDIO_MAP_LOG=<plik>` = czasy klatki.
+  Naprawione błędy: `g_root` nieczyszczony przy zmianie mapy (parser dopisywał → bunker02 1073 obiektów);
+  `imgui_impl_sdlrenderer2.cpp` podaje SDL tylko wierzchołki danego polecenia (350 → 10 ms/klatkę przy setkach poleceń).
+  `FT` w `build/studio_home` to dowiązanie do `build/karta/minisharpnx/FT` (PowerShell go nie przechodzi, Python tak).
+- E3 [ ] **katalog wszystkich kafli FT** – jak FreeFT (`src/convert.cpp` raz zamienia `.til` → `.tile`; edytor
+  `preloadTiles` + leniwe tekstury `TextureCache`; użytkownik na Switchu robił „lazy-palette”), ale od razu leniwie:
+  narzędzie `EksportKafli` (MiniSharp na PC, czytnik z `sdk/examples/MapaFT/czytnik/FtMapa.cs`) czyta `tiles_0.bos`
+  (29 957 `.til`, 116 MB) → `FT/kafle/<kategoria z folderów FT>/` arkusze 2048² + `iso.json`; spis kategorii; paleta
+  wczytuje kategorię na żądanie. Szacunek ~30–35 arkuszy, 150–200 MB – NAJPIERW policz i pokaż. **Wszystkie klatki
+  animacji** (`<zar>` po pierwszym = animacja; dziś `FtMapa.cs` bierze tylko pierwszy → woda/lawa stoją; FreeFT: jeden
+  wspólny licznik klatek, `Tile::setFrameCounter`) + **rodzaj powierzchni** z `.til` (kroki, super tile). Mapy mają potem
+  wskazywać wspólny katalog (dziś `load` szuka arkuszy w folderze mapy – do zmiany: ścieżki względem katalogu).
+  Na kartę: ZIP-y + `sdk/examples/Rozpakuj`. Dane gry nigdy do repo.
+- E2 [ ] Nowa mapa (nazwa przez swkbd, wspólny katalog), paleta na dole (kategorie + filtr nazw), wstawianie z kolizją
+  i dosuwaniem, usuwanie, cofanie; potem rysowanie prostokątem (podstawa, potem wysokość: wypełnij / meta-blok /
+  zaznacz); zapis ustawień warstw w mapa.json.
+- E4 [ ] grupy + przesłony (edycja, podgląd „co zniknie”) + prefabrykaty (grupa zapisana do ponownego użycia).
 - E5 [ ] „Graj” z edytora (Stop wraca w to samo miejsce), skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`.
-- E6 [ ] super tile (FreeFT `src/editor/tile_group.*`, dane `data/tile_group.xml`: 451 kafli, 53 grupy).
-- Potem: własne zdarzenia w skryptach, mapy proceduralne.
+- E6 [ ] super tile (FreeFT `src/editor/tile_group.*` + `tiles_editor.cpp` `fill`/`fillHoles`: grupa = 8 boków z typem
+  powierzchni; import `data/tile_group.xml`: 451 kafli, 53 grupy, nazwy = nasze ścieżki FT) + edycja grup.
+- E7 [ ] mapy proceduralne (FreeFT nie ma): szum → powierzchnia na polu 6×6 → `fillHoles` brzegi → rozrzut obiektów
+  z kolizją i gęstością → prefabrykaty z E4 połączone ścieżkami (A* z `tests/projects/astar`) → ziarno (seed). W C,
+  „Generuj obszar” w edytorze i `Mapa.Generuj(ziarno, …)` w grze.
+- Potem: własne zdarzenia w skryptach.
 
 **NOTATKA DLA NOWEJ SESJI (2026-12-09 późnym wieczorem) – krok (5) zrobiony na PC, czeka na pomiar na konsoli.**
 - Zrobione: `sdk/examples/EksportFT` → `FT/` (mapy PNG+json, sprajty jako oryginalne `.spr`, WAV), przeglądarka
