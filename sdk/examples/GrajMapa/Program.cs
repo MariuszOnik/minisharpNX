@@ -1,7 +1,7 @@
 // GrajMapa - plik z edytora map (nadpisywany przy "Graj"; usun te linie, zeby zmieniac go po swojemu)
 // Mapa z edytora w grze: start.json (pisze go edytor) mowi, ktora mapa i gdzie zaczyna gracz. Stop = powrot do edytora.
 // Stukniecie = idz tam, dwa szybkie = biegnij. Palcem / galka / krzyzakiem przesuwasz widok, Y = widok na gracza,
-// L / R = zoom.
+// L / R = zoom. Obiekt ze skryptem: stukniecie = podejdz i uzyj, A = uzyj najblizszego.
 using Iso;
 using IsoMapa;
 using System.IO;
@@ -19,7 +19,7 @@ class Start
 
 class Program
 {
-    const string PostacPlik = "FT/sprajty/characters/leathermale.spr";
+    const string PostacPlik = "/sprajty/characters/leathermale.spr";
     static Mapa mapa;
     static Postac gracz;
     static bool sledz = true;
@@ -28,6 +28,7 @@ class Program
     static bool dotyka, ciagne;                 // palec na ekranie; przesuwa widok
     static float startX, startY, poprzX, poprzY;
     static float odStukniecia = 9;
+    static IsoObiekt doUzycia;                  // gracz idzie do tego obiektu
     static Vector3 cel;
     static float celCzas;
 
@@ -35,11 +36,13 @@ class Program
     {
         Start s = JsonSerializer.Deserialize<Start>(File.ReadAllText("start.json"));
         int t0 = Time.Millis();
-        mapa = Mapa.Wczytaj(s.Mapa);
+        mapa = Mapa.Wczytaj(s.Mapa, Skrypty.Nowy);
+        Gra.Mapa = mapa;
         foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
             if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
             {
                 o.Widoczny = false;
+                if (o.Skrypt != null) continue;    // strefa: niewidzialny kafel ze skryptem (PoWejsciu)
                 mapa.Swiat.Remove(o.Cialo);        // i nie laczy ze soba dachow sasiednich domow
             }
         mapa.WczytajObrazy();                      // od razu wszystkie, zeby gra nie stawala w trakcie
@@ -58,9 +61,8 @@ class Program
     // gracz w miejscu do stania najblizej srodka widoku
     static void Gracz(Start s)
     {
-        string plik = null;
-        foreach (string g in new string[] { "../", "sdmc:/minisharpnx/" }) if (plik == null && File.Exists(g + PostacPlik)) plik = g + PostacPlik;
-        if (plik == null) { Napisz("Nie ma postaci " + PostacPlik + " - tylko podglad mapy", 10); return; }
+        string plik = SprajtFT.FolderFT() + PostacPlik;
+        if (!File.Exists(plik)) { Napisz("Nie ma postaci " + PostacPlik + " - tylko podglad mapy", 10); return; }
         Vector3 m = new Vector3(0, 0, 0);
         bool jest = false;
         if (s.Gracz && mapa.Swiat.NaviRegion(new Vector3(s.X, s.Y, s.Z)) >= 0) { m = new Vector3(s.X, s.Y, s.Z); jest = true; }
@@ -74,11 +76,12 @@ class Program
         int t = Time.Millis();
         try { gracz = Postac.Nowa(mapa, plik, m); }
         catch (Exception e) { Napisz("Postac: " + e.Message, 10); return; }
-        gracz.Wez("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
-        gracz.Wez("StandRun");
+        Gra.Gracz = gracz;
+        gracz.Wczytaj("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
+        gracz.Wczytaj("StandRun");
         bool drabiny = false;
         foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
-        if (drabiny) { gracz.Wez("StandClimbup"); gracz.Wez("StandClimbdown"); }
+        if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
         Console.WriteLine("postac " + (Time.Millis() - t) + " ms, miejsce " + m.x + " " + m.y + " " + m.z);
     }
 
@@ -89,8 +92,12 @@ class Program
     {
         bool bieg = odStukniecia < 0.4f;
         odStukniecia = 0;
+        IsoObiekt ob = mapa.Pod(ex, ey, true);
+        if (ob != null) ob.Dotkniety();
         if (gracz == null) return;
         sledz = true;
+        doUzycia = null;
+        if (ob != null) { Podejdz(ob, bieg); return; }
         IsoWorld w = mapa.Swiat;
         float b = gracz.Bok / 2f;
         Vector2 o0 = w.ToScreen(0, 0, 0), o1 = w.ToScreen(b, b, 0);
@@ -113,6 +120,41 @@ class Program
                 }
             }
         Napisz("Tam nie dojde", 1.5f);
+    }
+
+    // idzie do obiektu ze skryptem, a na miejscu go uzywa (PoUzyciu)
+    static void Podejdz(IsoObiekt o, bool bieg)
+    {
+        IsoWorld w = mapa.Swiat;
+        IsoObject c = o.Cialo;
+        int b = gracz.Bok, obszar = w.NaviRegion(gracz.Miejsce);
+        doUzycia = o;
+        if (mapa.Odleglosc(gracz.Miejsce, b, o) <= 2.5f) { gracz.Stoj(); return; }
+        // miejsca dookola obiektu, od najblizszego
+        var m = new List<Vector3>();
+        for (float x = c.X - b - 1; x <= c.X + c.SizeX + 1; x += 1)
+            for (float y = c.Y - b - 1; y <= c.Y + c.SizeY + 1; y += 1)
+                if (x <= c.X - b || x >= c.X + c.SizeX || y <= c.Y - b || y >= c.Y + c.SizeY) m.Add(new Vector3(x, y, c.Z));
+        float gx = gracz.X, gy = gracz.Y;
+        m.Sort((p, q) => ((p.x - gx) * (p.x - gx) + (p.y - gy) * (p.y - gy)).CompareTo((q.x - gx) * (q.x - gx) + (q.y - gy) * (q.y - gy)));
+        for (int dz = 0; dz <= 8; dz += 2)              // podloga na wysokosci obiektu albo nizej (dzwignia na scianie)
+            foreach (Vector3 p in m)
+            {
+                Vector3 q = new Vector3(p.x, p.y, p.z - dz);
+                if (w.NaviRegion(q) != obszar) continue;
+                List<Vector3> d = mapa.Droga(gracz.Miejsce, q);
+                if (d.Count == 0 || mapa.Odleglosc(d[d.Count - 1], b, o) > 2.5f) continue;
+                if (gracz.Idz(q, bieg)) { cel = d[d.Count - 1]; celCzas = 1; return; }
+            }
+        doUzycia = null;
+        Gra.Napisz("Nie dojde tam", 1.5f);
+    }
+
+    static void Uzyj(IsoObiekt o)
+    {
+        doUzycia = null;
+        gracz.PatrzNa(o.Cialo.X + o.Cialo.SizeX / 2, o.Cialo.Y + o.Cialo.SizeY / 2);
+        o.PoUzyciu();
     }
 
     static void Dotyk()
@@ -149,8 +191,21 @@ class Program
         if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (celCzas > 0) celCzas -= Time.Delta();
         if (infoCzas > 0) infoCzas -= Time.Delta();
+        if (Gra.TekstCzas > 0) Gra.TekstCzas -= Time.Delta();
+        mapa.UpdateSkryptow();
         if (gracz == null) return;
         gracz.Update();
+        mapa.Zdarzenia(gracz.Miejsce, gracz.Bok);
+        if (doUzycia != null && !gracz.Idzie)
+        {
+            if (mapa.Odleglosc(gracz.Miejsce, gracz.Bok, doUzycia) <= 2.6f) Uzyj(doUzycia);
+            else doUzycia = null;
+        }
+        if (Input.Pressed(Btn.A) && !gracz.Idzie)
+        {
+            IsoObiekt n = mapa.NajblizszySkrypt(gracz.Miejsce, gracz.Bok, 4);
+            if (n != null) Uzyj(n);
+        }
         mapa.SchowajDach(gracz.Miejsce, gracz.Bok);
         if (sledz)                              // kamera plynnie za graczem
         {
@@ -175,6 +230,14 @@ class Program
             Gfx.Line(p1.x, p1.y, p2.x, p2.y, Color.Yellow, 2);
             Gfx.Line(p2.x, p2.y, p3.x, p3.y, Color.Yellow, 2);
             Gfx.Line(p3.x, p3.y, p0.x, p0.y, Color.Yellow, 2);
+        }
+        if (Gra.TekstCzas > 0)
+        {
+            float tw = Gfx.TextWidth(Gra.Tekst, 28), tx = (Gfx.Width() - tw) / 2, ty = Gfx.Height() - 70;
+            Gfx.Alpha(0.7f);
+            Gfx.Rect(tx - 16, ty - 8, tw + 32, 46, Color.Black);
+            Gfx.Alpha(1);
+            Gfx.Text(tx, ty, Gra.Tekst, Color.White, 28);
         }
         if (infoCzas > 0) Gfx.Text(12, 12, info, Color.Orange, 24);
     }

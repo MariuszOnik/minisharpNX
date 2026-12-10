@@ -393,6 +393,7 @@ void jump_to_error(const char* msg) {
     if (l != msg) {
         std::string name(msg, l - msg);
         while (!name.empty() && name.back() == ' ') name.pop_back();
+        name = name.substr(name.find_last_of('/') + 1);       /* "skrypty/Beczka.cs": a file of a uses.txt folder */
         if (name != base) return;
     } else if (g_run.file != g_path) return;
     int line = atoi(l + 5);
@@ -402,7 +403,8 @@ void jump_to_error(const char* msg) {
 void run_end(const char* error) {
     if (error && *error) {
         char m[1100]; snprintf(m, sizeof m, "%s", error);
-        project_map_error(&g_run.proj, m, sizeof m);
+        int pre = strncmp(m, "runtime error: ", 15) == 0 || strncmp(m, "compile error: ", 15) == 0 ? 15 : 0;
+        project_map_error(&g_run.proj, m + pre, (int)sizeof m - pre);   /* it knows only "line N: ..." */
         out_write("\n"); out_write(m); out_write("\n");
         const char* body = strncmp(m, "runtime error: ", 15) == 0 ? m + 15 : strncmp(m, "compile error: ", 15) == 0 ? m + 15 : m;
         jump_to_error(body);
@@ -476,9 +478,17 @@ void run_file(const std::string& path) {
     else after(1);
 }
 
+bool g_mapBack;                         /* the code of a map's script is open: "<- Mapa" goes back to the map as it was */
+bool g_mapScreen;                       /* Menu -> Edytor mapy (studio_map.cpp) */
+
 void run_start() {
     if (g_path.empty() || running()) return;
     save();
+    if (g_mapBack && g_path.find("/skrypty/") != std::string::npos) {   /* a script of the open map: run that map */
+        g_mapScreen = true;
+        map_editor_play();
+        return;
+    }
     run_file(g_path);
 }
 
@@ -566,7 +576,6 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 
 Osk g_osk;
 bool g_help;
-bool g_mapScreen;                       /* Menu -> Edytor mapy (studio_map.cpp) */
 bool g_isoScreen;                       /* Menu -> Sprajty iso (studio_iso.cpp) */
 bool g_aiScreen;                        /* Menu -> Asystent AI (studio_ai.cpp) */
 std::string g_aiModel;                  /* ai.model in studio.cfg; "" = the default */
@@ -919,7 +928,8 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     }
     if (T("Edytor mapy")) {     /* the map of the open file's folder, or the first one found */
         std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
-        map_editor_open(d, g_cfg->appDir);
+        if (d.size() > 8 && d.compare(d.size() - 8, 8, "/skrypty") == 0) d.resize(d.size() - 8);    /* a map's script: its map */
+        if (!g_mapBack) map_editor_open(d, g_cfg->appDir);
         g_mapScreen = true; g_isoScreen = g_help = g_padScreen = g_aiScreen = false; done();
     }
     if (g_cfg->askText && T("Klaw. systemowa")) {
@@ -970,7 +980,7 @@ void top_line() {
     if (g_lastError && !running() && B("AI: b\xc5\x82\xc4\x85" "d")) { g_aiScreen = true; g_help = false; ai_fix_error(); }
     if (g_aiScreen || g_help || g_isoScreen || g_padScreen || g_mapScreen) {
         if (B("\xe2\x86\x90 Kod")) g_aiScreen = g_help = g_isoScreen = g_padScreen = g_mapScreen = false;
-    }
+    } else if (g_mapBack && B("\xe2\x86\x90 Mapa")) g_mapScreen = true;
     ImGui::SameLine();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (bh - fs) * 0.5f);
     std::string name = g_path.empty() ? "(brak pliku)" : g_path.substr(g_path.find_last_of('/') + 1);
@@ -1009,7 +1019,11 @@ bool frame_ui() {
             ImGui::BeginChild("mapa_box", ImVec2(0, mainH));
             if (!map_editor_ui(g_cfg->askText)) g_mapScreen = false;
             std::string play;
-            if (map_editor_play_request(&play)) run_file(play);     /* "Graj": Stop comes back to this screen */
+            if (map_editor_code_request(&play)) { open_file(play); g_mapScreen = false; g_mapBack = true; g_showOut = false; }
+            if (map_editor_play_request(&play)) {
+                if (g_path.find("/skrypty/") != std::string::npos && modified()) save();   /* the map's script: as Run does */
+                run_file(play);             /* "Graj": Stop comes back to this screen */
+            }
             ImGui::EndChild();
         } else if (g_isoScreen) {
             ImGui::BeginChild("iso_box", ImVec2(0, mainH));

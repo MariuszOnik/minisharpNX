@@ -483,7 +483,12 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
 - E4-auto [x] **dachy znikają same (2026-12-10):** `iso_roof` (iso_sort.c) – to, co wisi nad głową (≥ 6 nad stopami) albo
   z bliska zasłania postać z przodu, i wszystko, co się z tym styka; `IsoWorld.Roof`, `Mapa.SchowajDach(p, bok)`.
   Ręczne grupy (E4) tylko tam, gdzie automat się myli. Do decyzji: szlam / woda (na razie zwykła podłoga).
-- E5 [ ] Skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
+- E5-skrypty [x] **skrypty obiektów i drzwi (2026-12-10, PC; na konsoli jeszcze nie sprawdzone):** panel obiektu „Skrypt”
+  (Drzwi gotowe / klasy z `<mapa>/skrypty/*.cs` / „+ Nowy skrypt” / „Edytuj kod” → kod z „← Mapa”; Run przy skrypcie = „Graj”).
+  „Graj” pisze `GrajMapa/Skrypty.cs` (fabryka) i `uses.txt`. Stuknięcie w obiekt ze skryptem (albo A) = podejdź i `PoUzyciu`;
+  też `PoPodejsciu/PoOdejsciu/PoWejsciu/PoWyjsciu` (IsoMapa); strefa = „Invisible Tile” ze skryptem (nie sprawdzona).
+  Kafle „Drzwi/…” (robi `sdk/examples/EksportDrzwi`) mają skrypt `Drzwi` od razu; otwarcie przelicza graf chodzenia (mission01: 150 ms).
+- E5 [ ] Skrypty, reszta (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
   wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch
   po polach (A* z `tests/projects/astar`), kamera za graczem.

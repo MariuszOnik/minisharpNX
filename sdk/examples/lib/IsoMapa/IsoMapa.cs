@@ -6,7 +6,7 @@
 //   static void Update() { mapa.Update(); }
 //   static void Draw()   { Gfx.Clear(Color.Black); mapa.Rysuj(); }
 //
-// Skrypt to klasa pochodna IsoObiekt (Start, Update, Dotkniety, Rysuj); Skrypty.Nowy to zwykły switch po nazwie:
+// Skrypt to klasa pochodna IsoObiekt (Start, Update, Dotkniety, PoUzyciu, PoPodejsciu, PoWejsciu, Rysuj); Skrypty.Nowy to zwykły switch po nazwie:
 //   static IsoObiekt Nowy(string nazwa) { switch (nazwa) { case "Drzwi": return new Drzwi(); default: return null; } }
 //
 // mapa.json: { "Katalog": "iso.json", "Obiekty": [ { "Obraz": "miasto.png", "Komorka": 7, "X": 3, "Y": 4, "Z": 0,
@@ -113,7 +113,17 @@ public class IsoObiekt
 
     public virtual void Start() { }
     public virtual void Update() { }
-    public virtual void Dotkniety() { }
+    public virtual void Dotkniety() { }     // stuknięcie palcem
+    // zdarzenia z postacią gracza (gra woła Mapa.Zdarzenia co klatkę):
+    public virtual void PoUzyciu() { }      // gracz podszedł i użył
+    public virtual void PoPodejsciu() { }   // gracz podszedł na Zasieg pól (raz)
+    public virtual void PoOdejsciu() { }    // gracz odszedł dalej niż Zasieg
+    public virtual void PoWejsciu() { }     // gracz wszedł w pudełko obiektu (strefa, podłoga)
+    public virtual void PoWyjsciu() { }     // gracz z niego wyszedł
+    public float Zasieg = 6;                // dla PoPodejsciu / PoOdejsciu
+    public bool Blokuje = true;             // czy liczy się do chodzenia (po zmianie: Mapa.Chodzenie jeszcze raz)
+    internal bool blisko, wSrodku;
+    public bool Widac => Widoczny && !schowany;
 
     // własne rysowanie (np. podświetlenie); domyślnie sam sprajt
     public virtual void Rysuj() { RysujSprajt(); }
@@ -280,8 +290,8 @@ public class Mapa
         skryptowe.Remove(o);
     }
 
-    // Start (raz) i Update obiektów ze skryptem; stuknięcie (nie w okno Gui) = Dotkniety najbliższego obiektu ze skryptem
-    public void Update()
+    // sam Start (raz) i Update obiektów ze skryptem, bez stuknięć
+    public void UpdateSkryptow()
     {
         for (int i = 0; i < skryptowe.Count; i++)
         {
@@ -289,6 +299,53 @@ public class Mapa
             if (!o.wystartowal) { o.wystartowal = true; o.Start(); }
             o.Update();
         }
+    }
+
+    // ile pól od postaci (róg p, a x a pól) do obiektu; float.MaxValue = na innym piętrze
+    public float Odleglosc(Vector3 p, int postac, IsoObiekt o)
+    {
+        IsoObject c = o.Cialo;
+        float gora = c.Z + (o.Sprajt != null ? o.Sprajt.SZ : c.SizeZ);
+        if (p.z + 8 <= c.Z || p.z >= gora + 2) return float.MaxValue;
+        float dx = Mathf.Max(c.X - p.x - postac, p.x - c.X - c.SizeX);
+        float dy = Mathf.Max(c.Y - p.y - postac, p.y - c.Y - c.SizeY);
+        float d = Mathf.Max(dx, dy);
+        return d > 0 ? d : 0;
+    }
+
+    // najbliższy obiekt ze skryptem w zasięgu (null = nie ma)
+    public IsoObiekt NajblizszySkrypt(Vector3 p, int postac, float zasieg)
+    {
+        IsoObiekt n = null;
+        foreach (IsoObiekt o in skryptowe)
+        {
+            float d = Odleglosc(p, postac, o);
+            if (!o.Widac || d > zasieg) continue;
+            zasieg = d; n = o;
+        }
+        return n;
+    }
+
+    // PoPodejsciu, PoOdejsciu, PoWejsciu, PoWyjsciu dla gracza stojącego w p; wołać co klatkę
+    public void Zdarzenia(Vector3 p, int postac)
+    {
+        for (int i = 0; i < skryptowe.Count; i++)
+        {
+            IsoObiekt o = skryptowe[i];
+            if (!o.wystartowal) continue;
+            IsoObject c = o.Cialo;
+            float d = Odleglosc(p, postac, o);
+            bool blisko = d <= o.Zasieg;
+            bool wSrodku = d == 0 && p.x + postac > c.X && p.x < c.X + c.SizeX && p.y + postac > c.Y && p.y < c.Y + c.SizeY;
+            if (blisko != o.blisko) { o.blisko = blisko; if (blisko) o.PoPodejsciu(); else o.PoOdejsciu(); }
+            if (wSrodku != o.wSrodku) { o.wSrodku = wSrodku; if (wSrodku) o.PoWejsciu(); else o.PoWyjsciu(); }
+        }
+    }
+
+    // Start (raz) i Update obiektów ze skryptem; stuknięcie (nie w okno Gui) = Dotkniety najbliższego obiektu ze skryptem
+    public void Update()
+    {
+        UpdateSkryptow();
         if (Input.Touched() && !Gui.ZajmujeDotyk())
         {
             IsoObiekt o = Pod(Input.TouchX(), Input.TouchY(), true);
@@ -381,7 +438,7 @@ public class Mapa
         foreach (IsoObiekt o in Obiekty)
         {
             IsoSprajt s = o.Sprajt;
-            if (s == null || o.Skrypt != null) continue;      // obiekty ze skryptem (postacie, drzwi) nie są podłogą
+            if (s == null || (o.Skrypt != null && !o.Blokuje)) continue;      // np. otwarte drzwi
             Swiat.NaviAdd(o.X + s.DX, o.Y + s.DY, o.Z + s.Z, s.SX, s.SY, s.SZ, s.Nazwa);
         }
         Obszary = Swiat.NaviBuild(postac);

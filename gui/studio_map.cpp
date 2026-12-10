@@ -46,6 +46,8 @@ extern "C" {
     extern "C" const char sym[], sym##_end[];
 PLAY_FILE(ms_play_prog, "GrajMapa/Program.cs")
 PLAY_FILE(ms_play_postac, "GrajMapa/Postac.cs")
+PLAY_FILE(ms_play_sprajt, "GrajMapa/SprajtFT.cs")
+PLAY_FILE(ms_play_gra, "GrajMapa/Gra.cs")
 PLAY_FILE(ms_play_ftsprite, "SprajtyFT/czytnik/FtSprite.cs")
 
 namespace {
@@ -71,6 +73,7 @@ struct Img {
 struct Obj {
     int img = -1, spr = -1, id = -1, json = -1;     /* json: the index in "Obiekty" */
     float x = 0, y = 0, z = 0;
+    std::string script;                 /* "Skrypt": the class of the game that runs it; "" = a plain tile */
     bool del = false;                   /* deleted (kept for undo; left out when saving) */
 };
 enum UndoKind { U_MOVE, U_ADD, U_DEL };
@@ -504,7 +507,7 @@ void load(const std::string& dir) {
     if (const JVal* a = g_root.get("Obiekty"))
         for (size_t k = 0; k < a->a.size(); k++) {
             const JVal& j = a->a[k];
-            Obj o; o.json = (int)k;
+            Obj o; o.json = (int)k; o.script = j.str("Skrypt");
             std::string file = j.str("Obraz"), tile = j.str("Kafel");
             if (!tile.empty()) {                /* a tile of the catalogue, by its name */
                 if (find_tile(tile, &o.img, &o.spr)) {
@@ -748,6 +751,8 @@ void save() {
         }
         JVal& j = a->a[o.json];
         set_num(j, "X", o.x); set_num(j, "Y", o.y); set_num(j, "Z", o.z);
+        if (!o.script.empty()) jset(j, "Skrypt", jstr(o.script));
+        else for (size_t q = 0; q < j.o.size(); q++) if (j.o[q].first == "Skrypt") { j.o.erase(j.o.begin() + q); break; }
         auto sh = sheetOf.find({ o.img, o.spr });  /* a catalogue tile: also where the game finds it */
         if (sh != sheetOf.end()) { jset(j, "Obraz", jstr(sh->second.first)); jset(j, "Komorka", jnum(sh->second.second)); }
     }
@@ -824,6 +829,69 @@ void start_new(const std::string& name) {
     if (!g_dirty) open_asked();
 }
 
+/* ---------- scripts of objects ---------- */
+/* a script is a class of the game (": IsoObiekt"); the map's own ones are <map>/skrypty/<Name>.cs, one class a file;
+   the ready ones are in GrajMapa/Gra.cs. "Graj" writes GrajMapa/Skrypty.cs (name -> class) and uses.txt (that folder) */
+const char* const READY_SCRIPTS[] = { "Drzwi" };
+bool g_pickScript, g_newScript;         /* the list of scripts is open; the line for a new one's name */
+char g_scriptName[48];
+std::string g_scriptErr;
+std::string g_codeReq;                  /* a file for Studio's code editor (map_editor_code_request) */
+std::vector<std::string> map_scripts() {
+    std::vector<std::string> r;
+    if (DIR* d = opendir((g_dir + "/skrypty").c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string n = e->d_name;
+            if (n.size() > 3 && lower(n.substr(n.size() - 3)) == ".cs") r.push_back(n.substr(0, n.size() - 3));
+        }
+        closedir(d);
+    }
+    std::sort(r.begin(), r.end());
+    return r;
+}
+std::string script_path(const std::string& n) { return g_dir + "/skrypty/" + n + ".cs"; }
+void set_script(const std::string& n) {
+    if (g_sel < 0 || g_objs[g_sel].script == n) return;
+    g_objs[g_sel].script = n;
+    g_dirty = true;
+    g_status = n.empty() ? "bez skryptu" : "skrypt: " + n;
+}
+/* a new class for the selected object, with the events to fill in */
+bool script_new(std::string n) {
+    while (!n.empty() && n.back() == ' ') n.pop_back();
+    while (!n.empty() && n[0] == ' ') n.erase(0, 1);
+    bool good = !n.empty() && std::isalpha((unsigned char)n[0]);
+    for (char c : n) if (!(std::isalnum((unsigned char)c) || c == '_')) good = false;
+    if (!good) { g_scriptErr = "nazwa: litery (bez polskich), cyfry i _, na poczatku litera"; return false; }
+    n[0] = (char)std::toupper((unsigned char)n[0]);
+    static const char* taken[] = { "Program", "Start", "Gra", "Postac", "Odcinek", "Skrypty", "Mapa", "Drzwi", "AnimFT", "SprajtFT", "OdtwarzaczFT",
+                                   "FtSprite", "FtImage", "FtFrame", "FtAnimation", "FtCollection" };
+    for (const char* t : taken) if (lower(t) == lower(n)) { g_scriptErr = n + ": ta nazwa jest zajeta przez gre"; return false; }
+    std::string p = script_path(n);
+    if (exists(p)) { g_scriptErr = "jest juz skrypt " + n; return false; }
+    MKDIR((g_dir + "/skrypty").c_str());
+    FILE* f = fopen(p.c_str(), "wb");
+    if (!f) { g_scriptErr = "nie umiem zapisac " + p; return false; }
+    fprintf(f, "// Skrypt %s: obiekt mapy z takim skryptem to obiekt tej klasy.\n"
+               "// Gra.Napisz(\"tekst\") - napis na ekranie; Gra.Gracz - postac gracza; Widoczny, X, Y, Z - ten obiekt.\n"
+               "// Niepotrzebne metody mozesz usunac. Sa tez: Start(), Update() (co klatke), PoOdejsciu(), PoWyjsciu().\n"
+               "using IsoMapa;\n\n"
+               "class %s : IsoObiekt\n{\n"
+               "    // gracz stuknal obiekt, podszedl i uzyl go (albo A)\n"
+               "    public override void PoUzyciu()\n    {\n        Gra.Napisz(\"%s: uzyto\");\n    }\n\n"
+               "    // gracz podszedl na 6 pol (Zasieg)\n"
+               "    public override void PoPodejsciu()\n    {\n    }\n\n"
+               "    // gracz wszedl na ten obiekt (strefa: kafel \"Invisible Tile\" z tym skryptem)\n"
+               "    public override void PoWejsciu()\n    {\n    }\n}\n", n.c_str(), n.c_str(), n.c_str());
+    fclose(f);
+    g_scriptErr.clear();
+    set_script(n);
+    g_status = "nowy skrypt " + n + " (Edytuj kod)";
+    return true;
+}
+/* "Drzwi/..." tiles (EksportDrzwi: FT's doors) get the ready script when they are put */
+void tile_script(Obj& o) { if (o.script.empty() && spr_of(o).name.compare(0, 6, "Drzwi/") == 0) o.script = "Drzwi"; }
+
 /* ---------- "Graj": the map in the game ---------- */
 /* the game project next to the programs (GrajMapa/): IsoMapa reads the saved map, the camera starts where the
    editor looks; Stop comes back to the editor as it was. Program.cs is written again while its first line is the
@@ -843,6 +911,21 @@ void play_prepare() {
         play_file(prog, ms_play_prog, ms_play_prog_end);
         play_file(proj + "/Postac.cs", ms_play_postac, ms_play_postac_end);
         play_file(proj + "/FtSprite.cs", ms_play_ftsprite, ms_play_ftsprite_end);
+        play_file(proj + "/SprajtFT.cs", ms_play_sprajt, ms_play_sprajt_end);
+        play_file(proj + "/Gra.cs", ms_play_gra, ms_play_gra_end);
+        std::vector<std::string> ms = map_scripts();
+        std::string src = "// GrajMapa - plik z edytora map (pisany przy kazdym \"Graj\": nazwa skryptu z mapy -> jego klasa)\n"
+                          "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static IsoObiekt Nowy(string nazwa)\n    {\n"
+                          "        switch (nazwa)\n        {\n";
+        for (const char* n : READY_SCRIPTS) src += std::string("            case \"") + n + "\": return new " + n + "();\n";
+        for (const std::string& n : ms) src += "            case \"" + n + "\": return new " + n + "();\n";
+        src += "        }\n        return null;\n    }\n}\n";
+        play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());
+        std::string dir = g_dir;
+        if (dir.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) dir = "../" + dir.substr(g_appDir.size() + 1);
+        std::string uses = "# skrypty mapy (pisze edytor map)\n";
+        if (!ms.empty()) uses += dir + "/skrypty/\n";
+        play_file(proj + "/uses.txt", uses.data(), uses.data() + uses.size());
     }
     /* the map's path from the project's folder (Studio runs the game there) */
     std::string mp = g_dir + "/mapa.json";
@@ -1098,6 +1181,7 @@ void ghost_put() {
         return;
     }
     Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = g_gh.x; o.y = g_gh.y; o.z = g_gh.z;
+    tile_script(o);
     g_objs.push_back(o);
     int i = (int)g_objs.size() - 1;
     put_in_sorter(i, false);
@@ -1322,6 +1406,7 @@ void rect_put() {
     for (const RectCell& c : g_cells) {
         if (c.hit) { hit++; continue; }
         Obj o; o.img = c.img; o.spr = c.spr; o.x = c.x; o.y = c.y; o.z = c.z;
+        tile_script(o);
         g_objs.push_back(o);
         int i = (int)g_objs.size() - 1;
         put_in_sorter(i, false);
@@ -1653,6 +1738,16 @@ void canvas(ImVec2 size) {
             bool dim = !g_allLayers && layer_of(g_objs[i]) < g_layer;
             draw_box(dl, c, b, IM_COL32(120, 220, 255, dim ? 40 : 110), false, 1);
         }
+    for (int i : g_order) {                 /* objects with a script: a red frame and its name */
+        const Obj& o = g_objs[i];
+        if (o.script.empty()) continue;
+        float b[6]; box_of(o, b);
+        draw_box(dl, c, b, IM_COL32(255, 70, 60, 255), false, 2);
+        ImVec2 t = P(c, b[0], b[1], b[2]);
+        float fs = ImGui::GetFontSize() * 0.7f, tw = ImGui::CalcTextSize(o.script.c_str()).x * 0.7f;
+        dl->AddRectFilled(ImVec2(t.x - tw / 2 - 4, t.y + 2), ImVec2(t.x + tw / 2 + 4, t.y + fs + 5), IM_COL32(120, 20, 20, 220), 3);
+        dl->AddText(ImGui::GetFont(), fs, ImVec2(t.x - tw / 2, t.y + 3), IM_COL32(255, 255, 255, 255), o.script.c_str());
+    }
     if (g_naviAgent > 0) {                  /* where a character of that size can stand: green, floors where not: red */
         navi_update();
         if (g_navi) {
@@ -2017,6 +2112,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     }
     if (const char* v = getenv("MS_STUDIO_MAP_LAYER")) { g_allLayers = false; g_layer = atoi(v); }
     if (const char* v = getenv("MS_STUDIO_MAP_ZOOM")) g_zoom = (float)atof(v);
+    if (getenv("MS_STUDIO_MAP_SCRIPTS")) g_pickScript = true;   /* the list of scripts open */
     if (getenv("MS_STUDIO_MAP_SEL")) {
         int best = -1; float bd = 1e30f;
         for (size_t i = 0; i < g_objs.size(); i++) {
@@ -2033,6 +2129,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     }
     /* MS_STUDIO_MAP_CAT = the palette's category (a name from kategorie.json), MS_STUDIO_MAP_PUT = "3,3,5": put those
        tiles of the palette in hand; "p" puts it, "r" = rectangle from here, "<>^v" = D-pad, "+-" = Z, "x" deletes the selected one, "o" lets it go, "u" undoes */
+    if (const char* v = getenv("MS_STUDIO_MAP_NEWSCRIPT")) if (script_new(v)) g_codeReq = script_path(v);   /* with MAP_SEL: a new script and its code */
     if (const char* v = getenv("MS_STUDIO_MAP_CAT")) {
         if (lower(v) == "tereny") choose_category(CAT_TERRAINS);
         else if (lower(v) == "grupy") choose_category(CAT_GROUPS);
@@ -2069,6 +2166,13 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     if (getenv("MS_STUDIO_MAP_PLAY")) { if (g_dirty) save(); play_prepare(); }   /* "Graj" at the start (screenshots) */
 }
 
+bool map_editor_code_request(std::string* path) {
+    if (g_codeReq.empty()) return false;
+    *path = g_codeReq;
+    g_codeReq.clear();
+    return true;
+}
+void map_editor_play() { if (g_dirty) g_askPlay = true; else play_prepare(); }
 bool map_editor_play_request(std::string* program) {
     if (g_playReq.empty()) return false;
     *program = g_playReq;
@@ -2206,6 +2310,37 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         ImGui::PopTextWrapPos();
         ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
         ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
+        /* the object's script */
+        if (Sel(((o.script.empty() ? std::string("Skrypt: brak") : "Skrypt: " + o.script) + (g_pickScript ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickScript, -1)) {
+            g_pickScript = !g_pickScript; g_newScript = false; g_scriptErr.clear();
+        }
+        if (g_pickScript) {
+            ImGui::Indent(16);
+            std::string pick = o.script;
+            if (Sel("(brak)", o.script.empty(), -1)) pick = "";
+            for (const char* n : READY_SCRIPTS) if (Sel((std::string(n) + " (gotowy)").c_str(), o.script == n, -1)) pick = n;
+            for (const std::string& n : map_scripts()) if (Sel((n + "##skr").c_str(), o.script == n, -1)) pick = n;
+            if (pick != o.script) { set_script(pick); g_pickScript = false; }
+            else if (!g_newScript && ImGui::Button("+ Nowy skrypt", ImVec2(-1, big))) {
+                g_scriptErr.clear();
+                if (g_askText) { char t[48] = ""; if (g_askText("Nazwa nowego skryptu", t, sizeof t) && script_new(t)) g_pickScript = false; }
+                else { g_newScript = true; g_scriptName[0] = 0; }
+            }
+            if (g_newScript) {
+                ImGui::TextUnformatted("Nazwa nowego skryptu:");
+                ImGui::SetNextItemWidth(-1);
+                bool enter = ImGui::InputText("##skrypt", g_scriptName, sizeof g_scriptName, ImGuiInputTextFlags_EnterReturnsTrue);
+                if ((ImGui::Button("Utworz##skr", ImVec2(-1, big)) || enter) && script_new(g_scriptName)) g_pickScript = g_newScript = false;
+                if (ImGui::Button("Anuluj##skr", ImVec2(-1, big))) { g_newScript = false; g_scriptErr.clear(); }
+            }
+            if (!g_scriptErr.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.45f, 1));
+                ImGui::TextWrapped("%s", g_scriptErr.c_str());
+                ImGui::PopStyleColor();
+            }
+            ImGui::Unindent(16);
+        }
+        if (!o.script.empty() && exists(script_path(o.script)) && ImGui::Button("Edytuj kod", ImVec2(-1, big))) g_codeReq = script_path(o.script);
         if (!g_allLayers && layer_of(o) > g_layer)
         {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));

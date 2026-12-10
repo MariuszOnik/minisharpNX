@@ -1,0 +1,2 @@
+# czytnik sprajtów FT z przykładu SprajtyFT
+../SprajtyFT/czytnik/

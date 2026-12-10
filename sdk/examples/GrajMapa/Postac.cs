@@ -4,14 +4,6 @@
 using Iso;
 using IsoMapa;
 
-// jedna rozpakowana animacja: obrazek z klatkami i kroki (klatki + zdarzenia)
-class PostacAnim
-{
-    public FtAnimation Anim;
-    public FtCollection Kol;
-    public int Obrazek, Kolumny;
-}
-
 // odcinek drogi: dokad, czy po drabinie, w ktora strone patrzy na drabinie
 class Odcinek
 {
@@ -24,15 +16,9 @@ class Postac : IsoObiekt
 {
     public int Bok = 3;                 // pol na bok (FT: czlowiek 3)
     public float Chod = 10, Bieg = 25, Wspinanie = 6;   // pol na sekunde (chod i bieg jak we FreeFT)
-    public float KlatekNaSekunde = 15;  // tempo animacji FT
     public bool Biegnie;
-    public string Blad = "";
-    FtSprite spr;
-    Dictionary<string, PostacAnim> animy = new Dictionary<string, PostacAnim>();
-    PostacAnim anim;
-    string nazwa = "";
-    int krok, klatka, kierunek;
-    float czas;
+    OdtwarzaczFT odt;
+    int kierunek;
     List<Odcinek> droga = new List<Odcinek>();
     float pudX, pudY;                   // na drabinie postac jest przy szczeblach, a pudelko pole przed nimi
     bool maCel;                         // nowy cel podany na drabinie: rusza po zejsciu z niej
@@ -46,9 +32,9 @@ class Postac : IsoObiekt
         var o = new Postac();
         o.Mapa = mapa;
         o.Skrypt = "Postac";
-        o.spr = FtSprite.Open(plik);
+        o.odt = new OdtwarzaczFT(SprajtFT.Wczytaj(plik));
         o.X = p.x; o.Y = p.y; o.Z = p.z;
-        o.Cialo = mapa.Swiat.Add(0, 0, 0, o.Bok - 0.4f, o.Bok - 0.4f, o.spr.BoxY, true);
+        o.Cialo = mapa.Swiat.Add(0, 0, 0, o.Bok - 0.4f, o.Bok - 0.4f, o.odt.Sprajt.Spr.BoxY, true);
         o.Cialo.Tag = o;
         o.Przestaw();
         o.Graj("StandBreathe");
@@ -58,56 +44,8 @@ class Postac : IsoObiekt
     // pudelko troche mniejsze i wyzej, zeby nie wchodzilo w schodki i sciany (sortowanie tego nie lubi)
     void Przestaw() { Cialo.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f); }
 
-    // ---------- animacje ----------
-    public void Graj(string n)
-    {
-        if (n == nazwa) return;
-        PostacAnim a = Wez(n);
-        if (a == null) return;
-        nazwa = n; anim = a;
-        krok = -1; czas = 0;
-        Nastepny();
-    }
-
-    public PostacAnim Wez(string n)
-    {
-        PostacAnim a;
-        if (animy.TryGetValue(n, out a)) return a;
-        a = null;
-        int nr = -1;
-        for (int i = 0; i < spr.Anims.Count; i++) if (spr.AnimNames[i].ToLower() == n.ToLower()) nr = i;
-        if (nr >= 0)
-        {
-            int t0 = Time.Millis();
-            a = new PostacAnim();
-            a.Anim = spr.Anims[nr];
-            int c = spr.AnimCollections[nr];
-            a.Kol = spr.Decode(c);
-            int w, h;
-            byte[] px = a.Kol.Sheet(4096, out w, out h);
-            a.Obrazek = Gfx.MakeImage(px, w, h);
-            a.Kolumny = Math.Max(1, w / a.Kol.CellW);
-            spr.Forget(c);              // obrazek juz jest, rozpakowane klatki niepotrzebne
-            Console.WriteLine("animacja " + n + ": " + (Time.Millis() - t0) + " ms");
-        }
-        else Console.WriteLine("nie ma animacji " + n);
-        animy[n] = a;
-        return a;
-    }
-
-    void Nastepny()
-    {
-        var kroki = anim.Anim.Steps;
-        for (int straz = 0; straz < kroki.Count + 2; straz++)
-        {
-            krok++;
-            if (krok >= kroki.Count) krok = 0;
-            FtFrame f = kroki[krok];
-            if (!f.IsEvent) { klatka = Math.Min(f.Id, anim.Kol.Frames - 1); return; }
-            if (f.Id == FtFrame.EvRepeat) krok = -1;
-            else if (f.Id == FtFrame.EvJump) krok = f.P0 - 1;
-        }
-    }
+    public void Graj(string n) { odt.Graj(n); }
+    public void Wczytaj(string n) { odt.Sprajt.Wez(n); }       // animacja od razu, zeby gra potem nie stawala
 
     // kierunek sprajta FT: 0 = +Y mapy (w lewo w gore ekranu), dalej co 45 stopni przez +X
     static int Strona(float dx, float dy)
@@ -118,22 +56,17 @@ class Postac : IsoObiekt
 
     public override void Rysuj()
     {
-        if (!Widoczny || anim == null) return;
-        FtCollection k = anim.Kol;
-        int d = kierunek % k.Dirs;
-        int i = d * k.Frames + klatka, r = klatka * k.Dirs + d;
-        // kotwica klatki to najblizszy rog pudelka (X, Y, Z) - w pliku FT: przesuniecie bez odjetego pudelka
-        float kx = spr.OffsetX + 6 * (spr.BoxX - spr.BoxZ) - k.RectL[r] - k.MinX;
-        float ky = spr.OffsetY + 3 * (spr.BoxX + spr.BoxZ) - k.RectT[r] - k.MinY;
-        IsoWorld w = Mapa.Swiat;
-        float s = w.Zoom;
-        float m = (Bok - spr.BoxX) / 2f;        // wezsza postac (2 x 2) na srodku swojego pola
-        Vector2 p = w.ToScreen(X + m, Y + m, Z);
-        Gfx.ImagePart(anim.Obrazek, i % anim.Kolumny * k.CellW, i / anim.Kolumny * k.CellH, k.CellW, k.CellH,
-                      p.x - kx * s, p.y - ky * s, s);
+        if (!Widac) return;
+        float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
+        odt.Rysuj(Mapa.Swiat, X + m, Y + m, Z, kierunek);
     }
 
+    // odwraca sie w strone punktu mapy
+    public void PatrzNa(float x, float y) { kierunek = Strona(x - X - Bok / 2f, y - Y - Bok / 2f); }
+
     // ---------- chodzenie ----------
+    public void Stoj() { if (droga.Count == 0 || !droga[0].Stala) droga.Clear(); }
+
     // idzie do celu; false = nie dojdzie (zostaje tam, gdzie jest)
     public bool Idz(Vector3 cel, bool bieg)
     {
@@ -192,8 +125,7 @@ class Postac : IsoObiekt
         for (int straz = 0; straz < 8 && zostalo > 0 && droga.Count > 0; straz++) zostalo = Krok(droga[0], zostalo);
         if (droga.Count == 0) Graj("StandBreathe");
         Przestaw();
-        czas += dt;
-        while (czas >= 1 / KlatekNaSekunde) { czas -= 1 / KlatekNaSekunde; Nastepny(); }
+        odt.Update(dt);
     }
 
     // ruch do konca odcinka; zwraca czas, ktory zostal po dojsciu

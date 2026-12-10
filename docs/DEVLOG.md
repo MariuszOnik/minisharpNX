@@ -415,3 +415,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-10: Gracz w „Graj”: postać FT chodzi i biega po stuknięciu (A*), wspina się po drabinach, kamera za nią; pliki gry w `sdk/examples/GrajMapa`, wbudowane w Studio (`.incbin`).
 - 2026-12-10: „Graj” bez przycięć przy przewijaniu: obrazki mapy i animacje wczytane na starcie (`Mapa.WczytajObrazy`), rysowanie kafli bez śmieci dla GC (mission04 na PC: najdłuższa klatka 523 → 7 ms); chód 10 i bieg 25 pól/s jak we FreeFT.
 - 2026-12-10: Znacznik startu gracza w edytorze (mapa.json `Start`) i automat dachów w grze (`iso_roof`, `Mapa.SchowajDach`): dach nad postacią znika z całym piętrem, po wyjściu wraca.
+- 2026-12-10: Skrypty w edytorze map: wybór i tworzenie skryptu obiektu, „Graj” je uruchamia (stuknięcie = podejdź i użyj); pierwszy gotowy: `Drzwi` z animacją FT; błąd w skrypcie pokazuje plik i linię.
