@@ -1,4 +1,6 @@
-/* MiniSharpNX Studio - the map editor, prototype E1; see studio_map.h. */
+/* MiniSharpNX Studio - the map editor, prototypes E1 (view, move) and E2 (the tile catalogue: palette, insert,
+   delete); see studio_map.h. The catalogue (FT/kafle next to the programs, made by sdk/examples/EksportKafli) is
+   read a category at a time; a tile put from it is written to mapa.json by its FT name: {"Kafel": "...", X, Y, Z}. */
 #include "studio_map.h"
 #include "json_mini.h"
 #include "touch.h"
@@ -14,6 +16,7 @@
 #include <cstring>
 #include <cstdint>
 #include <cstdarg>
+#include <cctype>
 #include <dirent.h>
 #include <sys/stat.h>
 extern "C" {
@@ -30,7 +33,8 @@ struct Spr {
     bool invisible = false;             /* FT "Invisible Tile": the editor's blockers */
 };
 struct Img {
-    std::string file;
+    std::string file, path;             /* path: where it is read from (catalogue sheets are not in the map's folder) */
+    bool cat = false;                   /* a sheet of the tile catalogue */
     int cw = 0, ch = 0, w = 0, h = 0;
     float scale = 1;
     std::vector<Spr> spr;
@@ -40,8 +44,12 @@ struct Img {
 struct Obj {
     int img = -1, spr = -1, id = -1, json = -1;     /* json: the index in "Obiekty" */
     float x = 0, y = 0, z = 0;
+    bool del = false;                   /* deleted (kept for undo; left out when saving) */
 };
-struct Undo { int obj; float x, y, z; };
+enum UndoKind { U_MOVE, U_ADD, U_DEL };
+struct Undo { int obj; float x, y, z; int kind = U_MOVE; };
+/* the tile catalogue: categories from kategorie.json; a category's sheets are added to g_imgs when first needed */
+struct Cat { std::string name; int tiles = 0, sheets = 0; bool loaded = false; int img0 = -1, nimg = 0; };
 
 enum View { V_SPRITES, V_BOXES, V_BOTH };
 enum Step { S_SPRITE, S_GRID, S_ONE };
@@ -71,6 +79,14 @@ std::string g_askOpen;                  /* a map to open after the question abou
 bool g_dragging, g_touchPan; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;   /* touchPan: the finger only moves the view */
 int g_padDx, g_padDy;
 bool g_pickMap;                         /* the list of maps shown instead of the view */
+std::vector<Cat> g_cats;
+std::string g_catDir;                   /* FT/kafle */
+int g_cat = -1;                         /* the category in the palette */
+bool g_pickCat;                         /* the list of categories shown instead of the view */
+std::map<std::string, std::pair<int, int>> g_byName;     /* catalogue tile name (lower case) -> image, sprite */
+std::vector<std::pair<int, int>> g_pal;                  /* the palette: image, sprite */
+std::map<int, JVal> g_stash;            /* mapa.json entries of deleted objects (back if the delete is undone) */
+const float GRID = 6;                   /* FT: floors 6 x 6 */
 
 bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 bool exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0; }
@@ -141,6 +157,8 @@ void put_in_sorter(int i, bool moving) {
 void free_all() {
     for (Img& i : g_imgs) if (i.tex) SDL_DestroyTexture(i.tex);
     g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
+    for (Cat& c : g_cats) { c.loaded = false; c.img0 = -1; c.nimg = 0; }   /* its sheets were in g_imgs */
+    g_byName.clear(); g_pal.clear(); g_stash.clear();
     g_sel = -1; g_dirty = false;
     if (g_iso) iso_clear(g_iso);
 }
@@ -148,8 +166,105 @@ void free_all() {
 void center_view() {
     if (g_objs.empty()) { g_panX = g_panY = 0; return; }
     double sx = 0, sy = 0;
-    for (const Obj& o : g_objs) { float x, y; iso_to_screen(g_iso, o.x, o.y, o.z, &x, &y); sx += x; sy += y; }
+    for (const Obj& o : g_objs) { float x, y; iso_to_screen(g_iso, o.x, o.y, o.z, &x, &y); sx += x; sy += y; }   /* deleted too: only at load */
     g_panX = (float)(sx / g_objs.size()); g_panY = (float)(sy / g_objs.size());
+}
+
+std::string lower(std::string t) { for (char& c : t) c = (char)std::tolower((unsigned char)c); return t; }
+
+/* the images and sprites of an iso.json ("Obrazy"), read from folder dir, added to g_imgs; textures made at once */
+void add_sheets(const JVal& meta, const std::string& dir, bool cat) {
+    if (const JVal* a = meta.get("Obrazy"))
+        for (const JVal& o : a->a) {
+            Img im;
+            im.file = o.str("Plik"); im.path = dir + "/" + im.file; im.cat = cat;
+            im.cw = (int)o.num("KomorkaSzer", 0); im.ch = (int)o.num("KomorkaWys", 0);
+            im.scale = (float)o.num("Skala", 1);
+            if (im.scale <= 0) im.scale = 1;
+            if (const JVal* ss = o.get("Sprajty"))
+                for (const JVal& s : ss->a) {
+                    Spr p;
+                    p.cell = (int)s.num("Komorka", 0); p.name = s.str("Nazwa");
+                    p.ax = (float)s.num("KotwicaX", 0); p.ay = (float)s.num("KotwicaY", 0);
+                    p.dx = (float)s.num("DX", 0); p.dy = (float)s.num("DY", 0); p.z = (float)s.num("Z", 0);
+                    p.sx = (float)s.num("SX", 1); p.sy = (float)s.num("SY", 1); p.sz = (float)s.num("SZ", 1);
+                    p.px = (int)s.num("PX", 0); p.py = (int)s.num("PY", 0); p.pw = (int)s.num("PW", 0); p.ph = (int)s.num("PH", 0);
+                    p.invisible = p.name.find("Invisible") != std::string::npos;
+                    im.byCell[p.cell] = (int)im.spr.size();
+                    im.spr.push_back(p);
+                }
+            const char* why = nullptr;
+            unsigned char* px = image_load_file(im.path.c_str(), &im.w, &im.h, &why);
+            if (px && g_ren) {
+                im.tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, im.w, im.h);
+                if (im.tex) {
+                    SDL_UpdateTexture(im.tex, nullptr, px, im.w * 4);
+                    SDL_SetTextureBlendMode(im.tex, SDL_BLENDMODE_BLEND);
+                }
+            }
+            mlog("   %s: sprajtow %d, obraz %dx%d %s, tekstura %s %s", im.path.c_str(), (int)im.spr.size(), im.w, im.h,
+                 px ? "ok" : (why ? why : "BLAD"), im.tex ? "ok" : "BRAK", im.tex ? "" : SDL_GetError());
+            if (px) image_free_pixels(px);
+            if (im.cw <= 0) im.cw = std::max(1, im.w);
+            if (im.ch <= 0) im.ch = std::max(1, im.h);
+            g_imgs.push_back(im);
+        }
+}
+
+/* ---------- the tile catalogue ---------- */
+void read_categories() {
+    g_cats.clear();
+    g_catDir = g_appDir + "/FT/kafle";
+    JVal j;
+    if (!json_parse(read_all(g_catDir + "/kategorie.json"), j) || j.t != 3) { mlog("   katalog kafli: brak %s/kategorie.json", g_catDir.c_str()); return; }
+    for (const JVal& c : j.a) {
+        Cat k; k.name = c.str("Nazwa"); k.tiles = (int)c.num("Kafli", 0); k.sheets = (int)c.num("Arkuszy", 0);
+        if (!k.name.empty()) g_cats.push_back(k);
+    }
+    mlog("   katalog kafli: %d kategorii", (int)g_cats.size());
+}
+void load_category(int c) {
+    if (c < 0 || c >= (int)g_cats.size() || g_cats[c].loaded) return;
+    Cat& k = g_cats[c];
+    std::string dir = g_catDir + "/" + k.name;
+    JVal meta;
+    k.loaded = true;
+    if (!json_parse(read_all(dir + "/iso.json"), meta) || meta.t != 4) { mlog("   kategoria %s: BLAD iso.json", k.name.c_str()); return; }
+    Uint32 t0 = SDL_GetTicks();
+    k.img0 = (int)g_imgs.size();
+    add_sheets(meta, dir, true);
+    k.nimg = (int)g_imgs.size() - k.img0;
+    for (int i = k.img0; i < k.img0 + k.nimg; i++)
+        for (size_t s = 0; s < g_imgs[i].spr.size(); s++) g_byName[lower(g_imgs[i].spr[s].name)] = { i, (int)s };
+    mlog("   kategoria %s: %d arkuszy, %u ms", k.name.c_str(), k.nimg, SDL_GetTicks() - t0);
+}
+/* the category of an FT tile name, as EksportKafli makes it: the first two folders ("Inne" = none) */
+int category_of(const std::string& name) {
+    std::vector<std::string> part;
+    size_t a = 0, b;
+    while ((b = name.find('/', a)) != std::string::npos) { part.push_back(name.substr(a, b - a)); a = b + 1; }
+    std::string c = part.empty() ? "Inne" : part.size() == 1 ? part[0] : part[0] + "/" + part[1];
+    c = lower(c);
+    for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == c) return (int)i;
+    return -1;
+}
+bool find_tile(const std::string& name, int* img, int* spr) {
+    load_category(category_of(name));
+    auto it = g_byName.find(lower(name));
+    if (it == g_byName.end()) return false;
+    *img = it->second.first; *spr = it->second.second;
+    return true;
+}
+void choose_category(int c) {
+    g_cat = c;
+    g_pal.clear();
+    if (c < 0) return;
+    load_category(c);
+    const Cat& k = g_cats[c];
+    for (int i = k.img0; i >= 0 && i < k.img0 + k.nimg; i++)
+        for (size_t s = 0; s < g_imgs[i].spr.size(); s++) g_pal.push_back({ i, (int)s });
+    std::sort(g_pal.begin(), g_pal.end(), [](const std::pair<int, int>& a, const std::pair<int, int>& b) {
+        return g_imgs[a.first].spr[a.second].cell < g_imgs[b.first].spr[b.second].cell; });
 }
 
 void load(const std::string& dir) {
@@ -175,47 +290,22 @@ void load(const std::string& dir) {
     if (g_ratio <= 0) g_ratio = 0.5f;
     if (g_angle == 0) g_angle = 45;
     iso_setup(g_iso, g_tile, g_ratio, g_angle, g_unitZ);
-    if (const JVal* a = meta.get("Obrazy"))
-        for (const JVal& o : a->a) {
-            Img im;
-            im.file = o.str("Plik");
-            im.cw = (int)o.num("KomorkaSzer", 0); im.ch = (int)o.num("KomorkaWys", 0);
-            im.scale = (float)o.num("Skala", 1);
-            if (im.scale <= 0) im.scale = 1;
-            if (const JVal* ss = o.get("Sprajty"))
-                for (const JVal& s : ss->a) {
-                    Spr p;
-                    p.cell = (int)s.num("Komorka", 0); p.name = s.str("Nazwa");
-                    p.ax = (float)s.num("KotwicaX", 0); p.ay = (float)s.num("KotwicaY", 0);
-                    p.dx = (float)s.num("DX", 0); p.dy = (float)s.num("DY", 0); p.z = (float)s.num("Z", 0);
-                    p.sx = (float)s.num("SX", 1); p.sy = (float)s.num("SY", 1); p.sz = (float)s.num("SZ", 1);
-                    p.px = (int)s.num("PX", 0); p.py = (int)s.num("PY", 0); p.pw = (int)s.num("PW", 0); p.ph = (int)s.num("PH", 0);
-                    p.invisible = p.name.find("Invisible") != std::string::npos;
-                    im.byCell[p.cell] = (int)im.spr.size();
-                    im.spr.push_back(p);
-                }
-            const char* why = nullptr;
-            unsigned char* px = image_load_file((dir + "/" + im.file).c_str(), &im.w, &im.h, &why);
-            if (px && g_ren) {
-                im.tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, im.w, im.h);
-                if (im.tex) {
-                    SDL_UpdateTexture(im.tex, nullptr, px, im.w * 4);
-                    SDL_SetTextureBlendMode(im.tex, SDL_BLENDMODE_BLEND);
-                }
-            }
-            mlog("   %s: sprajtow %d, obraz %dx%d %s, tekstura %s %s", im.file.c_str(), (int)im.spr.size(), im.w, im.h,
-                 px ? "ok" : (why ? why : "BLAD"), im.tex ? "ok" : "BRAK", im.tex ? "" : SDL_GetError());
-            if (px) image_free_pixels(px);
-            if (im.cw <= 0) im.cw = std::max(1, im.w);
-            if (im.ch <= 0) im.ch = std::max(1, im.h);
-            g_imgs.push_back(im);
-        }
+    add_sheets(meta, dir, false);
     int skipped = 0;
     if (const JVal* a = g_root.get("Obiekty"))
         for (size_t k = 0; k < a->a.size(); k++) {
             const JVal& j = a->a[k];
             Obj o; o.json = (int)k;
-            std::string file = j.str("Obraz");
+            std::string file = j.str("Obraz"), tile = j.str("Kafel");
+            if (!tile.empty()) {                /* a tile of the catalogue, by its name */
+                if (!find_tile(tile, &o.img, &o.spr)) {
+                    if (skipped < 5) mlog("   pominiety %d: Kafel '%s' (nie ma w katalogu)", (int)k, tile.c_str());
+                    skipped++; continue;
+                }
+                o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
+                g_objs.push_back(o);
+                continue;
+            }
             for (size_t i = 0; i < g_imgs.size(); i++) if (g_imgs[i].file == file) o.img = (int)i;
             if (o.img >= 0) {
                 auto it = g_imgs[o.img].byCell.find((int)j.num("Komorka", 0));
@@ -273,11 +363,42 @@ void set_num(JVal& o, const char* k, float v) {
 void save() {
     JVal* a = nullptr;
     for (auto& p : g_root.o) if (p.first == "Obiekty") a = &p.second;
-    if (!a) return;
-    for (const Obj& o : g_objs) {
+    if (!a) { JVal n; n.t = 3; g_root.o.push_back({ "Obiekty", n }); a = &g_root.o.back().second; }
+    /* new objects get an entry (a catalogue tile by name, others by image and cell), deleted ones are left out */
+    std::vector<char> drop(a->a.size(), 0);
+    for (size_t i = 0; i < g_objs.size(); i++) {
+        Obj& o = g_objs[i];
+        if (o.del) { if (o.json >= 0) drop[o.json] = 1; continue; }
+        if (o.json < 0) {
+            JVal j;
+            auto st = g_stash.find((int)i);
+            if (st != g_stash.end()) { j = st->second; g_stash.erase(st); }
+            else {
+                j.t = 4;
+                const Img& im = g_imgs[o.img];
+                JVal v; v.t = 2;
+                if (im.cat) { v.s = im.spr[o.spr].name; j.o.push_back({ "Kafel", v }); }
+                else {
+                    v.s = im.file; j.o.push_back({ "Obraz", v });
+                    JVal c; c.t = 1; c.n = im.spr[o.spr].cell; j.o.push_back({ "Komorka", c });
+                }
+            }
+            o.json = (int)a->a.size();
+            a->a.push_back(j); drop.push_back(0);
+        }
         JVal& j = a->a[o.json];
         set_num(j, "X", o.x); set_num(j, "Y", o.y); set_num(j, "Z", o.z);
     }
+    std::vector<int> to(a->a.size(), -1);
+    std::vector<JVal> kept;
+    for (size_t k = 0; k < a->a.size(); k++) if (!drop[k]) { to[k] = (int)kept.size(); kept.push_back(a->a[k]); }
+    for (size_t i = 0; i < g_objs.size(); i++) {
+        Obj& o = g_objs[i];
+        if (o.json < 0) continue;
+        if (o.del) g_stash[(int)i] = a->a[o.json];
+        o.json = to[o.json];
+    }
+    a->a.swap(kept);
     std::string out;
     write_val(out, g_root);
     std::string p = g_dir + "/mapa.json";
@@ -303,7 +424,7 @@ float try_move(int i, int axis, float d) {
     if (d < 0) path[axis] += d;
     path[axis + 3] += std::fabs(d);
     for (size_t k = 0; k < g_objs.size(); k++) {
-        if ((int)k == i || (!g_showInvisible && spr_of(g_objs[k]).invisible)) continue;   /* hidden layers still block */
+        if ((int)k == i || g_objs[k].del || (!g_showInvisible && spr_of(g_objs[k]).invisible)) continue;   /* hidden layers still block */
         float c[6]; box_of(g_objs[k], c);
         if (overlap(path, c) && !overlap(b0, c)) near.push_back((int)k);
     }
@@ -375,10 +496,81 @@ void pad_to_axis(int dx, int dy, int* axis, int* dir) {
     else { *axis = 1; *dir = dY > 0 ? 1 : -1; }
 }
 
+void remove_obj(int i) {
+    Obj& o = g_objs[i];
+    if (g_sel == i) select(-1);
+    if (o.id >= 0) { iso_remove(g_iso, o.id); if (o.id < (int)g_ofId.size()) g_ofId[o.id] = -1; o.id = -1; }
+    o.del = true;
+    if (g_blocker == i) g_blocker = -1;
+    g_dirty = true;
+}
+void delete_sel() {
+    if (g_sel < 0) return;
+    int i = g_sel;
+    const Obj& o = g_objs[i];
+    g_undo.push_back({ i, o.x, o.y, o.z, U_DEL });
+    remove_obj(i);
+    g_status = "usuniete (Cofnij przywraca)";
+}
+
+/* where a standing box at x, y begins: on the flat boxes (floors, SZ <= 1) near the ground under it, else the ground */
+float floor_top(const float b[6]) {
+    float z = g_base;
+    for (const Obj& o : g_objs) {
+        if (o.del) continue;
+        float c[6]; box_of(o, c);
+        if (c[5] > 1 || c[2] < g_base - 1 || c[2] > g_base + 2) continue;
+        if (b[0] < c[0] + c[3] && c[0] < b[0] + b[3] && b[1] < c[1] + c[4] && c[1] < b[1] + b[4]) z = std::max(z, c[2] + c[5]);
+    }
+    return z;
+}
+/* a free place for box b near its x, y: rings of GRID around it, the nearest first (b is moved there); onFloor = put
+   on the floor there (also a flat tile: on a map covered with floors it lies on them, in sight, not far away) */
+bool free_place(float b[6], bool onFloor) {
+    float x0 = b[0], y0 = b[1];
+    for (int r = 0; r <= 30; r++)
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                b[0] = x0 + dx * GRID; b[1] = y0 + dy * GRID;
+                if (onFloor) b[2] = floor_top(b);
+                bool hit = false;
+                if (g_collide)
+                    for (const Obj& o : g_objs) {
+                        if (o.del) continue;
+                        float c[6]; box_of(o, c);
+                        if (overlap(b, c)) { hit = true; break; }
+                    }
+                if (!hit) return true;
+            }
+    return false;
+}
+/* puts a tile of the palette in the middle of the view, on the ground and on the grid (or the nearest free place) */
+void insert_tile(int img, int spr) {
+    const Spr& s = g_imgs[img].spr[spr];
+    float x, y;
+    iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
+    Obj o; o.img = img; o.spr = spr;
+    o.x = std::round(x / GRID) * GRID; o.y = std::round(y / GRID) * GRID; o.z = g_base - s.z;
+    float b[6]; box_of(o, b);
+    if (!free_place(b, true)) { g_status = "brak wolnego miejsca w poblizu"; return; }
+    o.x = b[0] - s.dx; o.y = b[1] - s.dy; o.z = b[2] - s.z;
+    g_objs.push_back(o);
+    int i = (int)g_objs.size() - 1;
+    g_undo.push_back({ i, o.x, o.y, o.z, U_ADD });
+    select(-1);
+    select(i);                          /* in hand: the D-pad moves it */
+    g_dirty = true;
+    g_status = "wstawiono: " + s.name.substr(s.name.find_last_of('/') + 1);
+    mlog("   wstaw %s: srodek %.1f %.1f -> %.1f %.1f %.1f", s.name.c_str(), x, y, o.x, o.y, o.z);
+}
+
 void undo() {
     if (g_undo.empty()) return;
     Undo u = g_undo.back(); g_undo.pop_back();
     Obj& o = g_objs[u.obj];
+    if (u.kind == U_ADD) { remove_obj(u.obj); return; }
+    if (u.kind == U_DEL) { o.del = false; put_in_sorter(u.obj, false); g_dirty = true; return; }
     o.x = u.x; o.y = u.y; o.z = u.z;
     float b[6]; box_of(o, b);
     iso_move(g_iso, o.id, b[0], b[1], b[2]);
@@ -617,6 +809,65 @@ void map_list() {
     ImGui::EndChild();
 }
 
+/* the categories of the catalogue in the view's place: a tap shows that one in the palette */
+void category_list() {
+    ImGui::BeginChild("kategorie_lista", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    touch_scroll();
+    float h = ImGui::GetFrameHeight() * 1.5f;
+    for (size_t i = 0; i < g_cats.size(); i++) {
+        char t[200];
+        snprintf(t, sizeof t, "%s   (%d kafli, %d ark.)", g_cats[i].name.c_str(), g_cats[i].tiles, g_cats[i].sheets);
+        if (ImGui::Selectable(t, (int)i == g_cat, 0, ImVec2(0, h))) { choose_category((int)i); g_pickCat = false; }
+    }
+    ImGui::EndChild();
+}
+
+float thumb_size() { return ImGui::GetFontSize() * 2.6f; }
+float strip_height() { return thumb_size() + ImGui::GetStyle().ScrollbarSize + ImGui::GetStyle().WindowPadding.y * 2 + 4; }
+float palette_height() { return ImGui::GetFrameHeight() * 1.4f + strip_height() + ImGui::GetStyle().ItemSpacing.y; }
+
+/* the palette under the view: the category (a list in the view's place) and its tiles in a strip moved by a finger;
+   a tap puts the tile in the middle of the view; only the cells in sight are drawn (a category has up to 3500) */
+void palette() {
+    float big = ImGui::GetFrameHeight() * 1.4f, thumb = thumb_size(), cell = thumb + 6;
+    if (g_cats.empty()) { ImGui::TextDisabled("Brak katalogu kafli: %s/kategorie.json (EksportKafli)", g_catDir.c_str()); return; }
+    std::string lab = "Kategoria: " + (g_cat >= 0 ? g_cats[g_cat].name : std::string("(wybierz)")) + (g_pickCat ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc");
+    if (ImGui::Button(lab.c_str(), ImVec2(-1, big))) g_pickCat = !g_pickCat;
+    ImGui::BeginChild("paleta", ImVec2(0, strip_height()), ImGuiChildFlags_Borders,
+                      ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    touch_scroll(true);
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0)     /* PC: the wheel moves the strip sideways */
+        ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * thumb * 3);
+    if (g_cat < 0) ImGui::TextDisabled("Wybierz kategorie, potem stuknij kafel: stanie na srodku widoku.");
+    else {
+        if (g_pal.empty()) choose_category(g_cat);      /* after a map change (free_all emptied it) */
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        float y0 = ImGui::GetCursorPosY(), sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth();
+        int n = (int)g_pal.size(), first = std::max(0, (int)(sx / cell) - 1), last = std::min(n, (int)((sx + vw) / cell) + 2);
+        for (int i = first; i < last; i++) {
+            const Img& im = g_imgs[g_pal[i].first];
+            const Spr& sp = im.spr[g_pal[i].second];
+            ImGui::SetCursorPos(ImVec2(i * cell, y0));
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("t", ImVec2(thumb, thumb))) insert_tile(g_pal[i].first, g_pal[i].second);
+            bool hov = ImGui::IsItemHovered();
+            ImGui::PopID();
+            ImVec2 a = ImGui::GetItemRectMin();
+            dl->AddRectFilled(a, ImVec2(a.x + thumb, a.y + thumb), hov ? IM_COL32(70, 80, 100, 255) : IM_COL32(40, 42, 50, 255), 4);
+            if (im.tex && sp.pw > 0) {
+                float k = std::min(1.5f, std::min((thumb - 4) / sp.pw, (thumb - 4) / sp.ph));
+                float w = sp.pw * k, h = sp.ph * k;
+                ImVec2 p(a.x + (thumb - w) * 0.5f, a.y + (thumb - h) * 0.5f);
+                dl->AddImage((ImTextureID)(intptr_t)im.tex, p, ImVec2(p.x + w, p.y + h),
+                             ImVec2((float)sp.px / im.w, (float)sp.py / im.h), ImVec2((float)(sp.px + sp.pw) / im.w, (float)(sp.py + sp.ph) / im.h));
+            }
+        }
+        ImGui::SetCursorPos(ImVec2(n * cell, y0));
+        ImGui::Dummy(ImVec2(1, thumb));
+    }
+    ImGui::EndChild();
+}
+
 } // namespace
 
 void map_editor_init(SDL_Renderer* ren) {
@@ -626,6 +877,7 @@ void map_editor_init(SDL_Renderer* ren) {
 
 void map_editor_open(const std::string& folder, const std::string& appDir) {
     g_appDir = appDir;
+    read_categories();
     g_maps.clear();
     find_maps(appDir, 0);
     std::string start = folder;
@@ -642,7 +894,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
         int best = -1; float bd = 1e30f;
         for (size_t i = 0; i < g_objs.size(); i++) {
             const Obj& o = g_objs[i];
-            if (hidden(o) || spr_of(o).sz < 4) continue;             /* something standing, not a floor */
+            if (o.del || hidden(o) || spr_of(o).sz < 4) continue;    /* something standing, not a floor */
             float sx, sy; iso_to_screen(g_iso, o.x, o.y, o.z, &sx, &sy);
             float d = (sx - g_panX) * (sx - g_panX) + (sy - g_panY) * (sy - g_panY);
             if (d < bd) { bd = d; best = (int)i; }
@@ -652,6 +904,19 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
             for (const char* p = mv; *p; p++)
                 map_editor_pad(*p == 'r' ? 1 : *p == 'l' ? -1 : 0, *p == 'd' ? 1 : *p == 'u' ? -1 : 0);
     }
+    /* MS_STUDIO_MAP_CAT = the palette's category (a name from kategorie.json), MS_STUDIO_MAP_PUT = "3,3,5": put those
+       tiles of the palette (each in the middle of the view or the nearest free place); "x" deletes, "u" undoes */
+    if (const char* v = getenv("MS_STUDIO_MAP_CAT"))
+        for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == lower(v)) choose_category((int)i);
+    if (const char* v = getenv("MS_STUDIO_MAP_PUT"))
+        for (const char* p = v; *p;) {         /* x = delete the selected one, u = undo */
+            int k = atoi(p);
+            if (*p == 'x') delete_sel();
+            else if (*p == 'u') undo();
+            else if (k >= 0 && k < (int)g_pal.size()) insert_tile(g_pal[k].first, g_pal[k].second);
+            while (*p && *p != ',') p++;
+            if (*p) p++;
+        }
     /* MS_STUDIO_MAP_THEN = save this map and open that one (the path of a user on the console) */
     if (const char* t = getenv("MS_STUDIO_MAP_THEN")) {
         if (getenv("MS_STUDIO_MAP_SAVE")) save();
@@ -682,13 +947,19 @@ bool map_editor_ui() {
         if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) move_sel(2, 1);
         if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) move_sel(2, -1);
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) select(-1);
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_sel();
         if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
     }
 
     ImGui::BeginChild("mapa_widok", ImVec2(avail.x - stripW - sp, avail.y));
     if (g_pickMap) map_list();
-    else if (g_objs.empty()) ImGui::TextWrapped("%s", g_status.c_str());
-    else canvas(ImGui::GetContentRegionAvail());
+    else if (g_pickCat) category_list();
+    else if (g_root.t != 4) ImGui::TextWrapped("%s", g_status.c_str());
+    else {
+        ImVec2 v = ImGui::GetContentRegionAvail();
+        canvas(ImVec2(v.x, std::max(100.0f, v.y - palette_height() - ImGui::GetStyle().ItemSpacing.y)));
+        palette();
+    }
     ImGui::EndChild();
     ImGui::SameLine();
 
@@ -753,7 +1024,9 @@ bool map_editor_ui() {
         if (ImGui::Button("Z -", ImVec2(w2, big))) move_sel(2, -1);
         ImGui::SameLine();
         if (ImGui::Button("Z +", ImVec2(w2, big))) move_sel(2, 1);
-        if (ImGui::Button("Odznacz", ImVec2(-1, big))) select(-1);
+        if (ImGui::Button("Odznacz", ImVec2(w2, big))) select(-1);
+        ImGui::SameLine();
+        if (ImGui::Button("Usun", ImVec2(w2, big))) delete_sel();
     } else {
         ImGui::Separator();
         ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc. Przeciagnij = przesun widok.");

@@ -290,7 +290,7 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   połączonych obiektów od klikniętego kafla, znika, gdy postać pod nią) – nie stała wysokość warstwy; podziemie = osobna
   mapa albo ujemne warstwy. Krzyżak obrócony o 45° (↑ = +X), kompas w rogu.
 - **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
-  NASTĘPNY KROK = E2** (paleta z katalogu + wstawianie) i w nim: animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
+  NASTĘPNY KROK = E2** (prototyp palety + wstawiania zrobiony, czeka na test na konsoli) i w nim: animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →
   `sdmc:/minisharpnx/Rozpakuj/`, uruchomić Rozpakuj → `sdmc:/minisharpnx/FT/kafle/`.
 - E1 [x] PC i konsola (2026-12-10, sprawdzone: 60 kl/s, sort 1,7–2 ms na konsoli). Jest: wczytanie mapa.json + katalogu,
@@ -326,7 +326,14 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   wspólny licznik klatek, `Tile::setFrameCounter`) + **rodzaj powierzchni** z `.til` (kroki, super tile). Mapy mają potem
   wskazywać wspólny katalog (dziś `load` szuka arkuszy w folderze mapy – do zmiany: ścieżki względem katalogu).
   Na kartę: ZIP-y + `sdk/examples/Rozpakuj`. Dane gry nigdy do repo.
-- E2 [ ] Nowa mapa (nazwa przez swkbd, wspólny katalog), paleta na dole (kategorie + filtr nazw), wstawianie z kolizją
+- E2 [~] **prototyp palety 2026-12-10 (PC zrzuty, `.nro` na konsoli – czeka na test):** pod widokiem „Kategoria ▼”
+  (lista 91 kategorii w miejscu widoku) + pasek miniatur (palec/kółko, rysowane tylko widoczne); stuknięcie = kafel na
+  środku widoku, na siatce 6, na podłodze (`floor_top`), gdy zajęte – najbliższe wolne pole (pierścienie, kolizja);
+  od razu zaznaczony (krzyżak przesuwa). „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
+  mapa.json jako `{"Kafel": "<nazwa FT>", X, Y, Z}`, usunięte wypadają; wczytanie szuka kafla po nazwie w katalogu
+  `<appDir>/FT/kafle` (kategoria z nazwy). Gra (`IsoMapa`) jeszcze NIE czyta `Kafel` – przyjdzie z arkuszami mapy.
+  Zrzuty PC: `MS_STUDIO_MAP_CAT=<kategoria> MS_STUDIO_MAP_PUT="10,10,x,u"` (numery palety, x usuń, u cofnij).
+  Dalej: Nowa mapa (nazwa przez swkbd, wspólny katalog), paleta na dole (kategorie + filtr nazw), wstawianie z kolizją
   i dosuwaniem, usuwanie, cofanie; potem rysowanie prostokątem (podstawa, potem wysokość: wypełnij / meta-blok /
   zaznacz); zapis ustawień warstw w mapa.json.
 - E4 [ ] grupy + przesłony (edycja, podgląd „co zniknie”) + prefabrykaty (grupa zapisana do ponownego użycia).
