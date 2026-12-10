@@ -321,6 +321,18 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   mapach: co stoi przy końcach każdego sprajta ściany – ciąg dalszy, narożnik, ściana w drugą stronę, drzwi → tabela
   reguł do „obrysu pokoju”) → 3) super tile krok 1: grupy z FreeFT `data/tile_group.xml` (451 kafli, 53 grupy),
   prostokąt stawia losowe odmiany z grupy → 4) super tile krok 2: przejścia na brzegach (`fillHoles`), obrys pokoju.
+- **Analiza ścian FT zrobiona 2026-12-10** (`tools/ft_sciany.py`, 103 mapy, 126 744 ścian = nazwa `_Wall_`, SZ ≥ 4):
+  nazwy `<zestaw>_Wall_<materiał>_<rodzaj>_<wariant>_<kierunek>`, segmenty 2×6 / 6×2 (wys. 6–12), `CT` = narożnik 2×2.
+  Segmenty leżą **okrakiem na linii kratki 6** (od 6k−1 do 6k+1). Wzdłuż X głównie SE (przód), rzadziej NW; wzdłuż Y
+  głównie SW, rzadziej NE. 55–65% końców = ciąg dalszy tego samego; narożniki niekonsekwentne (często ściany stykają
+  się bez narożnika, `CT` bywa samotnym słupkiem albo w środku ściany). Zestawy z pełnym kompletem (4 kierunki +
+  4 narożniki): `Vault_Wall_Metal_VaultSLAB`, `Industrial_Wall_Metal_INDHandRAIL`, `City_Wall_Metal_WireFence`;
+  skały `Mountain_Wall_Stone_ROCKruff*` tylko 2 kierunki + osobne zestawy narożne. Wniosek do obrysu pokoju: reguła
+  mechaniczna (boki X = SE/NW, boki Y = SW/NE, linia kratki −1, `CT` tylko gdy zestaw ma), zacząć od pełnych zestawów.
+- **Grupy FreeFT (`FreeFT/data/tile_group.xml`, GPL 3) obejmują mało:** 451 kafli = śnieg 256, trawa 96, goła ziemia 52,
+  maź 47; jednolitych (do wypełniania) tylko 5 grup. Za to **odmiany z nazw FT**: `<nazwa>_<nr>_<kierunek>` → 680 grup
+  ≥ 3 odmian, 9 329 z 9 431 podłóg. Decyzja: krok 3 = odmiany liczone z nazw w edytorze (bez pliku FreeFT); grupy
+  FreeFT (8 boków) najwyżej później do przejść na brzegach tych 4 terenów.
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →
