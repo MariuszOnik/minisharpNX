@@ -62,6 +62,11 @@ bool g_allLayers = true, g_showInvisible = false, g_dirty, g_hideBelow;   /* hid
 float g_base = 127, g_layerH = 12;      /* layers: from the ground, every layerH units */
 float g_zoom = 2.5f, g_panX, g_panY;    /* g_pan: the base pixel in the canvas' middle */
 double g_blockedUntil;
+int g_blocker = -1;                     /* the object that stopped the last move (shown red, even on a hidden layer) */
+bool g_collide = true;
+const float STEPS[] = { 0.1f, 0.25f, 0.5f, 1, 2, 3, 6, 12 };
+int g_stepIdx = 3;                      /* the fixed step (when not "Sprajt"): STEPS[g_stepIdx] */
+std::string g_askOpen;                  /* a map to open after the question about unsaved changes */
 bool g_dragging, g_touchPan; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;   /* touchPan: the finger only moves the view */
 int g_padDx, g_padDy;
 bool g_pickMap;                         /* the list of maps shown instead of the view */
@@ -99,6 +104,11 @@ int layer_of(const Obj& o) {
 }
 /* where layer n starts: a quarter of a layer below base + n * layerH (FT roofs at 138..141 stay whole on layer 1) */
 float layer_start(int n) { return g_base + (n - 0.25f) * g_layerH; }
+bool hidden_by_layer(const Obj& o) {
+    if (g_allLayers) return false;
+    int l = layer_of(o);
+    return l > g_layer || (g_hideBelow && l < g_layer);
+}
 bool hidden(const Obj& o) {
     if (g_sel >= 0 && &o == &g_objs[g_sel]) return false;     /* the object in hand is always seen */
     if (!g_showInvisible && spr_of(o).invisible) return true;
@@ -269,20 +279,22 @@ float try_move(int i, int axis, float d) {
         float c[6]; box_of(g_objs[k], c);
         if (overlap(path, c) && !overlap(b0, c)) near.push_back((int)k);
     }
+    if (!g_collide) near.clear();
+    g_blocker = -1;
     float done = 0, sgn = d < 0 ? -1.0f : 1.0f, left = std::fabs(d);
     while (left > 0.0001f) {
         float u = std::min(1.0f, left);
         float t[6]; memcpy(t, b0, sizeof t);
         t[axis] += sgn * (done + u);
         bool hit = false;
-        for (int k : near) { float c[6]; box_of(g_objs[k], c); if (overlap(t, c)) { hit = true; break; } }
+        for (int k : near) { float c[6]; box_of(g_objs[k], c); if (overlap(t, c)) { hit = true; g_blocker = k; break; } }
         if (hit) break;
         done += u; left -= u;
     }
     if (done > 0) {
         g_undo.push_back({ i, o.x, o.y, o.z });
         float* p = axis == 0 ? &o.x : axis == 1 ? &o.y : &o.z;
-        *p += sgn * done;
+        *p = std::round((*p + sgn * done) * 100) / 100;     /* steps of 0.1 must not leave 517.100006 */
         float b[6]; box_of(o, b);
         iso_move(g_iso, o.id, b[0], b[1], b[2]);
         g_dirty = true;
@@ -298,8 +310,7 @@ void select(int i) {
 }
 
 float step_of(int axis) {
-    if (g_step == S_ONE) return 1;
-    if (g_step == S_GRID) return axis == 2 ? 1 : 6;
+    if (g_step != S_SPRITE) return STEPS[g_stepIdx];
     if (g_sel < 0) return 6;
     const Spr& s = spr_of(g_objs[g_sel]);
     return std::max(1.0f, axis == 0 ? s.sx : axis == 1 ? s.sy : s.sz);
@@ -311,7 +322,14 @@ void move_sel(int axis, int dir) {
     float got = try_move(g_sel, axis, want);
     if (std::fabs(got) < std::fabs(want) - 0.001f) {
         g_blockedUntil = ImGui::GetTime() + 0.35;
-        g_status = got == 0 ? "zablokowane: tam stoi inne pudelko" : "dosuniete do sasiada";
+        g_status = got == 0 ? "zablokowane" : "dosuniete do sasiada";
+        if (g_blocker >= 0) {
+            const Obj& b = g_objs[g_blocker];
+            const Spr& s = spr_of(b);
+            std::string n = s.name.empty() ? g_imgs[b.img].file : s.name.substr(s.name.find_last_of('/') + 1);
+            char t[64]; snprintf(t, sizeof t, " przez: warstwa %d%s - ", layer_of(b), hidden_by_layer(b) ? " (schowana)" : "");
+            g_status += t + n;
+        }
     } else g_status.clear();
 }
 
@@ -506,6 +524,11 @@ void canvas(ImVec2 size) {
         float b[6]; box_of(g_objs[g_sel], b);
         bool blocked = ImGui::GetTime() < g_blockedUntil;
         draw_box(dl, c, b, blocked ? IM_COL32(255, 60, 60, 255) : IM_COL32(255, 170, 30, 255), false, 2.5f);
+        if (g_blocker >= 0 && g_blocker < (int)g_objs.size()) {        /* what stopped it, until the next move */
+            float k[6]; box_of(g_objs[g_blocker], k);
+            draw_box(dl, c, k, IM_COL32(255, 40, 40, 90), true, 0);
+            draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, 2.5f);
+        }
     }
     /* the compass: which D-pad arrow moves along which map axis */
     {
@@ -533,17 +556,26 @@ void canvas(ImVec2 size) {
     dl->PopClipRect();
 }
 
-/* the list of maps in the view's place: a tap opens one (the changed one is saved first) */
+/* the list of maps in the view's place: a tap opens one (with unsaved changes it asks first) */
 void map_list() {
+    if (!g_askOpen.empty()) {               /* unsaved changes: never saved without asking */
+        float h = ImGui::GetFrameHeight() * 1.6f, w = ImGui::GetContentRegionAvail().x;
+        ImGui::TextWrapped("Mapa %s ma niezapisane zmiany (%d krokow do cofniecia). Co z nimi zrobic?",
+                           g_dir.substr(g_dir.find_last_of('/') + 1).c_str(), (int)g_undo.size());
+        ImGui::Spacing();
+        if (ImGui::Button("Zapisz i otworz nowa", ImVec2(w, h))) { save(); load(g_askOpen); g_askOpen.clear(); g_pickMap = false; }
+        if (ImGui::Button("Odrzuc zmiany i otworz nowa", ImVec2(w, h))) { load(g_askOpen); g_askOpen.clear(); g_pickMap = false; }
+        if (ImGui::Button("Anuluj (zostan na tej mapie)", ImVec2(w, h))) { g_askOpen.clear(); g_pickMap = false; }
+        return;
+    }
     ImGui::BeginChild("mapy_lista", ImVec2(0, 0), ImGuiChildFlags_Borders);
     touch_scroll();
     float h = ImGui::GetFrameHeight() * 1.5f;
     for (const std::string& m : g_maps) {
         std::string rel = m.compare(0, g_appDir.size(), g_appDir) == 0 ? m.substr(std::min(m.size(), g_appDir.size() + 1)) : m;
-        if (ImGui::Selectable(rel.c_str(), m == g_dir, 0, ImVec2(0, h))) {
-            if (g_dirty) save();
-            load(m);
-            g_pickMap = false;
+        if (ImGui::Selectable(rel.c_str(), m == g_dir, 0, ImVec2(0, h)) && m != g_dir) {
+            if (g_dirty) g_askOpen = m;          /* first the question below */
+            else { load(m); g_pickMap = false; }
         }
     }
     if (g_maps.empty()) ImGui::TextWrapped("Nie ma zadnej mapy (folderu z mapa.json).");
@@ -652,8 +684,15 @@ bool map_editor_ui() {
 
     ImGui::TextDisabled("Krok");
     if (Sel("Sprajt", g_step == S_SPRITE, w3)) g_step = S_SPRITE;
-    ImGui::SameLine(); if (Sel("6", g_step == S_GRID, w3)) g_step = S_GRID;
-    ImGui::SameLine(); if (Sel("1", g_step == S_ONE, w3)) g_step = S_ONE;
+    ImGui::SameLine();
+    if (ImGui::Button("-##k", ImVec2(w3 * 0.6f, big))) { g_step = S_ONE; g_stepIdx = std::max(0, g_stepIdx - 1); }
+    ImGui::SameLine();
+    char sv[16]; snprintf(sv, sizeof sv, "%g", STEPS[g_stepIdx]);
+    if (Sel(sv, g_step != S_SPRITE, w3 * 0.8f - sp)) g_step = S_ONE;
+    ImGui::SameLine();
+    int nSteps = (int)(sizeof STEPS / sizeof STEPS[0]);
+    if (ImGui::Button("+##k", ImVec2(-1, big))) { g_step = S_ONE; g_stepIdx = std::min(nSteps - 1, g_stepIdx + 1); }
+    if (Sel(g_collide ? "Kolizja: tak" : "Kolizja: nie", !g_collide, -1)) g_collide = !g_collide;
 
     if (g_sel >= 0) {
         const Obj& o = g_objs[g_sel];
