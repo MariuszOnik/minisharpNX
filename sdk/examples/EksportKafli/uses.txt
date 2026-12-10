@@ -1,0 +1,2 @@
+# czytnik kafli i archiwów z przykładu MapaFT
+../MapaFT/czytnik/

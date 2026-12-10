@@ -35,6 +35,22 @@ public class IsoSprajt
     public int PY { get; set; }
     public int PW { get; set; }
     public int PH { get; set; }
+    // opcjonalne (katalog kafli FT): rodzaj powierzchni (stone, gravel, metal, wood, water, snow) i dalsze klatki
+    // animacji; klatka 0 to sam sprajt, wspólny licznik klatek jak w FreeFT (klatka = licznik % (1 + Klatki.Count))
+    public string Powierzchnia { get; set; }
+    public List<IsoKlatka> Klatki { get; set; }
+}
+
+// klatka animacji kafla: prostokąt w arkuszu Plik (z tego samego iso.json) i jej własna kotwica
+public class IsoKlatka
+{
+    public string Plik { get; set; }
+    public int PX { get; set; }
+    public int PY { get; set; }
+    public int PW { get; set; }
+    public int PH { get; set; }
+    public float KotwicaX { get; set; }
+    public float KotwicaY { get; set; }
 }
 
 public class IsoObraz

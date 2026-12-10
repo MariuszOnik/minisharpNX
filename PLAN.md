@@ -289,8 +289,10 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   jeszcze nie); w GRZE chowanie dachów/sufitów/pięter przez **przesłony jak FreeFT** (`src/occluder_map.cpp`: grupa
   połączonych obiektów od klikniętego kafla, znika, gdy postać pod nią) – nie stała wysokość warstwy; podziemie = osobna
   mapa albo ujemne warstwy. Krzyżak obrócony o 45° (↑ = +X), kompas w rogu.
-- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:00): NASTĘPNY KROK = E3** (decyzja użytkownika: najpierw katalog kafli,
-  potem E2). Zacznij od policzenia rozmiaru (pokaż użytkownikowi), potem eksport. Ostatni commit `ae06c04`.
+- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:30): katalog kafli (E3) wyeksportowany na PC, czeka na kartę.
+  NASTĘPNY KROK = E2** (paleta z katalogu + wstawianie) i w nim: animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
+  składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →
+  `sdmc:/minisharpnx/Rozpakuj/`, uruchomić Rozpakuj → `sdmc:/minisharpnx/FT/kafle/`.
 - E1 [x] PC i konsola (2026-12-10, sprawdzone: 60 kl/s, sort 1,7–2 ms na konsoli). Jest: wczytanie mapa.json + katalogu,
   lista map (przycisk „Mapa: … ▼”, pytanie Zapisz/Odrzuć/Anuluj przy niezapisanych zmianach – NIGDY zapis bez pytania),
   widok Sprajty/Pudła/Oba (obrysy bez płaskich podłóg), warstwy jako filtr (start „wsz.”, bo stała wysokość chowała do 78%
@@ -305,7 +307,17 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   Naprawione błędy: `g_root` nieczyszczony przy zmianie mapy (parser dopisywał → bunker02 1073 obiektów);
   `imgui_impl_sdlrenderer2.cpp` podaje SDL tylko wierzchołki danego polecenia (350 → 10 ms/klatkę przy setkach poleceń).
   `FT` w `build/studio_home` to dowiązanie do `build/karta/minisharpnx/FT` (PowerShell go nie przechodzi, Python tak).
-- E3 [ ] **katalog wszystkich kafli FT** – jak FreeFT (`src/convert.cpp` raz zamienia `.til` → `.tile`; edytor
+- E3 [x] **katalog kafli – eksport zrobiony 2026-12-10** (`sdk/examples/EksportKafli`, 39 s na PC): 91 kategorii (2 poziomy
+  folderów FT), 29 957 kafli, 31 127 klatek (154 animowane, do 15 klatek), 109 arkuszy (ostatni w kategorii przycięty do
+  zajętej wysokości), 210 MB PNG, 0 błędów; `FT/kafle/kategorie.json` + `<kat1>/<kat2>/iso.json` z `Powierzchnia`
+  (stone/gravel/metal/wood/water/snow, ~210 kafli spoza listy = null) i `Klatki` (`IsoKlatka`: Plik, PX..PH, kotwica);
+  `IsoSprajt.Nazwa` = ścieżka FT jak w misjach. Kategoria wczytuje się w obecnym edytorze (zrzut: Ruined city objects,
+  7 arkuszy). Ustalone z użytkownikiem: mapa wskazuje kafel PO NAZWIE; katalog = paleta edytora; przy zapisie/„Graj”
+  edytor składa arkusze mapy tylko z użytych kafli (gra nie wczytuje katalogu). Kopiowanie arkuszy z FreeFT odpada
+  (FreeFT nie zapisuje arkuszy – `.tile` 1:1 z `.til`, atlas w `TextureCache` w trakcie gry). Drobne na później:
+  `Png.Save` ma tylko stały Huffman (zlib -9 dałby 173 zamiast 210 MB). Liczenie rozmiaru: Python, nie w repo.
+  Zostało (w E2): paleta na żądanie, animacje (wspólny licznik), arkusze mapy przy zapisie, mapy wskazują katalog.
+  Opis pierwotny: **katalog wszystkich kafli FT** – jak FreeFT (`src/convert.cpp` raz zamienia `.til` → `.tile`; edytor
   `preloadTiles` + leniwe tekstury `TextureCache`; użytkownik na Switchu robił „lazy-palette”), ale od razu leniwie:
   narzędzie `EksportKafli` (MiniSharp na PC, czytnik z `sdk/examples/MapaFT/czytnik/FtMapa.cs`) czyta `tiles_0.bos`
   (29 957 `.til`, 116 MB) → `FT/kafle/<kategoria z folderów FT>/` arkusze 2048² + `iso.json`; spis kategorii; paleta

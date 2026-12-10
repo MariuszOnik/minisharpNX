@@ -20,11 +20,14 @@ class KafelFT
     public int Arkusz, X, Y, W, H;
     public int KotwicaX, KotwicaY;
     public int SX, SY, SZ;
+    public string Powierzchnia;           // null = nieznana
 }
 
 class FtObrazek
 {
     public int W, H, OffX, OffY;
+    public int KotwicaX, KotwicaY;
+    public int Arkusz, X, Y;              // miejsce w arkuszu (katalog kafli)
     public byte[] Rgba;
 }
 
@@ -34,6 +37,7 @@ class FtBos
     FileStream plik;
     BinaryReader r;
     Dictionary<string, int> naglowki = new Dictionary<string, int>();   // nazwa małymi literami -> pozycja wpisu w spisie
+    Dictionary<string, string> pisownia = new Dictionary<string, string>();   // nazwa małymi literami -> jak w archiwum
 
     public int Ile => naglowki.Count;
 
@@ -60,11 +64,16 @@ class FtBos
             plik.Position = at + 28;
             int n = r.ReadUInt16(), extra = r.ReadUInt16(), kom = r.ReadUInt16();
             plik.Position = at + 46;
-            string nazwa = Encoding.ASCII.GetString(r.ReadBytes(n)).Replace("\\", "/").ToLower();
+            string oryg = Encoding.ASCII.GetString(r.ReadBytes(n)).Replace("\\", "/");
+            string nazwa = oryg.ToLower();
             naglowki[nazwa] = at;
+            pisownia[nazwa] = oryg;
             plik.Position = at + 46 + n + extra + kom;
         }
     }
+
+    // nazwa pliku tak, jak jest zapisana w archiwum (wielkość liter), z nazwy małymi literami
+    public string Pisownia(string nazwa) => pisownia[nazwa];
 
     public bool Ma(string nazwa) => naglowki.ContainsKey(nazwa.Replace("\\", "/").ToLower());
 
@@ -157,6 +166,16 @@ static class FtCzytnik
     // kafel .til: pierwszy obrazek i jego przesunięcie; pudełko i przesunięcie kafla do k
     public static FtObrazek Kafel(byte[] dane, KafelFT k)
     {
+        List<FtObrazek> l = Klatki(dane, k, 1);
+        return l.Count == 0 ? null : l[0];
+    }
+
+    public static string[] Powierzchnie = { "stone", "gravel", "metal", "wood", "water", "snow" };
+
+    // kafel .til: do ile pierwszych obrazków (klatka 0 = kafel, dalsze = animacja), każdy z własną kotwicą
+    // (KotwicaX/Y = posX/Y - przesunięcie klatki); pudełko, kotwica klatki 0 i powierzchnia do k
+    public static List<FtObrazek> Klatki(byte[] dane, KafelFT k, int ile)
+    {
         var r = new BinaryReader(new MemoryStream(dane));
         Oczekuj(r, "<tile>\0");
         int typ = r.ReadInt16();
@@ -164,19 +183,27 @@ static class FtCzytnik
         k.SZ = r.ReadByte(); k.SY = r.ReadByte(); k.SX = r.ReadByte();
         int posX = r.ReadInt32(), posY = r.ReadInt32();
         r.ReadInt32(); r.ReadInt32();                       // szerokość, wysokość
-        r.ReadBytes(3);                                     // rodzaj, materiał, flagi
+        r.ReadByte();                                       // rodzaj
+        int mat = r.ReadByte();                             // materiał = powierzchnia (FreeFT SurfaceId)
+        r.ReadByte();                                       // flagi
+        k.Powierzchnia = mat < Powierzchnie.Length ? Powierzchnie[mat] : null;
         r.ReadBytes(typ == '9' ? 0 : typ == '7' ? 2 : typ == '6' ? 3 : 1);
         Oczekuj(r, "<tiledata>\0" + "1");
         r.ReadByte();
-        int ile = r.ReadInt32();
-        if (ile < 1) return null;
-        FtObrazek im = Zar(r);
-        im.OffX = r.ReadInt32(); im.OffY = r.ReadInt32();
-        // FreeFT: obrazek w ekran(róg pudełka) + Off - (posX, posY) + ekran(SX, 0, SZ); w IsoWorld róg pudełka to
-        // daleki róg FT, więc kotwica (punkt obrazka w tym rogu) = (posX, posY) - Off
-        k.KotwicaX = posX - im.OffX;
-        k.KotwicaY = posY - im.OffY;
-        return im;
+        int jest = r.ReadInt32();
+        var l = new List<FtObrazek>();
+        for (int n = 0; n < jest && n < ile; n++)
+        {
+            FtObrazek im = Zar(r);
+            im.OffX = r.ReadInt32(); im.OffY = r.ReadInt32();
+            // FreeFT: obrazek w ekran(róg pudełka) + Off - (posX, posY) + ekran(SX, 0, SZ); w IsoWorld róg pudełka to
+            // daleki róg FT, więc kotwica (punkt obrazka w tym rogu) = (posX, posY) - Off
+            im.KotwicaX = posX - im.OffX;
+            im.KotwicaY = posY - im.OffY;
+            l.Add(im);
+        }
+        if (l.Count > 0) { k.KotwicaX = l[0].KotwicaX; k.KotwicaY = l[0].KotwicaY; }
+        return l;
     }
 
     // obrazek <zar>: RLE, bajt polecenia = liczba pikseli << 2 | rodzaj (0 puste, 1 kolor, 2 kolor + alfa, 3 alfa)
