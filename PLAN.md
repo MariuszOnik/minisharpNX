@@ -289,7 +289,7 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   jeszcze nie); w GRZE chowanie dachów/sufitów/pięter przez **przesłony jak FreeFT** (`src/occluder_map.cpp`: grupa
   połączonych obiektów od klikniętego kafla, znika, gdy postać pod nią) – nie stała wysokość warstwy; podziemie = osobna
   mapa albo ujemne warstwy. Krzyżak obrócony o 45° (↑ = +X), kompas w rogu.
-- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:30): katalog kafli (E3) wyeksportowany na PC, czeka na kartę.
+- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   NASTĘPNY KROK = E2** (paleta z katalogu + wstawianie) i w nim: animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →
   `sdmc:/minisharpnx/Rozpakuj/`, uruchomić Rozpakuj → `sdmc:/minisharpnx/FT/kafle/`.
