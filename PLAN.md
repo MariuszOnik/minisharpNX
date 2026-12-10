@@ -354,6 +354,17 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   (przejścia)”** (5 z podpisami: śnieg, ziemia, maź, plama, trawa = sucha `DIRTgrass`) i **„Grupy (losowo)”** (53);
   kafel w ręce pamięta tryb (`Ghost.mode` 0/1/2); przyciski Przejścia/Odmiany widać od razu po wzięciu kafla.
   `MS_STUDIO_MAP_CAT=tereny|grupy`. Później: suwak brudnych, zastępowanie (removing obstacles).
+  Paleta „Grupy”: na miniaturze liczba kafli w grupie (×n; czerwone ×1 = losowanie nic nie da – użytkownik dostał
+  7 × ten sam róg) i rodzaj z nazwy (teren / bok / wyp = róg wypukły / wkl = wklęsły). Grupy FreeFT: 3 po 1 kaflu,
+  26 po 2–4, 24 > 4 (śnieg 78, ziemia 24 czystych).
+- **Losowa mapa z terenów zrobiona 2026-12-10 (PC; `.nro` wgrane):** w liście map „+ Losowa mapa (tereny)” (nazwa jak
+  Nowa mapa) → 40×40 pól (`gen_terrain`). **Model brzegu = rogi:** każda z 53 grup FreeFT to 4 rogi (miejsca 1,3,5,7)
+  + boki = ten sam teren gdy oba rogi równe, inaczej 9 (sprawdzone: 53/53). Pełne komplety tylko ziemia(3)–śnieg(1),
+  ziemia–trawa(4), ziemia–maź(8) (+ śnieg–skała 2, bez kafla wypełnienia); siodła (rogi po skosie) – brak kafli.
+  Generator: rogi siatki = ziemia + losowe plamy (śnieg/trawa/maź, postrzępiony brzeg), pola bez grupy → ich rogi na
+  ziemię (powtarzane), kafel = losowy z grupy o tym brzegu (jednolite: grupa z największą liczbą kafli). Wynik: 1600
+  kafli, ~400–470 przejść, 0 pól bez kafla. Jedno cofnięcie zdejmuje całość; mapa niezapisana do „Zapisz”.
+  `MS_STUDIO_MAP_NEWRAND=<nazwa>`. To zalążek E7 (mapy proceduralne).
 - **Rady (ChatGPT, przyjęte przez użytkownika do kroku „przejścia z map”):** pełny układ 8 sąsiadów (nie pary), częstość
   z oryginałów przy losowaniu, **test odtwarzania** (wyciąć fragment mapy FT, dobrać z danych, porównać z oryginałem –
   sprawdzian przed rysowaniem), żółte niepewne pola, ponowne losowanie jednego kafla. Format binarny – dopiero po

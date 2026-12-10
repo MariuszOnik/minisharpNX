@@ -88,6 +88,7 @@ std::string g_askOpen;                  /* a map to open after the question abou
 std::string g_newDir;                   /* g_askOpen is a new map: its folder is made only after the answer */
 char g_newName[64];                     /* "Nowa mapa" on the PC (no system keyboard): the name typed in the list */
 bool g_newForm;
+bool g_newRandom;                       /* the new map gets random terrain (gen_terrain) */
 std::string g_newErr;
 int (*g_askText)(const char* header, char* out, int cap);   /* the console's keyboard (swkbd), null on the PC */
 bool g_dragging, g_touchPan; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;   /* touchPan: the finger only moves the view */
@@ -627,6 +628,7 @@ bool create_map(const std::string& dir) {
     return true;
 }
 /* opens g_askOpen (the answer to the question, or at once): a new map is made first */
+void gen_terrain(int n, unsigned seed);
 void open_asked() {
     std::string d = g_askOpen;
     bool isNew = !g_newDir.empty() && d == g_newDir;
@@ -634,6 +636,8 @@ void open_asked() {
     if (isNew && !create_map(d)) return;
     load(d);
     if (isNew) g_status = "nowa mapa " + d.substr(d.find_last_of('/') + 1) + " - wybierz kafel w palecie (Kategoria)";
+    if (isNew && g_newRandom) gen_terrain(40, SDL_GetTicks() * 2654435761u + 1);
+    g_newRandom = false;
 }
 /* "Nowa mapa": the name checked; with unsaved changes the question first (nothing is made before the answer) */
 void start_new(const std::string& name) {
@@ -924,6 +928,82 @@ unsigned cell_hash(float x, float y) {
     unsigned h = (unsigned)std::lround(x) * 73856093u ^ (unsigned)std::lround(y) * 19349663u ^ g_varSeed * 83492791u;
     h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
     return h;
+}
+/* a random map of terrain only (FreeFT's groups): the surfaces are drawn on the corners of the cells - earth as the
+   ground, patches of snow, grass and goop on it - and every cell gets a tile of the group whose rim its 4 corners
+   give (a side between two equal corners = that surface, between two different ones = 9 "mixed"; all 53 FreeFT
+   groups follow this). Complete sets of transitions exist only between earth and each of the others, and none for
+   two corners across (a saddle), so such cells are turned into earth until every cell has a tile. */
+void gen_terrain(int n, unsigned seed) {
+    if (g_tg.empty()) { g_status = "brak grup przejsc (FT/kafle/grupy.json, tools/ft_grupy.py)"; return; }
+    auto rnd = [&seed]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) & 0xFFFFFF; };
+    const int BASE = 3, OTHER[3] = { 1, 4, 8 };
+    int m = n + 1;
+    std::vector<int> v(m * m, BASE);
+    int blobs = std::max(3, n * n / 70);
+    for (int b = 0; b < blobs; b++) {           /* patches with a ragged edge */
+        int sf = OTHER[rnd() % 3];
+        float cx = (float)(rnd() % m), cy = (float)(rnd() % m), r = 2.5f + (rnd() % 1000) / 1000.0f * 4.5f;
+        for (int y = 0; y < m; y++)
+            for (int x = 0; x < m; x++) {
+                float d = std::hypot(x - cx, y - cy) + ((rnd() % 1000) / 1000.0f - 0.5f) * 1.6f;
+                if (d < r) v[y * m + x] = sf;
+            }
+    }
+    auto rim_of = [&](int x, int y, int r[8]) {     /* rim places 1, 3, 5, 7 = corners -X-Y, +X-Y, +X+Y, -X+Y (RIM) */
+        r[1] = v[y * m + x]; r[3] = v[y * m + x + 1]; r[5] = v[(y + 1) * m + x + 1]; r[7] = v[(y + 1) * m + x];
+        const int E[4][3] = { { 0, 7, 1 }, { 2, 1, 3 }, { 4, 3, 5 }, { 6, 5, 7 } };
+        for (auto& e : E) r[e[0]] = r[e[1]] == r[e[2]] ? r[e[1]] : 9;
+    };
+    std::map<std::vector<int>, int> byRim;          /* rim -> group (uniform: the one with the most tiles) */
+    for (size_t g = 0; g < g_tg.size(); g++) {
+        std::vector<int> k(g_tg[g].side, g_tg[g].side + 8);
+        auto it = byRim.find(k);
+        if (it == byRim.end() || g_tg[g].clean.size() + g_tg[g].dirty.size() > g_tg[it->second].clean.size() + g_tg[it->second].dirty.size())
+            byRim[k] = (int)g;
+    }
+    int fixes = 0;
+    for (int pass = 0; pass < 30; pass++) {         /* cells without a group: their other corners become earth */
+        int bad = 0;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                int r[8]; rim_of(x, y, r);
+                if (byRim.count(std::vector<int>(r, r + 8))) continue;
+                int cs[4] = { y * m + x, y * m + x + 1, (y + 1) * m + x + 1, (y + 1) * m + x };
+                for (int c : cs) if (v[c] != BASE) { v[c] = BASE; bad++; }
+            }
+        fixes += bad;
+        if (!bad) break;
+    }
+    int grp = ++g_groupSeq, put = 0, miss = 0, trans = 0;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            int r[8]; rim_of(x, y, r);
+            auto it = byRim.find(std::vector<int>(r, r + 8));
+            if (it == byRim.end()) { miss++; continue; }
+            const TGroup& g = g_tg[it->second];
+            const std::vector<int>& es = g.clean.empty() ? g.dirty : g.clean;
+            bool uniform = true; for (int k = 1; k < 8; k++) if (r[k] != r[0]) uniform = false;
+            int img = -1, spr = -1;
+            unsigned h = rnd();
+            for (size_t t = 0; t < es.size(); t++) if (tg_tile(es[(h + t) % es.size()], &img, &spr)) break;
+            if (img < 0) { miss++; continue; }
+            const Spr& sp = g_imgs[img].spr[spr];
+            Obj o; o.img = img; o.spr = spr;
+            o.x = x * GRID - sp.dx; o.y = y * GRID - sp.dy; o.z = g_base - sp.z;
+            g_objs.push_back(o);
+            int i = (int)g_objs.size() - 1;
+            put_in_sorter(i, false);
+            Undo u{ i, o.x, o.y, o.z, U_ADD }; u.group = grp;
+            g_undo.push_back(u);
+            put++; trans += !uniform;
+        }
+    g_dirty = put > 0;
+    center_view();
+    char t[200];
+    snprintf(t, sizeof t, "losowa mapa %dx%d: kafli %d, przejsc %d%s (Zapisz, zeby zostala)", n, n, put, trans, miss ? ", BRAK kafla dla czesci pol" : "");
+    g_status = t;
+    mlog("   losowa mapa %dx%d: kafli %d, przejsc %d, poprawek %d, bez kafla %d", n, n, put, trans, fixes, miss);
 }
 void rect_cells() {
     static float key[8] = { 1e30f };
@@ -1359,7 +1439,10 @@ void map_list() {
     /* "Nowa mapa": the console's keyboard, on the PC a line here */
     {
         float h = ImGui::GetFrameHeight() * 1.5f;
-        if (!g_newForm && ImGui::Button("+ Nowa mapa", ImVec2(-1, h))) {
+        bool rndClick = false;
+        if (!g_newForm && !g_tg.empty() && ImGui::Button("+ Losowa mapa (tereny)", ImVec2(-1, h))) rndClick = true;
+        if (!g_newForm && (ImGui::Button("+ Nowa mapa", ImVec2(-1, h)) || rndClick)) {
+            g_newRandom = rndClick;
             g_newErr.clear();
             if (g_askText) { char t[64] = ""; if (g_askText("Nazwa nowej mapy", t, sizeof t)) start_new(t); }
             else { g_newForm = true; g_newName[0] = 0; }
@@ -1465,6 +1548,24 @@ void palette() {
                 dl->AddImage((ImTextureID)(intptr_t)im.tex, p, ImVec2(p.x + w, p.y + h),
                              ImVec2((float)sp.px / im.w, (float)sp.py / im.h), ImVec2((float)(sp.px + sp.pw) / im.w, (float)(sp.py + sp.ph) / im.h));
             }
+            if (g_cat == CAT_GROUPS) {          /* how many tiles to draw from, and what kind of piece (from the name) */
+                int e = tg_entry_of(g_pal[i].first, g_pal[i].second);
+                if (e >= 0) {
+                    const TGroup& g = g_tg[g_te[e].group];
+                    int cnt = (int)(g.clean.empty() ? g.dirty : g.clean).size();
+                    std::string ln = lower(sp.name);
+                    const char* kind = tg_uniform(g_te[e].group) ? "teren" : ln.find("convex") != std::string::npos ? "wyp" :
+                                       ln.find("concave") != std::string::npos ? "wkl" : "bok";   /* corner out / in, side */
+                    char t1[16]; snprintf(t1, sizeof t1, "x%d", cnt);
+                    dl->PushClipRect(a, ImVec2(a.x + thumb, a.y + thumb), true);
+                    dl->AddRectFilled(a, ImVec2(a.x + ImGui::CalcTextSize(t1).x + 6, a.y + ImGui::GetFontSize() + 2), IM_COL32(0, 0, 0, 170), 4);
+                    dl->AddText(ImVec2(a.x + 3, a.y + 1), cnt > 1 ? IM_COL32(140, 255, 160, 255) : IM_COL32(255, 140, 140, 255), t1);
+                    ImVec2 ks = ImGui::CalcTextSize(kind);
+                    dl->AddRectFilled(ImVec2(a.x, a.y + thumb - ImGui::GetFontSize() - 2), ImVec2(a.x + thumb, a.y + thumb), IM_COL32(0, 0, 0, 170), 4);
+                    dl->AddText(ImVec2(a.x + std::max(2.0f, (thumb - ks.x) * 0.5f), a.y + thumb - ImGui::GetFontSize() - 1), IM_COL32(255, 255, 255, 255), kind);
+                    dl->PopClipRect();
+                }
+            }
             if (g_cat == CAT_TERRAINS) {        /* the terrain's name: FreeFT's surfaces 1 snow, 3 earth, 4 grass, 8 goop */
                 int e = tg_entry_of(g_pal[i].first, g_pal[i].second);
                 int sf = e >= 0 ? g_tg[g_te[e].group].side[0] : -1;
@@ -1552,6 +1653,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
             if (*p) p++;
         }
     /* MS_STUDIO_MAP_NEW = "Nowa mapa" with this name (with unsaved changes: the question, in the list) */
+    if (const char* v = getenv("MS_STUDIO_MAP_NEWRAND")) { g_newRandom = true; start_new(v); }   /* a random terrain map */
     if (const char* v = getenv("MS_STUDIO_MAP_NEW")) { start_new(v); if (!g_askOpen.empty() || !g_newErr.empty()) g_pickMap = true; }
     /* MS_STUDIO_MAP_THEN = save this map and open that one (the path of a user on the console) */
     if (const char* t = getenv("MS_STUDIO_MAP_THEN")) {
