@@ -87,6 +87,15 @@ std::map<std::string, std::pair<int, int>> g_byName;     /* catalogue tile name 
 std::vector<std::pair<int, int>> g_pal;                  /* the palette: image, sprite */
 std::map<int, JVal> g_stash;            /* mapa.json entries of deleted objects (back if the delete is undone) */
 const float GRID = 6;                   /* FT: floors 6 x 6 */
+/* the tile in hand (from the palette): drawn see-through, moves freely; collision is checked only when it is put */
+struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 0; } g_gh;
+/* moving a selected object: with the lock (stops at neighbours) or free (through them; when it is let go and collides,
+   it goes back to where it was taken from) */
+bool g_freeMove;
+float g_fromX, g_fromY, g_fromZ;        /* where the selected object was taken from */
+size_t g_undoMark;                      /* the undo list's length when it was taken */
+int collides(const float b[6], int skip = -1);
+std::string short_name_of(int i);
 
 bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 bool exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0; }
@@ -155,6 +164,7 @@ void put_in_sorter(int i, bool moving) {
 }
 
 void free_all() {
+    g_gh.on = false;
     for (Img& i : g_imgs) if (i.tex) SDL_DestroyTexture(i.tex);
     g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
     for (Cat& c : g_cats) { c.loaded = false; c.img0 = -1; c.nimg = 0; }   /* its sheets were in g_imgs */
@@ -428,7 +438,7 @@ float try_move(int i, int axis, float d) {
         float c[6]; box_of(g_objs[k], c);
         if (overlap(path, c) && !overlap(b0, c)) near.push_back((int)k);
     }
-    if (!g_collide) near.clear();
+    if (!g_collide || g_freeMove) near.clear();     /* free: checked when it is let go (settle_sel) */
     g_blocker = -1;
     float done = 0, sgn = d < 0 ? -1.0f : 1.0f, left = std::fabs(d);
     while (left > 0.0001f) {
@@ -451,21 +461,41 @@ float try_move(int i, int axis, float d) {
     return sgn * done;
 }
 
+/* free moving: the object let go where it collides goes back (and its steps leave the undo list) */
+void settle_sel() {
+    Obj& o = g_objs[g_sel];
+    if (!g_freeMove || o.del || (o.x == g_fromX && o.y == g_fromY && o.z == g_fromZ)) return;
+    float b[6]; box_of(o, b);
+    int k = collides(b, g_sel);
+    if (k < 0) return;
+    o.x = g_fromX; o.y = g_fromY; o.z = g_fromZ;
+    box_of(o, b);
+    iso_move(g_iso, o.id, b[0], b[1], b[2]);
+    if (g_undo.size() > g_undoMark) g_undo.resize(g_undoMark);
+    g_blocker = k; g_blockedUntil = ImGui::GetTime() + 0.6;
+    g_status = "wrocil na miejsce - kolidowal z: " + short_name_of(k);
+}
 void select(int i) {
     if (g_sel == i) return;
-    if (g_sel >= 0) put_in_sorter(g_sel, false);        /* back among the static ones (sorted once) */
+    if (g_sel >= 0) { settle_sel(); put_in_sorter(g_sel, false); }   /* back among the static ones (sorted once) */
     g_sel = i;
-    if (g_sel >= 0) put_in_sorter(g_sel, true);         /* moving: tested against its neighbours every frame */
+    if (g_sel >= 0) {
+        const Obj& o = g_objs[g_sel];
+        g_fromX = o.x; g_fromY = o.y; g_fromZ = o.z; g_undoMark = g_undo.size();
+        put_in_sorter(g_sel, true);                     /* moving: tested against its neighbours every frame */
+    }
 }
 
 float step_of(int axis) {
     if (g_step != S_SPRITE) return STEPS[g_stepIdx];
-    if (g_sel < 0) return 6;
-    const Spr& s = spr_of(g_objs[g_sel]);
+    if (g_sel < 0 && !g_gh.on) return 6;
+    const Spr& s = g_gh.on ? g_imgs[g_gh.img].spr[g_gh.spr] : spr_of(g_objs[g_sel]);
     return std::max(1.0f, axis == 0 ? s.sx : axis == 1 ? s.sy : s.sz);
 }
 
+void ghost_move(int axis, int dir);
 void move_sel(int axis, int dir) {
+    if (g_gh.on) { ghost_move(axis, dir); return; }
     if (g_sel < 0) return;
     float want = step_of(axis) * dir;
     float got = try_move(g_sel, axis, want);
@@ -509,6 +539,7 @@ void delete_sel() {
     int i = g_sel;
     const Obj& o = g_objs[i];
     g_undo.push_back({ i, o.x, o.y, o.z, U_DEL });
+    g_fromX = o.x; g_fromY = o.y; g_fromZ = o.z;     /* no going back when deleted */
     remove_obj(i);
     g_status = "usuniete (Cofnij przywraca)";
 }
@@ -524,45 +555,73 @@ float floor_top(const float b[6]) {
     }
     return z;
 }
-/* a free place for box b near its x, y: rings of GRID around it, the nearest first (b is moved there); onFloor = put
-   on the floor there (also a flat tile: on a map covered with floors it lies on them, in sight, not far away) */
-bool free_place(float b[6], bool onFloor) {
-    float x0 = b[0], y0 = b[1];
-    for (int r = 0; r <= 30; r++)
-        for (int dy = -r; dy <= r; dy++)
-            for (int dx = -r; dx <= r; dx++) {
-                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
-                b[0] = x0 + dx * GRID; b[1] = y0 + dy * GRID;
-                if (onFloor) b[2] = floor_top(b);
-                bool hit = false;
-                if (g_collide)
-                    for (const Obj& o : g_objs) {
-                        if (o.del) continue;
-                        float c[6]; box_of(o, c);
-                        if (overlap(b, c)) { hit = true; break; }
-                    }
-                if (!hit) return true;
-            }
-    return false;
+/* ---------- the tile in hand ---------- */
+void ghost_box(float b[6]) {
+    const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+    b[0] = g_gh.x + s.dx; b[1] = g_gh.y + s.dy; b[2] = g_gh.z + s.z; b[3] = s.sx; b[4] = s.sy; b[5] = s.sz;
 }
-/* puts a tile of the palette in the middle of the view, on the ground and on the grid (or the nearest free place) */
-void insert_tile(int img, int spr) {
-    const Spr& s = g_imgs[img].spr[spr];
+/* the object box b would enter (as when moving: hidden layers block, invisible tiles only when shown), -1 = free */
+int collides(const float b[6], int skip) {
+    if (!g_collide) return -1;
+    for (size_t k = 0; k < g_objs.size(); k++) {
+        const Obj& o = g_objs[k];
+        if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;
+        float c[6]; box_of(o, c);
+        if (overlap(b, c)) return (int)k;
+    }
+    return -1;
+}
+std::string short_name(const Obj& o) {
+    const Spr& s = spr_of(o);
+    return s.name.empty() ? g_imgs[o.img].file : s.name.substr(s.name.find_last_of('/') + 1);
+}
+std::string short_name_of(int i) { return short_name(g_objs[i]); }
+/* the ghost's box with its middle at iso x, y (on the grid of the step), standing on the floor there */
+void ghost_at(float x, float y) {
+    const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+    float q = g_step == S_SPRITE ? GRID : STEPS[g_stepIdx];
+    float b[6];
+    b[0] = std::round((x - s.sx * 0.5f) / q) * q; b[1] = std::round((y - s.sy * 0.5f) / q) * q;
+    b[3] = s.sx; b[4] = s.sy; b[5] = s.sz;
+    b[2] = floor_top(b);
+    g_gh.x = b[0] - s.dx; g_gh.y = b[1] - s.dy; g_gh.z = b[2] - s.z;
+}
+/* a tap in the palette: the tile in hand, in the middle of the view (or where the previous one in hand was) */
+void ghost_start(int img, int spr) {
     float x, y;
-    iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
-    Obj o; o.img = img; o.spr = spr;
-    o.x = std::round(x / GRID) * GRID; o.y = std::round(y / GRID) * GRID; o.z = g_base - s.z;
-    float b[6]; box_of(o, b);
-    if (!free_place(b, true)) { g_status = "brak wolnego miejsca w poblizu"; return; }
-    o.x = b[0] - s.dx; o.y = b[1] - s.dy; o.z = b[2] - s.z;
+    if (g_gh.on) { float b[6]; ghost_box(b); x = b[0] + b[3] * 0.5f; y = b[1] + b[4] * 0.5f; }
+    else iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
+    select(-1);
+    g_gh.on = true; g_gh.img = img; g_gh.spr = spr;
+    ghost_at(x, y);
+    const std::string& n = g_imgs[img].spr[spr].name;
+    g_status = "w rece: " + n.substr(n.find_last_of('/') + 1) + " - przesun (krzyzak / stuknij mape) i Postaw";
+}
+void ghost_move(int axis, int dir) {
+    float d = step_of(axis) * dir;
+    float* p = axis == 0 ? &g_gh.x : axis == 1 ? &g_gh.y : &g_gh.z;
+    *p = std::round((*p + d) * 100) / 100;
+    g_blocker = -1;
+}
+/* puts the tile in hand on the map, unless it would enter another box; the ghost stays (to put more of it) */
+void ghost_put() {
+    if (!g_gh.on) return;
+    float b[6]; ghost_box(b);
+    int k = collides(b);
+    if (k >= 0) {
+        g_blocker = k; g_blockedUntil = ImGui::GetTime() + 0.6;
+        char t[64]; snprintf(t, sizeof t, " (warstwa %d%s)", layer_of(g_objs[k]), hidden_by_layer(g_objs[k]) ? ", schowana" : "");
+        g_status = "nie postawie - koliduje z: " + short_name(g_objs[k]) + t;
+        return;
+    }
+    Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = g_gh.x; o.y = g_gh.y; o.z = g_gh.z;
     g_objs.push_back(o);
     int i = (int)g_objs.size() - 1;
+    put_in_sorter(i, false);
     g_undo.push_back({ i, o.x, o.y, o.z, U_ADD });
-    select(-1);
-    select(i);                          /* in hand: the D-pad moves it */
-    g_dirty = true;
-    g_status = "wstawiono: " + s.name.substr(s.name.find_last_of('/') + 1);
-    mlog("   wstaw %s: srodek %.1f %.1f -> %.1f %.1f %.1f", s.name.c_str(), x, y, o.x, o.y, o.z);
+    g_dirty = true; g_blocker = -1;
+    g_status = "postawiono: " + short_name(o) + " (przesun i Postaw = nastepny)";
+    mlog("   postaw %s: %.2f %.2f %.2f", spr_of(o).name.c_str(), o.x, o.y, o.z);
 }
 
 void undo() {
@@ -672,7 +731,14 @@ void canvas(ImVec2 size) {
     }
     if (own && !io.MouseDown[0]) {
         own = false;
-        if (!g_dragging && !g_touchPan) { select(pick(c, g_dragFrom)); g_status.clear(); }
+        if (!g_dragging && !g_touchPan) {
+            if (g_gh.on) {                      /* the tile in hand goes where the finger was */
+                float x, y;
+                iso_from_screen(g_iso, (g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom, g_base, &x, &y);
+                ghost_at(x, y);
+                g_blocker = -1;
+            } else { select(pick(c, g_dragFrom)); g_status.clear(); }
+        }
     }
     /* the sticks: left = move the view (speed by how far it is pushed), right up / down = zoom */
     {
@@ -743,9 +809,21 @@ void canvas(ImVec2 size) {
     }
     if (g_sel >= 0) {
         float b[6]; box_of(g_objs[g_sel], b);
-        bool blocked = ImGui::GetTime() < g_blockedUntil;
+        bool blocked = ImGui::GetTime() < g_blockedUntil || (g_freeMove && collides(b, g_sel) >= 0);
         draw_box(dl, c, b, blocked ? IM_COL32(255, 60, 60, 255) : IM_COL32(255, 170, 30, 255), false, 2.5f);
         if (g_blocker >= 0 && g_blocker < (int)g_objs.size()) {        /* what stopped it, until the next move */
+            float k[6]; box_of(g_objs[g_blocker], k);
+            draw_box(dl, c, k, IM_COL32(255, 40, 40, 90), true, 0);
+            draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, 2.5f);
+        }
+    }
+    if (g_gh.on) {                          /* the tile in hand: see-through, green = free, red = would collide */
+        Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = g_gh.x; o.y = g_gh.y; o.z = g_gh.z;
+        draw_sprite(dl, c, o, IM_COL32(255, 255, 255, 170));
+        float b[6]; ghost_box(b);
+        bool hit = collides(b) >= 0;
+        draw_box(dl, c, b, hit ? IM_COL32(255, 60, 60, 255) : IM_COL32(80, 255, 120, 255), false, 2.5f);
+        if (g_blocker >= 0 && g_blocker < (int)g_objs.size() && ImGui::GetTime() < g_blockedUntil + 1.5) {
             float k[6]; box_of(g_objs[g_blocker], k);
             draw_box(dl, c, k, IM_COL32(255, 40, 40, 90), true, 0);
             draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, 2.5f);
@@ -838,7 +916,7 @@ void palette() {
     touch_scroll(true);
     if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0)     /* PC: the wheel moves the strip sideways */
         ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * thumb * 3);
-    if (g_cat < 0) ImGui::TextDisabled("Wybierz kategorie, potem stuknij kafel: stanie na srodku widoku.");
+    if (g_cat < 0) ImGui::TextDisabled("Wybierz kategorie, potem stuknij kafel: wezmiesz go do reki (podglad), przesuniesz i Postaw.");
     else {
         if (g_pal.empty()) choose_category(g_cat);      /* after a map change (free_all emptied it) */
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -849,8 +927,8 @@ void palette() {
             const Spr& sp = im.spr[g_pal[i].second];
             ImGui::SetCursorPos(ImVec2(i * cell, y0));
             ImGui::PushID(i);
-            if (ImGui::InvisibleButton("t", ImVec2(thumb, thumb))) insert_tile(g_pal[i].first, g_pal[i].second);
-            bool hov = ImGui::IsItemHovered();
+            if (ImGui::InvisibleButton("t", ImVec2(thumb, thumb))) ghost_start(g_pal[i].first, g_pal[i].second);
+            bool hov = ImGui::IsItemHovered() || (g_gh.on && g_gh.img == g_pal[i].first && g_gh.spr == g_pal[i].second);
             ImGui::PopID();
             ImVec2 a = ImGui::GetItemRectMin();
             dl->AddRectFilled(a, ImVec2(a.x + thumb, a.y + thumb), hov ? IM_COL32(70, 80, 100, 255) : IM_COL32(40, 42, 50, 255), 4);
@@ -888,6 +966,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
        MS_STUDIO_MAP_ZOOM, MS_STUDIO_MAP_SEL = select the object nearest the middle, MS_STUDIO_MAP_MOVE = D-pad
        steps for it, e.g. "rrdl" */
     if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
+    if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;       /* free moving of selected objects */
     if (const char* v = getenv("MS_STUDIO_MAP_LAYER")) { g_allLayers = false; g_layer = atoi(v); }
     if (const char* v = getenv("MS_STUDIO_MAP_ZOOM")) g_zoom = (float)atof(v);
     if (getenv("MS_STUDIO_MAP_SEL")) {
@@ -905,7 +984,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
                 map_editor_pad(*p == 'r' ? 1 : *p == 'l' ? -1 : 0, *p == 'd' ? 1 : *p == 'u' ? -1 : 0);
     }
     /* MS_STUDIO_MAP_CAT = the palette's category (a name from kategorie.json), MS_STUDIO_MAP_PUT = "3,3,5": put those
-       tiles of the palette (each in the middle of the view or the nearest free place); "x" deletes, "u" undoes */
+       tiles of the palette in hand; "p" puts it, "<>^v" = D-pad, "x" deletes the selected one, "o" lets it go, "u" undoes */
     if (const char* v = getenv("MS_STUDIO_MAP_CAT"))
         for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == lower(v)) choose_category((int)i);
     if (const char* v = getenv("MS_STUDIO_MAP_PUT"))
@@ -913,7 +992,11 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
             int k = atoi(p);
             if (*p == 'x') delete_sel();
             else if (*p == 'u') undo();
-            else if (k >= 0 && k < (int)g_pal.size()) insert_tile(g_pal[k].first, g_pal[k].second);
+            else if (*p == 'p') ghost_put();
+            else if (*p == 'o') select(-1);
+            else if (*p == '>' || *p == '<' || *p == '^' || *p == 'v')
+                map_editor_pad(*p == '>' ? 1 : *p == '<' ? -1 : 0, *p == 'v' ? 1 : *p == '^' ? -1 : 0);
+            else if (k >= 0 && k < (int)g_pal.size()) ghost_start(g_pal[k].first, g_pal[k].second);
             while (*p && *p != ',') p++;
             if (*p) p++;
         }
@@ -925,7 +1008,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
 }
 
 void map_editor_pad(int dx, int dy) {
-    if (g_sel < 0) { g_panX += dx * 40 / g_zoom; g_panY += dy * 40 / g_zoom; return; }   /* nothing selected: the camera */
+    if (g_sel < 0 && !g_gh.on) { g_panX += dx * 40 / g_zoom; g_panY += dy * 40 / g_zoom; return; }   /* nothing selected: the camera */
     int axis, dir;
     pad_to_axis(dx, dy, &axis, &dir);
     move_sel(axis, dir);
@@ -946,7 +1029,8 @@ bool map_editor_ui() {
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) map_editor_pad(0, 1);
         if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) move_sel(2, 1);
         if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) move_sel(2, -1);
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) select(-1);
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { if (g_gh.on) g_gh.on = false; else select(-1); }
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter)) ghost_put();
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_sel();
         if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
     }
@@ -964,6 +1048,7 @@ bool map_editor_ui() {
     ImGui::SameLine();
 
     ImGui::BeginChild("mapa_pasek", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
+    touch_scroll();                         /* the strip is taller than the console's screen: a finger moves it */
     auto Sel = [&](const char* l, bool on, float w) {
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
         bool r = ImGui::Button(l, ImVec2(w, big));
@@ -973,6 +1058,66 @@ bool map_editor_ui() {
     float w3 = (ImGui::GetContentRegionAvail().x - sp * 2) / 3, w2 = (ImGui::GetContentRegionAvail().x - sp) / 2;
     std::string name = g_dir.empty() ? "(brak)" : g_dir.substr(g_dir.find_last_of('/') + 1);
     if (Sel(("Mapa: " + name + (g_pickMap ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickMap, -1)) g_pickMap = !g_pickMap;
+    /* first what is in hand or selected (on the console the bottom of the strip is out of sight) */
+    if (g_gh.on) {
+        const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+        float b[6]; ghost_box(b);
+        bool hit = collides(b) >= 0;
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(hit ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.4f, 1, 0.5f, 1), "W rece: %s", s.name.substr(s.name.find_last_of('/') + 1).c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Text("X %g  Y %g  Z %g", g_gh.x, g_gh.y, g_gh.z);
+        ImGui::PushStyleColor(ImGuiCol_Button, hit ? ImVec4(0.45f, 0.2f, 0.2f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
+        if (ImGui::Button("Postaw", ImVec2(-1, big))) ghost_put();
+        ImGui::PopStyleColor();
+        if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);
+        ImGui::SameLine();
+        if (ImGui::Button("Z +", ImVec2(w2, big))) ghost_move(2, 1);
+        if (ImGui::Button("Anuluj (odloz)", ImVec2(-1, big))) { g_gh.on = false; g_status.clear(); }
+        ImGui::Separator();
+    } else if (g_sel >= 0) {
+        const Obj& o = g_objs[g_sel];
+        const Spr& s = spr_of(o);
+        std::string sn = s.name.empty() ? g_imgs[o.img].file : s.name.substr(s.name.find_last_of('/') + 1);
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "%s", sn.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
+        ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
+        if (!g_allLayers && layer_of(o) > g_layer)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
+            ImGui::TextWrapped("na schowanej warstwie: po odznaczeniu zniknie (+ przy Warstwa pokaze)");
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::Button("Z -", ImVec2(w2, big))) move_sel(2, -1);
+        ImGui::SameLine();
+        if (ImGui::Button("Z +", ImVec2(w2, big))) move_sel(2, 1);
+        if (g_freeMove) {
+            float b[6]; box_of(o, b);
+            if (collides(b, g_sel) >= 0) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
+                ImGui::TextWrapped("koliduje: po odznaczeniu wroci na miejsce");
+                ImGui::PopStyleColor();
+            }
+        }
+        if (Sel(g_freeMove ? "Przesuw: swobodny" : "Przesuw: z blokada", g_freeMove, -1)) g_freeMove = !g_freeMove;
+        if (ImGui::Button("Odznacz", ImVec2(w2, big))) select(-1);
+        ImGui::SameLine();
+        if (ImGui::Button("Usun", ImVec2(w2, big))) delete_sel();
+        ImGui::Separator();
+    } else {
+        ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc, albo kafel w palecie. Przeciagnij = przesun widok.");
+        ImGui::Separator();
+    }
+    if (!g_status.empty()) {
+        bool bad = ImGui::GetTime() < g_blockedUntil + 1.5;
+        ImGui::PushTextWrapPos();
+        if (bad) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "%s", g_status.c_str());
+        else ImGui::TextDisabled("%s", g_status.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Separator();
+    }
     if (Sel(g_touchPan ? "Dotyk: przesun" : "Dotyk: zaznacz", g_touchPan, -1)) g_touchPan = !g_touchPan;
     ImGui::TextDisabled("Widok");
     if (Sel("Sprajty", g_view == V_SPRITES, w3)) g_view = V_SPRITES;
@@ -1005,32 +1150,6 @@ bool map_editor_ui() {
     if (ImGui::Button("+##k", ImVec2(-1, big))) { g_step = S_ONE; g_stepIdx = std::min(nSteps - 1, g_stepIdx + 1); }
     if (Sel(g_collide ? "Kolizja: tak" : "Kolizja: nie", !g_collide, -1)) g_collide = !g_collide;
 
-    if (g_sel >= 0) {
-        const Obj& o = g_objs[g_sel];
-        const Spr& s = spr_of(o);
-        ImGui::Separator();
-        std::string sn = s.name.empty() ? g_imgs[o.img].file : s.name.substr(s.name.find_last_of('/') + 1);
-        ImGui::PushTextWrapPos();
-        ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "%s", sn.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
-        ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
-        if (!g_allLayers && layer_of(o) > g_layer)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
-            ImGui::TextWrapped("na schowanej warstwie: po odznaczeniu zniknie (+ przy Warstwa pokaze)");
-            ImGui::PopStyleColor();
-        }
-        if (ImGui::Button("Z -", ImVec2(w2, big))) move_sel(2, -1);
-        ImGui::SameLine();
-        if (ImGui::Button("Z +", ImVec2(w2, big))) move_sel(2, 1);
-        if (ImGui::Button("Odznacz", ImVec2(w2, big))) select(-1);
-        ImGui::SameLine();
-        if (ImGui::Button("Usun", ImVec2(w2, big))) delete_sel();
-    } else {
-        ImGui::Separator();
-        ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc. Przeciagnij = przesun widok.");
-    }
     ImGui::Separator();
     if (ImGui::Button("-##z", ImVec2(w2, big))) g_zoom = std::max(0.2f, g_zoom / 1.25f);
     ImGui::SameLine();
@@ -1040,7 +1159,6 @@ bool map_editor_ui() {
     if (ImGui::Button(g_dirty ? "Zapisz *" : "Zapisz", ImVec2(-1, big))) save();
     ImGui::PopStyleColor();
     if (ImGui::Button("Zamknij", ImVec2(-1, big))) open = false;
-    if (!g_status.empty()) { ImGui::PushTextWrapPos(); ImGui::TextDisabled("%s", g_status.c_str()); ImGui::PopTextWrapPos(); }
     ImGui::EndChild();
     if (!open) select(-1);
     return open;

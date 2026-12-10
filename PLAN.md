@@ -328,8 +328,12 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   Na kartę: ZIP-y + `sdk/examples/Rozpakuj`. Dane gry nigdy do repo.
 - E2 [~] **prototyp palety 2026-12-10 (PC zrzuty, `.nro` na konsoli – czeka na test):** pod widokiem „Kategoria ▼”
   (lista 91 kategorii w miejscu widoku) + pasek miniatur (palec/kółko, rysowane tylko widoczne); stuknięcie = kafel na
-  środku widoku, na siatce 6, na podłodze (`floor_top`), gdy zajęte – najbliższe wolne pole (pierścienie, kolizja);
-  od razu zaznaczony (krzyżak przesuwa). „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
+  środku widoku… → **po teście na konsoli (użytkownik): kafel „w ręce” (duch)**: stuknięcie w palecie NIE wstawia,
+  tylko pokazuje półprzezroczysty podgląd (zielony = wolne, czerwony = koliduje); przesuwa się bez blokady (krzyżak,
+  Z −/+, stuknięcie w mapę = tam), kolizja dopiero przy „Postaw” (nie postawi, pokaże przeszkodę); zostaje w ręce do
+  następnego, „Anuluj (odłóż)”/Esc chowa, Enter stawia. Zaznaczony obiekt: przełącznik „Przesuw: z blokadą/swobodny”
+  (swobodny: przez inne, przy odznaczeniu kolizja → wraca na miejsce wzięcia, kroki znikają z cofania). Prawy panel:
+  blok kafla/zaznaczenia i komunikat na górze, cały panel przewijany palcem (na konsoli Z −/+ był pod krawędzią). „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
   mapa.json jako `{"Kafel": "<nazwa FT>", X, Y, Z}`, usunięte wypadają; wczytanie szuka kafla po nazwie w katalogu
   `<appDir>/FT/kafle` (kategoria z nazwy). Gra (`IsoMapa`) jeszcze NIE czyta `Kafel` – przyjdzie z arkuszami mapy.
   Zrzuty PC: `MS_STUDIO_MAP_CAT=<kategoria> MS_STUDIO_MAP_PUT="10,10,x,u"` (numery palety, x usuń, u cofnij).
