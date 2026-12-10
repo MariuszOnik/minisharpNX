@@ -80,7 +80,7 @@ $(STUDIO): $(GUI_OBJ) $(CORE_OBJ)
 
 $(BUILD)/obj/gui/%.o: gui/%.cpp $(wildcard gui/*.h) gui/third_party/textedit/TextEditor.h | $(TMPDIR)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
+	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DEX_DIR=sdk/examples -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
 
 $(BUILD)/obj/platform/pc_studio/main_studio.o: platform/pc_studio/main_studio.c gui/studio.h $(HDR) | $(TMPDIR)
 	@mkdir -p $(dir $@)

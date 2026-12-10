@@ -30,7 +30,7 @@ ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 CFLAGS   := -g -Wall -O2 -ffunction-sections $(ARCH)
 CFLAGS   += $(INCLUDE) -D__SWITCH__ -DBUILD_ID='"$(BUILD_ID)"'
 # Studio (gui/, C++): Dear ImGui over SDL2; the font is built in with .incbin (path from the build folder)
-CXXFLAGS := $(CFLAGS) -std=gnu++17 -DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS -Wno-sign-compare -Wno-parentheses -Wno-unused-variable -Wno-maybe-uninitialized -Wno-format-truncation -DFONT_FILE=../../gui/fonts/JetBrainsMono-Regular.ttf
+CXXFLAGS := $(CFLAGS) -std=gnu++17 -DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS -Wno-sign-compare -Wno-parentheses -Wno-unused-variable -Wno-maybe-uninitialized -Wno-format-truncation -DEX_DIR=../../sdk/examples -DFONT_FILE=../../gui/fonts/JetBrainsMono-Regular.ttf
 CFLAGS   += -std=gnu11 -DEX_DIR=../../sdk/examples
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)

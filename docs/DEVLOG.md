@@ -412,3 +412,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-10: Mapa chodzenia z pudełek (`modules/iso/navi.c`, jak FreeFT NaviHeightmap: poziomy, schodek 1, rozmiar postaci); w edytorze „Chodzenie: postać N” na zielono/czerwono.
 - 2026-12-10: Graf chodzenia: prostokąty jednej wysokości, połączenia, obszary i drabiny FT (stos segmentów, dół od strony przeciwnej do ściany); 147/152 drabin na mapach FT.
 - 2026-12-10: A* po prostokątach z drabinami i prostowaniem drogi (`navi_find`); gra dostaje `Mapa.Chodzenie/Droga/MiejscePod`, edytor pokazuje drogę między dwoma stuknięciami.
+- 2026-12-10: Gracz w „Graj”: postać FT chodzi i biega po stuknięciu (A*), wspina się po drabinach, kamera za nią; pliki gry w `sdk/examples/GrajMapa`, wbudowane w Studio (`.incbin`).

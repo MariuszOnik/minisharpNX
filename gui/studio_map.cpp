@@ -32,6 +32,22 @@ extern "C" {
 #include "navi.h"
 }
 
+/* the game "Graj" starts (sdk/examples/GrajMapa and the .spr reader), built into the program like Studio's font */
+#define STR_(x) #x
+#define STR(x) STR_(x)
+#ifdef _WIN32
+#define RODATA ".section .rdata,\"dr\"\n"
+#else
+#define RODATA ".section .rodata\n"
+#endif
+#define PLAY_FILE(sym, file) \
+    __asm__(RODATA ".global " #sym "\n.balign 16\n" #sym ":\n.incbin \"" STR(EX_DIR) "/" file "\"\n" \
+            ".global " #sym "_end\n" #sym "_end:\n.byte 0\n.text\n"); \
+    extern "C" const char sym[], sym##_end[];
+PLAY_FILE(ms_play_prog, "GrajMapa/Program.cs")
+PLAY_FILE(ms_play_postac, "GrajMapa/Postac.cs")
+PLAY_FILE(ms_play_ftsprite, "SprajtyFT/czytnik/FtSprite.cs")
+
 namespace {
 
 struct Frame { int img = -1, px = 0, py = 0, pw = 0, ph = 0; float ax = 0, ay = 0; };
@@ -803,80 +819,23 @@ void start_new(const std::string& name) {
 /* ---------- "Graj": the map in the game ---------- */
 /* the game project next to the programs (GrajMapa/): IsoMapa reads the saved map, the camera starts where the
    editor looks; Stop comes back to the editor as it was. Program.cs is written again while its first line is the
-   marker (so it follows the editor's version); remove the line to keep your own changes. */
+   marker (so it follows the editor's version), with Postac.cs and FtSprite.cs (sdk/examples/GrajMapa, the player);
+   remove the line to keep your own changes: then none of them is written. */
 const char* PLAY_MARK = "// GrajMapa - plik z edytora map";
-const char* PLAY_SRC = R"CS(// GrajMapa - plik z edytora map (nadpisywany przy "Graj"; usun te linie, zeby zmieniac go po swojemu)
-// Mapa z edytora w grze: start.json (pisze go edytor) mowi, ktora mapa i gdzie kamera. Stop = powrot do edytora.
-// Przesuwanie: palec / mysz, lewa galka, krzyzak; zoom: L / R.
-using IsoMapa;
-using System.IO;
-using System.Text.Json;
-
-class Start
-{
-    public string Mapa { get; set; }
-    public float X { get; set; }
-    public float Y { get; set; }
-    public float Z { get; set; }
-    public float Zoom { get; set; }
-}
-
-class Program
-{
-    static Mapa mapa;
-    static float poprzX, poprzY;
-    static bool ciagne;
-
-    static void Main()
-    {
-        Start s = JsonSerializer.Deserialize<Start>(File.ReadAllText("start.json"));
-        mapa = Mapa.Wczytaj(s.Mapa);
-        foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
-            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Widoczny = false;
-        IsoWorld w = mapa.Swiat;
-        if (s.Zoom > 0) w.Zoom = s.Zoom;
-        Vector2 p = w.ToScreen(s.X, s.Y, s.Z);
-        w.CameraX += Gfx.Width() / 2 - p.x;
-        w.CameraY += Gfx.Height() / 2 - p.y;
-    }
-
-    static void Update()
-    {
-        IsoWorld w = mapa.Swiat;
-        if (Input.Touching())
-        {
-            float x = Input.TouchX(), y = Input.TouchY();
-            if (ciagne) { w.CameraX += x - poprzX; w.CameraY += y - poprzY; }
-            poprzX = x; poprzY = y; ciagne = true;
-        }
-        else ciagne = false;
-        float v = 12;
-        w.CameraX -= Input.StickX() * v;
-        w.CameraY -= Input.StickY() * v;
-        if (Input.Held(Btn.Right)) w.CameraX -= v;
-        if (Input.Held(Btn.Left)) w.CameraX += v;
-        if (Input.Held(Btn.Down)) w.CameraY -= v;
-        if (Input.Held(Btn.Up)) w.CameraY += v;
-        if (Input.Pressed(Btn.L)) mapa.Zoom(Mathf.Clamp(w.Zoom / 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
-        if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
-    }
-
-    static void Draw()
-    {
-        Gfx.Clear(Color.Black);
-        mapa.Rysuj();
-        Gfx.Text(12, 12, "Graj: " + mapa.Obiekty.Count + " obiektow  (Stop = powrot do edytora)", Color.White, 22);
-    }
-}
-)CS";
 bool g_askPlay;                         /* unsaved changes: the question before "Graj" */
 std::string g_playReq;                  /* the game's Program.cs for Studio to run (map_editor_play_request) */
+void play_file(const std::string& path, const char* data, const char* end) {
+    if (FILE* f = fopen(path.c_str(), "wb")) { fwrite(data, 1, (size_t)(end - data), f); fclose(f); }
+}
 void play_prepare() {
     std::string proj = g_appDir + "/GrajMapa";
     MKDIR(proj.c_str());
     std::string prog = proj + "/Program.cs", old = read_all(prog);
-    if (old.empty() || old.compare(0, strlen(PLAY_MARK), PLAY_MARK) == 0)
-        if (FILE* f = fopen(prog.c_str(), "wb")) { fputs(PLAY_SRC, f); fclose(f); }
+    if (old.empty() || old.compare(0, strlen(PLAY_MARK), PLAY_MARK) == 0) {
+        play_file(prog, ms_play_prog, ms_play_prog_end);
+        play_file(proj + "/Postac.cs", ms_play_postac, ms_play_postac_end);
+        play_file(proj + "/FtSprite.cs", ms_play_ftsprite, ms_play_ftsprite_end);
+    }
     /* the map's path from the project's folder (Studio runs the game there) */
     std::string mp = g_dir + "/mapa.json";
     if (mp.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) mp = "../" + mp.substr(g_appDir.size() + 1);

@@ -180,6 +180,12 @@ static Value n_navi_region(VM* vm, Value* a) {
     int q = navi_quad_near(k->g, a[1].as.f, a[2].as.f, a[3].as.f, 4);
     return vint(q < 0 ? -1 : navi_quad(k->g, q)->region);
 }
+/* the height of the ground near (x, y, z), z itself when there is none (a character walking up the stairs) */
+static Value n_navi_height(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    int q = k && k->g ? navi_quad_near(k->g, a[1].as.f, a[2].as.f, a[3].as.f, 1) : -1;
+    return vfloat(q < 0 ? a[3].as.f : (float)navi_quad(k->g, q)->z);
+}
 /* the top one can stand on under a base-pixel point: from the highest rectangle down */
 static Value n_navi_pick(VM* vm, Value* a) {
     IsoSort* w = world_of(vm, a[0]);
@@ -261,6 +267,7 @@ static const NativeDef ISO_NATIVES[] = {
     {"__Iso", "NaviFind", 7, {I, F, F, F, F, F, F}, I, n_navi_find},
     {"__Iso", "NaviPoint", 3, {I, I, I}, F, n_navi_point},
     {"__Iso", "NaviRegion", 4, {I, F, F, F}, I, n_navi_region},
+    {"__Iso", "NaviHeight", 4, {I, F, F, F}, F, n_navi_height},
     {"__Iso", "NaviPick", 3, {I, F, F}, B, n_navi_pick},
     {"__Iso", "NaviClear", 1, {I}, VD, n_navi_clear},
 };
@@ -354,6 +361,8 @@ static const char* ISO_SRC =
     "        return r;\n"
     "    }\n"
     "    public int NaviRegion(Vector3 p) { return __Iso.NaviRegion(Handle, p.x, p.y, p.z); }\n"
+    "    // the height of the ground at p (within 2 of p.z); p.z when there is none\n"
+    "    public float NaviHeight(Vector3 p) { return __Iso.NaviHeight(Handle, p.x, p.y, p.z); }\n"
     "    // the highest place one can stand on under a screen point (a tap): false = none\n"
     "    public bool NaviPick(float screenX, float screenY, out Vector3 p)\n"
     "    {\n"

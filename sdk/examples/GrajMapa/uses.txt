@@ -1,0 +1,2 @@
+# czytnik sprajtów FT z przykładu SprajtyFT (edytor map dokłada go do GrajMapa sam)
+../SprajtyFT/czytnik/

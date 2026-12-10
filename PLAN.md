@@ -472,6 +472,12 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
     mapę (42 punkty) 2 ms. Punkty drogi = róg postaci (pole a x a od niego w +X, +Y).
   - [ ] 4. przy walce turowej: Dijkstra z limitem punktów akcji (zasięg ruchu); flow field dopiero przy wielu NPC.
     Roy-T A* z `tests/projects/astar` zostaje przykładem języka.
+- E5-gracz [x] **gracz w „Graj” (2026-12-10, PC; `.nro` czeka na test na konsoli):** `sdk/examples/GrajMapa` (Program.cs,
+  Postac.cs; edytor ma je w sobie i z `FtSprite.cs` zapisuje do `GrajMapa/`, dopóki Program.cs ma znacznik). Postać
+  `leathermale` staje najbliżej środka widoku; stuknięcie = idź, dwa szybkie = bieg, przeciągnięcie / gałka = widok,
+  Y = widok na gracza; drabiny (StandClimbup/down), schodki (`IsoWorld.NaviHeight`), dach nad głową nie przechwytuje
+  stuknięcia. Kierunek sprajta FT: 0 = +Y mapy, dalej co 45° przez +X; kotwica klatki = najbliższy róg pudełka.
+  Dalej: znacznik startu w edytorze, wybór postaci, dźwięk kroków (zdarzenia są w animacji).
 - E5 [ ] Skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
   wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch
