@@ -463,8 +463,13 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
     n/m”. 25 map FT: drabin 147/152, graf 2–191 ms na PC (do sprawdzenia na konsoli; gdyby za wolno – zapis do pliku
     przy zapisie mapy). Postacie mają `Climb`/`StandClimbup`/`StandClimbdown` (30 z 34), dźwięki `standheavy*ladder*.wav`;
     cecha „drabina” w E11 dla tych 5, gdzie automat nie trafia.
-  - [ ] 3. A* po prostokątach, numery obszarów (cel w odciętym obszarze = od razu „nie dojdzie”), prostowanie drogi;
-    w grze `IsoMapa`: start + cel → lista punktów (funkcja w C).
+  - [x] 3. A* po prostokątach (`navi_find`, 2026-12-10): przez każdy prostokąt w punkcie najbliższym dotychczasowej
+    drodze, drabina od końca do końca; cel w innym obszarze = od razu 0 punktów; prostowanie (punkt wypada, gdy prosta
+    obok idzie po prostokątach, końce drabin zostają). Rodzaj kafla i drabiny w C (`navi_kind`, `navi_ladders`), wspólne
+    dla edytora i gry. Gra: `IsoWorld.NaviAdd/NaviBuild/FindPath/NaviRegion/NaviPick`, `IsoMapa`: `Chodzenie(postac)`,
+    `Droga(skad, dokad)`, `MiejscePod(x, y, out p)`; test `tests/iso_navi.cs`. Edytor: przy „Chodzenie” stuknięcia =
+    start / cel, droga na biało (`MS_STUDIO_MAP_WAY="x,y,z,x,y,z"`). mission01: droga przez drabinę 0,04 ms, przez całą
+    mapę (42 punkty) 2 ms. Punkty drogi = róg postaci (pole a x a od niego w +X, +Y).
   - [ ] 4. przy walce turowej: Dijkstra z limitem punktów akcji (zasięg ruchu); flow field dopiero przy wielu NPC.
     Roy-T A* z `tests/projects/astar` zostaje przykładem języka.
 - E5 [ ] Skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),

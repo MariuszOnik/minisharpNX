@@ -1388,23 +1388,19 @@ void undo_one() {
 }
 
 /* ---------- where a character can stand (modules/iso/navi.c, FreeFT's NaviHeightmap) ---------- */
-/* what a tile is for walking, from its FT name "<Set>_<Type>_...": floors, stairs, roofs, caps and wall tops are
-   walked on (a wall top is too high to be reached from the floor), objects block, invisible and special ones are left
-   out (as FreeFT does) */
-int navi_kind(const Spr& s) {
-    std::string n = s.name.substr(s.name.find_last_of('/') + 1);
-    if (s.invisible || n.compare(0, 8, "SPECIAL_") == 0 || n.compare(0, 3, "QA_") == 0) return -1;
-    size_t a = n.find('_');
-    std::string t = lower(a == std::string::npos ? n : n.substr(a + 1, n.find('_', a + 1) - a - 1));
-    if (t.find("bject") != std::string::npos || t.find("obect") != std::string::npos || t == "stone") return 1;
-    return 0;
-}
+/* the tiles' kinds and the ladders come from navi.c (navi_kind, navi_ladders: the game reads them the same way) */
 NaviMap* g_navi;
 NaviGraph* g_ngraph;
 std::vector<NaviLink> g_ladders;        /* FT ladders: stacks of segments, bottom in front, top behind (the wall side) */
 int g_naviRegions;
 int g_naviAgent;                        /* 0 = not shown; else the character's size (FreeFT: 2, 3, 4, 7) */
 std::string g_naviKey;                  /* what the map was made of: made again when it changes */
+/* trying the way: with "Chodzenie" on, taps put the start and the goal in turn (on the top surface under the finger) */
+float g_wayA[3], g_wayB[3];
+int g_wayN;                             /* points set: 0, 1, 2 */
+std::vector<float> g_way;               /* the way found (x, y, z ...) */
+double g_wayMs;
+void way_find();
 void navi_update() {
     char k[128];
     snprintf(k, sizeof k, "%s|%d|%d|%d", g_dir.c_str(), (int)g_objs.size(), (int)g_undo.size(), g_naviSeq);
@@ -1414,36 +1410,16 @@ void navi_update() {
     navi_graph_free(g_ngraph); g_ngraph = nullptr;
     navi_free(g_navi); g_navi = nullptr; g_naviKey = k2;
     std::vector<NaviBox> bs;
-    /* ladders: segments at one x, y, size and direction are one ladder from the lowest bottom to the highest top; a
-       ladder wider along X (NW) stands against a wall on its +Y side: one climbs it from -Y onto what is behind it at
-       its top; one wider along Y (NE) likewise along X (checked on the FT maps: 154 of 162 ladders have a floor there) */
-    std::map<std::string, std::pair<float, float>> lad;
-    std::map<std::string, std::array<float, 4>> ladBox;
     for (const Obj& o : g_objs) {
         if (o.del || o.img < 0) continue;
         const Spr& sp = spr_of(o);
-        float b[6]; box_of(o, b);
-        if (sp.name.find("/Ladders/") != std::string::npos) {
-            char lk[96]; snprintf(lk, sizeof lk, "%g,%g,%g,%g", b[0], b[1], b[3], b[4]);
-            auto it = lad.find(lk);
-            if (it == lad.end()) { lad[lk] = { b[2], b[2] + b[5] }; ladBox[lk] = { b[0], b[1], b[3], b[4] }; }
-            else { it->second.first = std::min(it->second.first, b[2]); it->second.second = std::max(it->second.second, b[2] + b[5]); }
-        }
-        int kind = navi_kind(sp);
+        int ladder, kind = navi_kind(sp.name.c_str(), &ladder);
         if (kind < 0) continue;
-        bs.push_back({ b[0], b[1], b[2], b[3], b[4], b[5], kind });
+        float b[6]; box_of(o, b);
+        bs.push_back({ b[0], b[1], b[2], b[3], b[4], b[5], kind, ladder });
     }
-    g_ladders.clear();
-    for (auto& L : lad) {
-        const auto& bx = ladBox[L.first];
-        float z0 = L.second.first, z1 = L.second.second;
-        if (z1 - z0 < 3) continue;          /* a piece, not a ladder */
-        NaviLink k3;
-        if (bx[2] >= bx[3]) { k3.x0 = k3.x1 = bx[0] + bx[2] * 0.5f; k3.y0 = bx[1] - 1; k3.y1 = bx[1] + bx[3] + 1; }
-        else { k3.y0 = k3.y1 = bx[1] + bx[3] * 0.5f; k3.x0 = bx[0] - 1; k3.x1 = bx[0] + bx[2] + 1; }
-        k3.z0 = z0; k3.z1 = z1; k3.cost = (z1 - z0) * 2;
-        g_ladders.push_back(k3);
-    }
+    g_ladders.resize(navi_ladders(bs.data(), (int)bs.size(), nullptr, 0));
+    navi_ladders(bs.data(), (int)bs.size(), g_ladders.data(), (int)g_ladders.size());
     Uint32 t0 = SDL_GetTicks();
     g_navi = navi_build(bs.data(), (int)bs.size());
     if (!g_navi) return;
@@ -1455,10 +1431,42 @@ void navi_update() {
         for (int i = 0; i < navi_quads(g_ngraph); i++) g_naviRegions = std::max(g_naviRegions, navi_quad(g_ngraph, i)->region + 1);
         for (int i = 0; i < (int)g_ladders.size(); i++) ok += navi_link_ok(g_ngraph, i);
     }
+    way_find();
     int x0, y0, w, h; navi_area(g_navi, &x0, &y0, &w, &h);
     mlog("   CHODZENIE: %d pudel, pola %d x %d, poziomow %d, %u ms; postac %d: prostokatow %d, polaczen %d, obszarow %d, drabin %d/%d, %u ms",
          (int)bs.size(), w, h, navi_levels(g_navi), t1 - t0, g_naviAgent, g_ngraph ? navi_quads(g_ngraph) : -1,
          g_ngraph ? navi_edges(g_ngraph) : -1, g_naviRegions, ok, (int)g_ladders.size(), SDL_GetTicks() - t1);
+}
+
+void way_find() {
+    g_way.clear();
+    if (g_wayN < 2 || !g_ngraph) return;
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    int n = navi_find(g_ngraph, g_wayA[0], g_wayA[1], g_wayA[2], g_wayB[0], g_wayB[1], g_wayB[2]);
+    g_wayMs = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
+    for (int i = 0; i < n; i++) { const float* p = navi_point(g_ngraph, i); g_way.insert(g_way.end(), p, p + 3); }
+    mlog("   DROGA: %g,%g,%g -> %g,%g,%g: punktow %d, %.2f ms", g_wayA[0], g_wayA[1], g_wayA[2], g_wayB[0], g_wayB[1], g_wayB[2], n, g_wayMs);
+}
+/* the walkable top under a screen point (base px): from high to low, the first height where (x, y) has a rectangle */
+bool way_pick(float bx, float by, float out[3]) {
+    if (!g_ngraph) return false;
+    for (int z = (int)g_base + 60; z >= (int)g_base - 30; z--) {
+        float x, y; iso_from_screen(g_iso, bx, by, (float)z, &x, &y);
+        int q = navi_quad_at(g_ngraph, (int)std::floor(x), (int)std::floor(y), z);
+        if (q >= 0 && navi_quad(g_ngraph, q)->z == z) { out[0] = x; out[1] = y; out[2] = (float)z; return true; }
+    }
+    return false;
+}
+void way_tap(float bx, float by) {
+    float p[3];
+    if (!way_pick(bx, by, p)) { g_status = "tu postac nie stanie"; return; }
+    if (g_wayN != 1) { memcpy(g_wayA, p, sizeof p); g_wayN = 1; g_way.clear(); g_status = "start; stuknij cel"; return; }
+    memcpy(g_wayB, p, sizeof p); g_wayN = 2;
+    way_find();
+    char t[96];
+    if (g_way.empty()) snprintf(t, sizeof t, "nie dojdzie (inny obszar)");
+    else snprintf(t, sizeof t, "droga: %d punktow, %.2f ms", (int)g_way.size() / 3, g_wayMs);
+    g_status = t;
 }
 
 /* ---------- drawing ---------- */
@@ -1578,7 +1586,8 @@ void canvas(ImVec2 size) {
                 float b[6]; ghost_box(b);
                 ghost_at(x, y, b[2]);
                 g_blocker = -1;
-            } else { select(pick(c, g_dragFrom)); g_status.clear(); }
+            } else if (g_naviAgent > 0) way_tap((g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom);
+            else { select(pick(c, g_dragFrom)); g_status.clear(); }
         }
     }
     /* the sticks: left = move the view (speed by how far it is pushed), right up / down = zoom */
@@ -1682,14 +1691,19 @@ void canvas(ImVec2 size) {
                         dl->AddQuadFilled(q0, q1, q2, q3, col);
                         dl->AddQuad(q0, q1, q2, q3, (col & 0x00FFFFFF) | 0xC0000000, 1);
                     }
-                for (int i = 0; i < (int)g_ladders.size(); i++) {
-                    const NaviLink& L = g_ladders[i];
-                    bool ok = g_ngraph && navi_link_ok(g_ngraph, i);
-                    ImU32 col = ok ? IM_COL32(255, 230, 40, 255) : IM_COL32(255, 60, 255, 255);
-                    ImVec2 p0 = P(c, L.x0, L.y0, L.z0), p1 = P(c, L.x1, L.y1, L.z1);
-                    dl->AddLine(p0, p1, col, 3);
-                    dl->AddCircleFilled(p0, 5, col); dl->AddCircleFilled(p1, 5, col);
-                }
+            }
+            if (g_wayN >= 1) dl->AddCircleFilled(P(c, g_wayA[0], g_wayA[1], g_wayA[2]), 7, IM_COL32(40, 160, 255, 255));
+            if (g_wayN >= 2) dl->AddCircleFilled(P(c, g_wayB[0], g_wayB[1], g_wayB[2]), 7, IM_COL32(255, 80, 40, 255));
+            for (size_t i = 3; i < g_way.size(); i += 3)
+                dl->AddLine(P(c, g_way[i - 3], g_way[i - 2], g_way[i - 1]), P(c, g_way[i], g_way[i + 1], g_way[i + 2]), IM_COL32(255, 255, 255, 255), 3);
+            for (size_t i = 0; i < g_way.size(); i += 3) dl->AddCircleFilled(P(c, g_way[i], g_way[i + 1], g_way[i + 2]), 3.5f, IM_COL32(255, 255, 255, 255));
+            for (int i = 0; i < (int)g_ladders.size(); i++) {
+                const NaviLink& L = g_ladders[i];
+                bool ok = g_ngraph && navi_link_ok(g_ngraph, i);
+                ImU32 col = ok ? IM_COL32(255, 230, 40, 255) : IM_COL32(255, 60, 255, 255);
+                ImVec2 p0 = P(c, L.x0, L.y0, L.z0), p1 = P(c, L.x1, L.y1, L.z1);
+                dl->AddLine(p0, p1, col, 3);
+                dl->AddCircleFilled(p0, 5, col); dl->AddCircleFilled(p1, 5, col);
             }
         }
     }
@@ -1974,6 +1988,12 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;
     if (const char* v = getenv("MS_STUDIO_MAP_VAR")) g_varMode = atoi(v);
     if (const char* v = getenv("MS_STUDIO_MAP_NAVI")) g_naviAgent = atoi(v);   /* "Chodzenie" with this character size */
+    if (const char* v = getenv("MS_STUDIO_MAP_WAY")) {         /* "x,y,z,x,y,z": the way from - to (screenshots) */
+        float f[6] = { 0 }; int k = 0;
+        for (const char* p = v; *p && k < 6; k++) { f[k] = (float)atof(p); while (*p && *p != ',') p++; if (*p) p++; }
+        memcpy(g_wayA, f, sizeof g_wayA); memcpy(g_wayB, f + 3, sizeof g_wayB); g_wayN = 2;
+        navi_update(); way_find();
+    }
     if (getenv("MS_STUDIO_MAP_NOTRANS")) g_trans = false;        /* the rectangle without transitions */   /* variants: 0 none, 1 turned, 2 all */
     if (const char* v = getenv("MS_STUDIO_MAP_ANIM")) g_animFrame = atoi(v);   /* a fixed animation frame (screenshots) */       /* free moving of selected objects */
     if (const char* v = getenv("MS_STUDIO_MAP_AT")) {           /* "x,y": the view on that map point (at the ground) */

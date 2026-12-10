@@ -334,6 +334,29 @@ public class Mapa
         Swiat.CameraY += Gfx.Height() / 2 - p.y;
     }
 
+    // ---------- chodzenie (moduł Iso: mapa chodzenia jak FreeFT, prostokąty, drabiny FT, A*) ----------
+    public int Obszary;                     // ile osobnych obszarów (po Chodzenie)
+
+    // liczy, gdzie postać o boku 'postac' pól może stać i chodzić (FT: człowiek 3); po zmianie mapy wołać jeszcze raz
+    public int Chodzenie(int postac = 3)
+    {
+        Swiat.NaviClear();
+        foreach (IsoObiekt o in Obiekty)
+        {
+            IsoSprajt s = o.Sprajt;
+            if (s == null || o.Skrypt != null) continue;      // obiekty ze skryptem (postacie, drzwi) nie są podłogą
+            Swiat.NaviAdd(o.X + s.DX, o.Y + s.DY, o.Z + s.Z, s.SX, s.SY, s.SZ, s.Nazwa);
+        }
+        Obszary = Swiat.NaviBuild(postac);
+        return Obszary;
+    }
+
+    // droga od - do (pierwszy punkt = start); pusta lista = nie dojdzie
+    public List<Vector3> Droga(Vector3 skad, Vector3 dokad) { return Swiat.FindPath(skad, dokad); }
+
+    // najwyższe miejsce do stania pod punktem ekranu (stuknięcie); false = nic tam nie ma
+    public bool MiejscePod(float ekranX, float ekranY, out Vector3 p) { return Swiat.NaviPick(ekranX, ekranY, out p); }
+
     // zoom wokół punktu ekranu (np. środka)
     public void Zoom(float z, float wokolX, float wokolY)
     {

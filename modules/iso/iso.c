@@ -7,16 +7,31 @@
  * Coordinates (PLAN-ISO.md): x, y on the floor and z up, in tiles. Screen = base pixels * Zoom + Camera. */
 #include "iso.h"
 #include "iso_sort.h"
+#include "navi.h"
 #include "ms.h"
 #include "libvalue.h"
 #include "gfx.h"
 #include <stdlib.h>
+#include <math.h>
 
 #define MAX_WORLDS 16
 static IsoSort* worlds[MAX_WORLDS];
+/* walking (navi.c): the boxes a world's program adds, then the graph for one character size */
+typedef struct {
+    NaviBox* box; int n, cap;
+    NaviMap* map; NaviGraph* g;
+    int zlo, zhi;                               /* the heights of the rectangles (picking under a finger) */
+    float pick[3];
+} Walk;
+static Walk walks[MAX_WORLDS];
+
+static void walk_clear(Walk* k) {
+    navi_graph_free(k->g); navi_free(k->map); free(k->box);
+    Walk z = { 0 }; *k = z;
+}
 
 static void reset(void) {                       /* a new program: no worlds */
-    for (int i = 0; i < MAX_WORLDS; i++) { if (worlds[i]) iso_free(worlds[i]); worlds[i] = NULL; }
+    for (int i = 0; i < MAX_WORLDS; i++) { if (worlds[i]) iso_free(worlds[i]); worlds[i] = NULL; walk_clear(&walks[i]); }
 }
 
 static IsoSort* world_of(VM* vm, Value v) {
@@ -104,6 +119,85 @@ static Value n_iso_y(VM* vm, Value* a) {
     return vfloat(y);
 }
 
+static Walk* walk_of(VM* vm, Value w) {
+    if (!world_of(vm, w)) return NULL;
+    return &walks[w.as.i];
+}
+static Value n_navi_add(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    if (!k) return vnone();
+    int ladder, kind = navi_kind(vstr(a[7]), &ladder);
+    if (kind < 0) return vnone();
+    if (k->n == k->cap) {
+        int c = k->cap ? k->cap * 2 : 1024;
+        NaviBox* p = (NaviBox*)realloc(k->box, sizeof(NaviBox) * c);
+        if (!p) { ms_vm_fail(vm, "IsoWorld.NaviAdd: out of memory"); return vnone(); }
+        k->box = p; k->cap = c;
+    }
+    NaviBox b = { a[1].as.f, a[2].as.f, a[3].as.f, a[4].as.f, a[5].as.f, a[6].as.f, kind, ladder };
+    k->box[k->n++] = b;
+    return vnone();
+}
+static Value n_navi_build(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    if (!k) return vint(-1);
+    navi_graph_free(k->g); navi_free(k->map); k->g = NULL; k->map = NULL;
+    if (k->n == 0) return vint(0);
+    k->map = navi_build(k->box, k->n);
+    int nl = k->map ? navi_ladders(k->box, k->n, NULL, 0) : 0;
+    NaviLink* links = (NaviLink*)malloc(sizeof(NaviLink) * (nl ? nl : 1));
+    if (!k->map || !links) { free(links); ms_vm_fail(vm, "IsoWorld.NaviBuild: out of memory"); return vint(-1); }
+    navi_ladders(k->box, k->n, links, nl);
+    k->g = navi_graph(k->map, a[1].as.i, links, nl);
+    free(links);
+    if (!k->g) { ms_vm_fail(vm, "IsoWorld.NaviBuild: out of memory"); return vint(-1); }
+    int regions = 0;
+    k->zlo = 1 << 30; k->zhi = -(1 << 30);
+    for (int i = 0; i < navi_quads(k->g); i++) {
+        const NaviQuad* q = navi_quad(k->g, i);
+        if (q->region + 1 > regions) regions = q->region + 1;
+        if (q->z < k->zlo) k->zlo = q->z;
+        if (q->z > k->zhi) k->zhi = q->z;
+    }
+    return vint(regions);
+}
+static Value n_navi_find(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    if (!k || !k->g) return vint(0);
+    return vint(navi_find(k->g, a[1].as.f, a[2].as.f, a[3].as.f, a[4].as.f, a[5].as.f, a[6].as.f));
+}
+static Value n_navi_point(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    int i = a[1].as.i, ax = a[2].as.i;
+    if (!k || ax < 0 || ax > 2) return vfloat(0);
+    if (i < 0) return vfloat(k->pick[ax]);
+    if (!k->g || i >= navi_points(k->g)) return vfloat(0);
+    return vfloat(navi_point(k->g, i)[ax]);
+}
+static Value n_navi_region(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    if (!k || !k->g) return vint(-1);
+    int q = navi_quad_near(k->g, a[1].as.f, a[2].as.f, a[3].as.f, 4);
+    return vint(q < 0 ? -1 : navi_quad(k->g, q)->region);
+}
+/* the top one can stand on under a base-pixel point: from the highest rectangle down */
+static Value n_navi_pick(VM* vm, Value* a) {
+    IsoSort* w = world_of(vm, a[0]);
+    Walk* k = w ? &walks[a[0].as.i] : NULL;
+    if (!k || !k->g) return vbool(0);
+    for (int z = k->zhi; z >= k->zlo; z--) {
+        float x, y; iso_from_screen(w, a[1].as.f, a[2].as.f, (float)z, &x, &y);
+        int q = navi_quad_at(k->g, (int)floorf(x), (int)floorf(y), z);
+        if (q >= 0 && navi_quad(k->g, q)->z == z) { k->pick[0] = x; k->pick[1] = y; k->pick[2] = (float)z; return vbool(1); }
+    }
+    return vbool(0);
+}
+static Value n_navi_clear(VM* vm, Value* a) {
+    Walk* k = walk_of(vm, a[0]);
+    if (k) walk_clear(k);
+    return vnone();
+}
+
 static int shade(int rgb, float f) {
     int r = 0;
     for (int sh = 0; sh <= 16; sh += 8) {
@@ -162,6 +256,13 @@ static const NativeDef ISO_NATIVES[] = {
     {"__Iso", "IsoX", 4, {I, F, F, F}, F, n_iso_x},
     {"__Iso", "IsoY", 4, {I, F, F, F}, F, n_iso_y},
     {"__Iso", "DrawBox", 6, {I, I, I, F, F, F}, VD, n_draw_box},
+    {"__Iso", "NaviAdd", 8, {I, F, F, F, F, F, F, S}, VD, n_navi_add},
+    {"__Iso", "NaviBuild", 2, {I, I}, I, n_navi_build},
+    {"__Iso", "NaviFind", 7, {I, F, F, F, F, F, F}, I, n_navi_find},
+    {"__Iso", "NaviPoint", 3, {I, I, I}, F, n_navi_point},
+    {"__Iso", "NaviRegion", 4, {I, F, F, F}, I, n_navi_region},
+    {"__Iso", "NaviPick", 3, {I, F, F}, B, n_navi_pick},
+    {"__Iso", "NaviClear", 1, {I}, VD, n_navi_clear},
 };
 
 /* the classes a program sees (thin: the numbers stay hidden) */
@@ -239,6 +340,27 @@ static const char* ISO_SRC =
     "        return new Vector3(__Iso.IsoX(Handle, bx, by, z), __Iso.IsoY(Handle, bx, by, z), z);\n"
     "    }\n"
     "    public void Draw(IsoObject o) { __Iso.DrawBox(Handle, o.Id, o.Color, CameraX, CameraY, Zoom); }\n"
+    "    // walking (FreeFT-like): add the boxes with their tile names (FT: _Floor_ walked on, _Object_ blocks, ladders),\n"
+    "    // then NaviBuild(size of the character in cells) - it returns how many separate regions there are\n"
+    "    public void NaviAdd(float x, float y, float z, float sizeX, float sizeY, float sizeZ, string name) { __Iso.NaviAdd(Handle, x, y, z, sizeX, sizeY, sizeZ, name ?? \"\"); }\n"
+    "    public int NaviBuild(int agentSize = 3) { return __Iso.NaviBuild(Handle, agentSize); }\n"
+    "    public void NaviClear() { __Iso.NaviClear(Handle); }\n"
+    "    // the way from - to (the first point is the start); empty: no way\n"
+    "    public List<Vector3> FindPath(Vector3 from, Vector3 to)\n"
+    "    {\n"
+    "        var r = new List<Vector3>();\n"
+    "        int n = __Iso.NaviFind(Handle, from.x, from.y, from.z, to.x, to.y, to.z);\n"
+    "        for (int i = 0; i < n; i++) r.Add(new Vector3(__Iso.NaviPoint(Handle, i, 0), __Iso.NaviPoint(Handle, i, 1), __Iso.NaviPoint(Handle, i, 2)));\n"
+    "        return r;\n"
+    "    }\n"
+    "    public int NaviRegion(Vector3 p) { return __Iso.NaviRegion(Handle, p.x, p.y, p.z); }\n"
+    "    // the highest place one can stand on under a screen point (a tap): false = none\n"
+    "    public bool NaviPick(float screenX, float screenY, out Vector3 p)\n"
+    "    {\n"
+    "        bool ok = __Iso.NaviPick(Handle, (screenX - CameraX) / Zoom, (screenY - CameraY) / Zoom);\n"
+    "        p = ok ? new Vector3(__Iso.NaviPoint(Handle, -1, 0), __Iso.NaviPoint(Handle, -1, 1), __Iso.NaviPoint(Handle, -1, 2)) : new Vector3(0, 0, 0);\n"
+    "        return ok;\n"
+    "    }\n"
     "    public void DrawAll() { foreach (IsoObject o in Sort()) Draw(o); }\n"
     "}\n";
 

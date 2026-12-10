@@ -1,0 +1,10 @@
+regions: 2
+around: 5 pts (0,0,1) (4,13,1) (7,13,1) (7,3,1) (10,0,1)
+  max y 13, max z 1
+ladder: 5 pts (8,0,1) (13,3,1) (12,4,1) (12,7,9) (11,7,9)
+  max y 7, max z 9
+tower: 0 pts
+region ground 0, platform 0, tower 1
+regions for 4: 3
+around 4: 0 pts
+after clear: 0 0
