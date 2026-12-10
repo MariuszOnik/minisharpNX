@@ -95,7 +95,8 @@ int g_padDx, g_padDy;
 bool g_pickMap;                         /* the list of maps shown instead of the view */
 std::vector<Cat> g_cats;
 std::string g_catDir;                   /* FT/kafle */
-int g_cat = -1;                         /* the category in the palette */
+int g_cat = -1;                         /* the category in the palette; CAT_TERRAINS / CAT_GROUPS: FreeFT's groups */
+const int CAT_TERRAINS = -2, CAT_GROUPS = -3;
 bool g_pickCat;                         /* the list of categories shown instead of the view */
 std::map<std::string, std::pair<int, int>> g_byName;     /* catalogue tile name (lower case) -> image, sprite */
 std::vector<std::pair<int, int>> g_pal;                  /* the palette: image, sprite */
@@ -105,7 +106,9 @@ const float GRID = 6;                   /* FT: floors 6 x 6 */
 const float TILE_FPS = 10;
 int g_animFrame = -1;
 /* the tile in hand (from the palette): drawn see-through, moves freely; collision is checked only when it is put */
-struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 0; } g_gh;
+/* mode (as FreeFT's tile editor): 0 the tile itself (+ variants by name), 1 a terrain from "Tereny" (the rectangle
+   puts transitions on its edge, [F]illing holes), 2 a group from "Grupy" (random tiles of the group, [R]andom) */
+struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 0; int mode = 0; } g_gh;
 /* moving a selected object: with the lock (stops at neighbours) or free (through them; when it is let go and collides,
    it goes back to where it was taken from) */
 bool g_freeMove;
@@ -423,9 +426,20 @@ bool find_tile(const std::string& name, int* img, int* spr) {
     *img = it->second.first; *spr = it->second.second;
     return true;
 }
+bool tg_tile(int e, int* img, int* spr);
+bool tg_uniform(int g) { for (int k = 1; k < 8; k++) if (g_tg[g].side[k] != g_tg[g].side[0]) return false; return true; }
 void choose_category(int c) {
     g_cat = c;
     g_pal.clear();
+    if (c == CAT_TERRAINS || c == CAT_GROUPS) {     /* one tile of each (uniform) group, like FreeFT's grouped list */
+        for (size_t g = 0; g < g_tg.size(); g++) {
+            if (c == CAT_TERRAINS && !tg_uniform((int)g)) continue;
+            const std::vector<int>& es = g_tg[g].clean.empty() ? g_tg[g].dirty : g_tg[g].clean;
+            int img, spr;
+            for (int e : es) if (tg_tile(e, &img, &spr)) { g_pal.push_back({ img, spr }); break; }
+        }
+        return;
+    }
     if (c < 0) return;
     load_category(c);
     const Cat& k = g_cats[c];
@@ -834,6 +848,7 @@ void ghost_start(int img, int spr) {
     else iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
     select(-1);
     g_gh.on = true; g_gh.img = img; g_gh.spr = spr;
+    g_gh.mode = g_cat == CAT_TERRAINS ? 1 : g_cat == CAT_GROUPS ? 2 : 0;
     ghost_at(x, y, z);
     const std::string& n = g_imgs[img].spr[spr].name;
     g_status = "w rece: " + n.substr(n.find_last_of('/') + 1) + " - przesun (krzyzak / stuknij mape) i Postaw";
@@ -887,12 +902,16 @@ int tg_entry_of(int img, int spr) {
 }
 /* the group of the tile in hand when it is uniform (one surface all round), else -1 */
 int tg_main() {
-    if (!g_gh.on || g_tg.empty()) return -1;
+    if (!g_gh.on || g_gh.mode != 1 || g_tg.empty()) return -1;
     int e = tg_entry_of(g_gh.img, g_gh.spr);
-    if (e < 0) return -1;
-    const TGroup& g = g_tg[g_te[e].group];
-    for (int k = 1; k < 8; k++) if (g.side[k] != g.side[0]) return -1;
+    if (e < 0 || !tg_uniform(g_te[e].group)) return -1;
     return g_te[e].group;
+}
+/* the group of the tile in hand taken from "Grupy", else -1 */
+int tg_rand() {
+    if (!g_gh.on || g_gh.mode != 2 || g_tg.empty()) return -1;
+    int e = tg_entry_of(g_gh.img, g_gh.spr);
+    return e < 0 ? -1 : g_te[e].group;
 }
 bool tg_tile(int e, int* img, int* spr) {
     TEntry& t = g_te[e];
@@ -911,7 +930,7 @@ void rect_cells() {
     if (!g_gh.on) g_rect.on = false;
     if (!g_rect.on) { g_cells.clear(); key[0] = 1e30f; return; }
     float k[8] = { g_gh.x, g_gh.y, g_gh.z, g_rect.ax, g_rect.ay, (float)g_gh.img * 100000 + g_gh.spr,
-                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide + g_varMode * 4 + g_trans * 16 + (g_varSeed % 1000) * 32) };
+                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide + g_varMode * 4 + g_trans * 16 + g_gh.mode * 32 + (g_varSeed % 1000) * 128) };
     if (memcmp(k, key, sizeof k) == 0) return;
     memcpy(key, k, sizeof k);
     g_cells.clear();
@@ -940,8 +959,14 @@ void rect_cells() {
             RectCell c;
             c.x = std::round((g_rect.ax + i * sx * w) * 100) / 100; c.y = std::round((g_rect.ay + j * sy * d) * 100) / 100; c.z = g_gh.z;
             c.img = g_gh.img; c.spr = g_gh.spr;
-            int vg = mg >= 0 ? -1 : g_varMode == 2 ? s.var : g_varMode == 1 ? s.rot : -1;
-            if (mg >= 0) {                      /* the rim from the neighbours, as in FreeFT's fillHoles */
+            int vg = g_gh.mode != 0 ? -1 : g_varMode == 2 ? s.var : g_varMode == 1 ? s.rot : -1;
+            int rg = tg_rand();
+            if (rg >= 0) {                      /* random tiles of the group (FreeFT: clean ones, dirty 0%) */
+                const std::vector<int>& es = g_tg[rg].clean.empty() ? g_tg[rg].dirty : g_tg[rg].clean;
+                unsigned h = cell_hash(c.x, c.y);
+                for (size_t tries = 0; tries < es.size(); tries++)
+                    if (tg_tile(es[(h + tries) % es.size()], &c.img, &c.spr)) break;
+            } else if (mg >= 0) {                      /* the rim from the neighbours, as in FreeFT's fillHoles */
                 long kx = std::lround((c.x + s.dx) * 10), ky = std::lround((c.y + s.dy) * 10);
                 long sw = std::lround(w * 10), sd = std::lround(d * 10);
                 int side[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
@@ -1381,6 +1406,15 @@ void category_list() {
     touch_scroll();
     touch_block_begin();                    /* a scroll does not press the button under the finger */
     float h = ImGui::GetFrameHeight() * 1.5f;
+    if (!g_tg.empty()) {                    /* FreeFT's groups: terrains with transitions, groups at random */
+        int nt = 0; for (size_t g = 0; g < g_tg.size(); g++) nt += tg_uniform((int)g);
+        char t[160];
+        snprintf(t, sizeof t, "Tereny (przejscia)   (%d: prostokat sam dobiera brzegi)", nt);
+        if (ImGui::Selectable(t, g_cat == CAT_TERRAINS, 0, ImVec2(0, h))) { choose_category(CAT_TERRAINS); g_pickCat = false; }
+        snprintf(t, sizeof t, "Grupy (losowo)   (%d: prostokat losuje z grupy)", (int)g_tg.size());
+        if (ImGui::Selectable(t, g_cat == CAT_GROUPS, 0, ImVec2(0, h))) { choose_category(CAT_GROUPS); g_pickCat = false; }
+        ImGui::Separator();
+    }
     for (size_t i = 0; i < g_cats.size(); i++) {
         char t[200];
         snprintf(t, sizeof t, "%s   (%d kafli, %d ark.)", g_cats[i].name.c_str(), g_cats[i].tiles, g_cats[i].sheets);
@@ -1399,7 +1433,8 @@ float palette_height() { return ImGui::GetFrameHeight() * 1.4f + strip_height() 
 void palette() {
     float big = ImGui::GetFrameHeight() * 1.4f, thumb = thumb_size(), cell = thumb + 6;
     if (g_cats.empty()) { ImGui::TextDisabled("Brak katalogu kafli: %s/kategorie.json (EksportKafli)", g_catDir.c_str()); return; }
-    std::string lab = "Kategoria: " + (g_cat >= 0 ? g_cats[g_cat].name : std::string("(wybierz)")) + (g_pickCat ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc");
+    std::string lab = "Kategoria: " + (g_cat >= 0 ? g_cats[g_cat].name : g_cat == CAT_TERRAINS ? std::string("Tereny (przejscia)") :
+                                       g_cat == CAT_GROUPS ? std::string("Grupy (losowo)") : std::string("(wybierz)")) + (g_pickCat ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc");
     if (ImGui::Button(lab.c_str(), ImVec2(-1, big))) g_pickCat = !g_pickCat;
     ImGui::BeginChild("paleta", ImVec2(0, strip_height()), ImGuiChildFlags_Borders,
                       ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -1407,7 +1442,7 @@ void palette() {
     touch_block_begin();                    /* a scroll does not press the button under the finger */
     if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0)     /* PC: the wheel moves the strip sideways */
         ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * thumb * 3);
-    if (g_cat < 0) ImGui::TextDisabled("Wybierz kategorie, potem stuknij kafel: wezmiesz go do reki (podglad), przesuniesz i Postaw.");
+    if (g_cat == -1) ImGui::TextDisabled("Wybierz kategorie, potem stuknij kafel: wezmiesz go do reki (podglad), przesuniesz i Postaw.");
     else {
         if (g_pal.empty()) choose_category(g_cat);      /* after a map change (free_all emptied it) */
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1429,6 +1464,17 @@ void palette() {
                 ImVec2 p(a.x + (thumb - w) * 0.5f, a.y + (thumb - h) * 0.5f);
                 dl->AddImage((ImTextureID)(intptr_t)im.tex, p, ImVec2(p.x + w, p.y + h),
                              ImVec2((float)sp.px / im.w, (float)sp.py / im.h), ImVec2((float)(sp.px + sp.pw) / im.w, (float)(sp.py + sp.ph) / im.h));
+            }
+            if (g_cat == CAT_TERRAINS) {        /* the terrain's name: FreeFT's surfaces 1 snow, 3 earth, 4 grass, 8 goop */
+                int e = tg_entry_of(g_pal[i].first, g_pal[i].second);
+                int sf = e >= 0 ? g_tg[g_te[e].group].side[0] : -1;
+                const char* nm = sf == 1 ? "snieg" : sf == 3 ? (lower(sp.name).find("goop") != std::string::npos ? "plama" : "ziemia") :
+                                 sf == 4 ? "trawa" : sf == 8 ? "maz" : "?";
+                dl->AddRectFilled(ImVec2(a.x, a.y + thumb - ImGui::GetFontSize() - 2), ImVec2(a.x + thumb, a.y + thumb), IM_COL32(0, 0, 0, 170), 4);
+                dl->PushClipRect(a, ImVec2(a.x + thumb, a.y + thumb), true);   /* not over the next one */
+                ImVec2 ts = ImGui::CalcTextSize(nm);
+                dl->AddText(ImVec2(a.x + std::max(2.0f, (thumb - ts.x) * 0.5f), a.y + thumb - ImGui::GetFontSize() - 1), IM_COL32(255, 255, 255, 255), nm);
+                dl->PopClipRect();
             }
         }
         ImGui::SetCursorPos(ImVec2(n * cell, y0));
@@ -1485,8 +1531,11 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     }
     /* MS_STUDIO_MAP_CAT = the palette's category (a name from kategorie.json), MS_STUDIO_MAP_PUT = "3,3,5": put those
        tiles of the palette in hand; "p" puts it, "r" = rectangle from here, "<>^v" = D-pad, "+-" = Z, "x" deletes the selected one, "o" lets it go, "u" undoes */
-    if (const char* v = getenv("MS_STUDIO_MAP_CAT"))
-        for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == lower(v)) choose_category((int)i);
+    if (const char* v = getenv("MS_STUDIO_MAP_CAT")) {
+        if (lower(v) == "tereny") choose_category(CAT_TERRAINS);
+        else if (lower(v) == "grupy") choose_category(CAT_GROUPS);
+        else for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == lower(v)) choose_category((int)i);
+    }
     if (const char* v = getenv("MS_STUDIO_MAP_PUT"))
         for (const char* p = v; *p;) {         /* x = delete the selected one, u = undo */
             int k = atoi(p);
@@ -1578,6 +1627,25 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         if (ImGui::Button(g_rect.on ? "Postaw prostokat" : "Postaw", ImVec2(-1, big))) ghost_put();
         ImGui::PopStyleColor();
         if (Sel(g_rect.on ? "Prostokat: anuluj" : "Prostokat od tu", g_rect.on, -1)) rect_toggle();
+        /* how the rectangle fills (seen at once, not only after "Prostokat od tu") */
+        if (tg_main() >= 0) {
+            char tt[64];
+            if (g_trans && g_rect.on) snprintf(tt, sizeof tt, "Przejscia: tak (%d)", g_transCells);
+            else snprintf(tt, sizeof tt, g_trans ? "Przejscia: tak" : "Przejscia: nie");
+            if (Sel(tt, g_trans, -1)) g_trans = !g_trans;
+        } else if (tg_rand() >= 0) {
+            int rg = tg_rand();
+            ImGui::TextDisabled("losowo z grupy (%d kafli)", (int)(g_tg[rg].clean.empty() ? g_tg[rg].dirty : g_tg[rg].clean).size());
+        } else if (g_gh.mode == 0) {
+            const Spr& s3 = g_imgs[g_gh.img].spr[g_gh.spr];
+            if (s3.var >= 0 || s3.rot >= 0) {   /* none -> turned -> all numbers -> none */
+                int vg = g_varMode == 2 ? s3.var : g_varMode == 1 ? s3.rot : -1;
+                char vt[64];
+                if (vg >= 0) snprintf(vt, sizeof vt, "Odmiany: %s (%d)", g_varMode == 1 ? "obroty" : "wszystkie", (int)g_vars[vg].size());
+                else snprintf(vt, sizeof vt, "Odmiany: %s", g_varMode == 0 ? "nie" : "brak");
+                if (Sel(vt, vg >= 0, -1)) g_varMode = (g_varMode + 1) % 3;
+            }
+        }
         if (g_rect.on) {
             rect_cells();
             int hits = 0; for (const RectCell& rc : g_cells) hits += rc.hit;
@@ -1586,17 +1654,6 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
             int ny = (int)std::lround(std::fabs(g_gh.y - g_rect.ay) / std::max(0.01f, s2.sy)) + 1;
             ImGui::Text("%d x %d = %d", std::min(nx, RECT_MAX), std::min(ny, RECT_MAX), (int)g_cells.size());
             if (hits) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "koliduje %d (pominie)", hits);
-            if (tg_main() >= 0) {
-                char tt[64]; snprintf(tt, sizeof tt, g_trans ? "Przejscia: tak (%d)" : "Przejscia: nie", g_transCells);
-                if (Sel(tt, g_trans, -1)) g_trans = !g_trans;
-            }
-            if ((s2.var >= 0 || s2.rot >= 0) && !(g_trans && tg_main() >= 0)) {   /* none -> turned -> all numbers -> none */
-                int vg = g_varMode == 2 ? s2.var : g_varMode == 1 ? s2.rot : -1;
-                char vt[64];
-                if (vg >= 0) snprintf(vt, sizeof vt, "Odmiany: %s (%d)", g_varMode == 1 ? "obroty" : "wszystkie", (int)g_vars[vg].size());
-                else snprintf(vt, sizeof vt, "Odmiany: %s", g_varMode == 0 ? "nie" : "brak");
-                if (Sel(vt, vg >= 0, -1)) g_varMode = (g_varMode + 1) % 3;
-            }
             if (nx > RECT_MAX || ny > RECT_MAX) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "najwyzej %d x %d", RECT_MAX, RECT_MAX);
         }
         if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);

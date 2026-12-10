@@ -348,6 +348,12 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   (X = x, Y = z) dawała obrócone przejścia (użytkownik: „nie wygląda poprawnie”); sprawdzone na mapach FT: przy tym
   przełożeniu brzegi sąsiadów z grup zgadzają się w 99,3% z 640 tys. pól, w pozostałych 7 symetriach 91–95%.
   Zrzut PC po poprawce: płynny, falisty brzeg śniegu wzdłuż ziemi. `MS_STUDIO_MAP_NOTRANS` = bez.
+  Test ziemia + maź (oba kierunki) – ciągły brzeg. **Obsługa jak w FreeFT (użytkownik nie znalazł przycisku):** FreeFT ma
+  tryby [P] kafel / [R] losowo z grupy (paleta = po 1 kaflu z każdej z 53 grup, suwak „Dirty %”) / [F] Filling holes
+  (paleta = tylko 5 jednolitych) – paleta zmienia się z trybem. U nas: na górze „Kategoria ▼” pozycje **„Tereny
+  (przejścia)”** (5 z podpisami: śnieg, ziemia, maź, plama, trawa = sucha `DIRTgrass`) i **„Grupy (losowo)”** (53);
+  kafel w ręce pamięta tryb (`Ghost.mode` 0/1/2); przyciski Przejścia/Odmiany widać od razu po wzięciu kafla.
+  `MS_STUDIO_MAP_CAT=tereny|grupy`. Później: suwak brudnych, zastępowanie (removing obstacles).
 - **Rady (ChatGPT, przyjęte przez użytkownika do kroku „przejścia z map”):** pełny układ 8 sąsiadów (nie pary), częstość
   z oryginałów przy losowaniu, **test odtwarzania** (wyciąć fragment mapy FT, dobrać z danych, porównać z oryginałem –
   sprawdzian przed rysowaniem), żółte niepewne pola, ponowne losowanie jednego kafla. Format binarny – dopiero po
