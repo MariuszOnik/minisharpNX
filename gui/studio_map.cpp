@@ -93,7 +93,8 @@ struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 
    it goes back to where it was taken from) */
 bool g_freeMove;
 /* gravity: after a move sideways the tile in hand / the selected object comes down onto the highest top under it
-   (it steps onto things up to CLIMB higher than its bottom: floors, kerbs; not onto roofs above it), else the ground */
+   (it steps onto things up to CLIMB higher than its bottom: floors, kerbs; not onto roofs above it); with nothing
+   under it, it stays where it is (also below 0: no ground level stops it) and the plumb line shows it in red */
 bool g_gravity = true;
 const float CLIMB = 1;
 float g_fromX, g_fromY, g_fromZ;        /* where the selected object was taken from */
@@ -511,7 +512,17 @@ float rest_z(const float b[6], int skip, float climb = CLIMB) {
         if (top <= b[2] + climb + 0.001f && top > best) best = top;
     }
     if (best > -1e29f) return best;
-    return b[2] > g_base ? g_base : b[2];
+    return b[2];                        /* nothing under it: it stays (no floor at the ground level; the plumb says so) */
+}
+bool anything_under(const float b[6], int skip) {
+    for (size_t k = 0; k < g_objs.size(); k++) {
+        const Obj& o = g_objs[k];
+        if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;
+        float c[6]; box_of(o, c);
+        if (b[0] < c[0] + c[3] - 0.001f && c[0] < b[0] + b[3] - 0.001f && b[1] < c[1] + c[4] - 0.001f && c[1] < b[1] + b[4] - 0.001f &&
+            c[2] + c[5] <= b[2] + 0.001f) return true;
+    }
+    return false;
 }
 /* gravity for the selected object after it moved sideways (part of the same step for undo) */
 void fall_sel() {
@@ -849,6 +860,12 @@ void canvas(ImVec2 size) {
     /* the plumb line: from the middle of the bottom straight down to the first top under it (or the ground), with
        the footprint there and the distance - in an iso view the height cannot be judged by eye */
     auto plumb = [&](const float b[6], int skip, ImU32 col) {
+        if (!anything_under(b, skip)) {
+            ImVec2 bot = P(c, b[0] + b[3] * 0.5f, b[1] + b[4] * 0.5f, b[2]);
+            dl->AddLine(bot, ImVec2(bot.x, bot.y + 40), IM_COL32(255, 70, 70, 255), 2);
+            dl->AddText(ImVec2(bot.x + 6, bot.y + 12), IM_COL32(255, 90, 90, 255), "\xe2\x86\x93 pod spodem nic");
+            return;
+        }
         float zs = rest_z(b, skip, 0);
         float cx = b[0] + b[3] * 0.5f, cy = b[1] + b[4] * 0.5f;
         ImVec2 f[4] = { P(c, b[0], b[1], zs), P(c, b[0] + b[3], b[1], zs), P(c, b[0] + b[3], b[1] + b[4], zs), P(c, b[0], b[1] + b[4], zs) };

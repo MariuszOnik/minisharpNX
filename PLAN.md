@@ -335,7 +335,8 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   (swobodny: przez inne, przy odznaczeniu kolizja → wraca na miejsce wzięcia, kroki znikają z cofania). Prawy panel:
   blok kafla/zaznaczenia i komunikat na górze, cały panel przewijany palcem (na konsoli Z −/+ był pod krawędzią).
   **Grawitacja** (przełącznik, domyślnie tak): po ruchu w bok kafel w ręce / zaznaczony opada na najwyższy wierzch pod
-  sobą (wchodzi na rzeczy do CLIMB = 1 wyżej od spodu – podłogi; nie na dachy nad sobą), bez niczego – na grunt; Z −/+
+  sobą (wchodzi na rzeczy do CLIMB = 1 wyżej od spodu – podłogi; nie na dachy nad sobą); bez niczego pod spodem
+  zostaje na swojej wysokości (grunt NIE jest podłogą – użytkownik: obiekty poniżej 0), pion: „pod spodem nic”; Z −/+
   ręcznie (podnieś, przesuń nad stół → siada). Grunt: `"Grunt"` z mapa.json, inaczej wyliczony, pusta mapa = 0.
   **Pion**: od środka podstawy kafla w ręce / zaznaczonego linia w dół do pierwszego wierzchu pod nim (albo gruntu),
   tam obrys podstawy („cień”) i odległość „↓ 4”. „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
