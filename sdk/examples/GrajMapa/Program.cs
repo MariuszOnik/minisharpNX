@@ -14,6 +14,7 @@ class Start
     public float Y { get; set; }
     public float Z { get; set; }
     public float Zoom { get; set; }
+    public bool Gracz { get; set; }         // true: X, Y, Z to znacznik startu z edytora, false: srodek widoku
 }
 
 class Program
@@ -36,7 +37,11 @@ class Program
         int t0 = Time.Millis();
         mapa = Mapa.Wczytaj(s.Mapa);
         foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
-            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Widoczny = false;
+            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
+            {
+                o.Widoczny = false;
+                mapa.Swiat.Remove(o.Cialo);        // i nie laczy ze soba dachow sasiednich domow
+            }
         mapa.WczytajObrazy();                      // od razu wszystkie, zeby gra nie stawala w trakcie
         mapa.Swiat.Sort(0, 0, 1, 1);               // kolejnosc rysowania kafli tez liczy sie raz, teraz
         int t1 = Time.Millis();
@@ -47,17 +52,18 @@ class Program
         Vector2 p = w.ToScreen(s.X, s.Y, s.Z);
         w.CameraX += Gfx.Width() / 2 - p.x;
         w.CameraY += Gfx.Height() / 2 - p.y;
-        Gracz();
+        Gracz(s);
     }
 
     // gracz w miejscu do stania najblizej srodka widoku
-    static void Gracz()
+    static void Gracz(Start s)
     {
         string plik = null;
         foreach (string g in new string[] { "../", "sdmc:/minisharpnx/" }) if (plik == null && File.Exists(g + PostacPlik)) plik = g + PostacPlik;
         if (plik == null) { Napisz("Nie ma postaci " + PostacPlik + " - tylko podglad mapy", 10); return; }
         Vector3 m = new Vector3(0, 0, 0);
         bool jest = false;
+        if (s.Gracz && mapa.Swiat.NaviRegion(new Vector3(s.X, s.Y, s.Z)) >= 0) { m = new Vector3(s.X, s.Y, s.Z); jest = true; }
         for (int r = 0; r <= Gfx.Width() && !jest; r += 20)         // coraz szersze kola wokol srodka
             for (int k = 0; k < 16 && !jest; k++)
             {
@@ -97,7 +103,7 @@ class Program
                 float a = k * Mathf.PI / 4, x = ex + r * 6 * w.Zoom * Mathf.Cos(a), y = ey + r * 3 * w.Zoom * Mathf.Sin(a);
                 Vector3 p;
                 if (!mapa.MiejscePod(x, y, out p)) continue;
-                for (float z = p.z; z >= p.z - 60; z -= 1)
+                for (float z = Mathf.Min(p.z, Mathf.Floor(mapa.DachOd - 1)); z >= p.z - 60; z -= 1)
                 {
                     Vector3 q = w.FromScreen(x, y, z);
                     if (w.NaviRegion(q) != obszar || Mathf.Abs(w.NaviHeight(q) - z) > 0.5f) continue;
@@ -145,6 +151,7 @@ class Program
         if (infoCzas > 0) infoCzas -= Time.Delta();
         if (gracz == null) return;
         gracz.Update();
+        mapa.SchowajDach(gracz.Miejsce, gracz.Bok);
         if (sledz)                              // kamera plynnie za graczem
         {
             Vector2 p = w.ToScreen(gracz.X + gracz.Bok / 2f, gracz.Y + gracz.Bok / 2f, gracz.Z + 4);

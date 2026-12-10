@@ -109,6 +109,7 @@ public class IsoObiekt
     internal int arkusz = -1;               // Gfx.LoadImage obrazu, wczytany przy pierwszym rysowaniu
     public int Arkusz { get { if (arkusz < 0) arkusz = Mapa.Arkusz(Obraz.Plik); return arkusz; } }
     internal bool wystartowal;
+    internal bool schowany;                 // dach nad postacią (Mapa.SchowajDach): nie rysuje się
 
     public virtual void Start() { }
     public virtual void Update() { }
@@ -119,7 +120,7 @@ public class IsoObiekt
 
     public void RysujSprajt()
     {
-        if (!Widoczny || Sprajt == null) return;
+        if (!Widoczny || schowany || Sprajt == null) return;
         IsoWorld w = Mapa.Swiat;
         float s = (Obraz.Skala > 0 ? Obraz.Skala : 1) * w.Zoom;
         // to samo co w.ToScreen(X, Y, Z), ale bez tworzenia obiektu dla każdego kafla (tysiące na klatkę)
@@ -332,7 +333,7 @@ public class Mapa
         for (int i = ostatnie.Count - 1; i >= 0; i--)
         {
             IsoObiekt o = (IsoObiekt)ostatnie[i].Tag;
-            if (!o.Widoczny || (tylkoSkrypty && o.Skrypt == null)) continue;
+            if (!o.Widoczny || o.schowany || o.Sprajt == null || (tylkoSkrypty && o.Skrypt == null)) continue;
             float s = (o.Obraz.Skala > 0 ? o.Obraz.Skala : 1) * Swiat.Zoom;
             Vector2 p = Swiat.ToScreen(o.X, o.Y, o.Z);
             int sx, sy, sw, sh;
@@ -392,6 +393,29 @@ public class Mapa
 
     // najwyższe miejsce do stania pod punktem ekranu (stuknięcie); false = nic tam nie ma
     public bool MiejscePod(float ekranX, float ekranY, out Vector3 p) { return Swiat.NaviPick(ekranX, ekranY, out p); }
+
+    // ---------- dach nad głową ----------
+    List<IsoObject> dach = new List<IsoObject>(), nowyDach = new List<IsoObject>();
+    int dachX = -99999, dachY, dachZ;
+    public float DachOd = float.MaxValue;   // wysokość, od której coś jest schowane (nic: float.MaxValue)
+
+    // chowa dach i piętra nad postacią stojącą w p (a x a pól) i pokazuje poprzednie; wołać co klatkę
+    public void SchowajDach(Vector3 p, int postac = 3)
+    {
+        int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y), z = Mathf.FloorToInt(p.z);
+        if (x == dachX && y == dachY && z == dachZ) return;
+        dachX = x; dachY = y; dachZ = z;
+        if (!Swiat.Roof(p, postac, nowyDach)) return;
+        foreach (IsoObject c in dach) ((IsoObiekt)c.Tag).schowany = false;
+        DachOd = float.MaxValue;
+        foreach (IsoObject c in nowyDach)
+        {
+            IsoObiekt o = (IsoObiekt)c.Tag;
+            o.schowany = true;
+            if (c.Z < DachOd) DachOd = c.Z;
+        }
+        var t = dach; dach = nowyDach; nowyDach = t;
+    }
 
     // zoom wokół punktu ekranu (np. środka)
     public void Zoom(float z, float wokolX, float wokolY)

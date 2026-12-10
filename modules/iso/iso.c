@@ -93,6 +93,13 @@ static Value n_sort(VM* vm, Value* a) {
     return vint(n);
 }
 static Value n_at(VM* vm, Value* a) { IsoSort* w = world_of(vm, a[0]); return vint(w ? iso_at(w, a[1].as.i) : -1); }
+static Value n_roof(VM* vm, Value* a) {
+    IsoSort* w = world_of(vm, a[0]);
+    int n = w ? iso_roof(w, a[1].as.f, a[2].as.f, a[3].as.f, a[4].as.f) : 0;
+    if (n == -2) { ms_vm_fail(vm, "IsoWorld.Roof: out of memory"); return vint(0); }
+    return vint(n);
+}
+static Value n_roof_at(VM* vm, Value* a) { IsoSort* w = world_of(vm, a[0]); return vint(w ? iso_roof_at(w, a[1].as.i) : -1); }
 static Value n_stat(VM* vm, Value* a) { IsoSort* w = world_of(vm, a[0]); return vint(w ? iso_stat(w, a[1].as.i) : 0); }
 static Value n_screen_x(VM* vm, Value* a) {
     IsoSort* w = world_of(vm, a[0]);
@@ -256,6 +263,8 @@ static const NativeDef ISO_NATIVES[] = {
     {"__Iso", "Count", 1, {I}, I, n_count},
     {"__Iso", "Sort", 5, {I, F, F, F, F}, I, n_sort},
     {"__Iso", "At", 2, {I, I}, I, n_at},
+    {"__Iso", "Roof", 5, {I, F, F, F, F}, I, n_roof},
+    {"__Iso", "RoofAt", 2, {I, I}, I, n_roof_at},
     {"__Iso", "Stat", 2, {I, I}, I, n_stat},
     {"__Iso", "ScreenX", 4, {I, F, F, F}, F, n_screen_x},
     {"__Iso", "ScreenY", 4, {I, F, F, F}, F, n_screen_y},
@@ -335,6 +344,16 @@ static const char* ISO_SRC =
     "        sorted.Clear();\n"
     "        for (int i = 0; i < n; i++) sorted.Add(objects[__Iso.At(Handle, i)]);\n"
     "        return sorted;\n"
+    "    }\n"
+    "    // the roof over a character of size x size cells standing at p: the objects to hide (empty: open sky);\n"
+    "    // false = the same as the last time (roof is not changed)\n"
+    "    public bool Roof(Vector3 p, float size, List<IsoObject> roof)\n"
+    "    {\n"
+    "        int n = __Iso.Roof(Handle, p.x, p.y, p.z, size);\n"
+    "        if (n < 0) return false;\n"
+    "        roof.Clear();\n"
+    "        for (int i = 0; i < n; i++) roof.Add(objects[__Iso.RoofAt(Handle, i)]);\n"
+    "        return true;\n"
     "    }\n"
     "    public Vector2 ToScreen(float x, float y, float z = 0)\n"
     "    {\n"

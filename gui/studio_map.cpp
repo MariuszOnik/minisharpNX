@@ -218,6 +218,9 @@ int layer_of(const Obj& o) {
 }
 /* where layer n starts: a quarter of a layer below base + n * layerH (FT roofs at 138..141 stay whole on layer 1) */
 float layer_start(int n) { return g_base + (n - 0.25f) * g_layerH; }
+/* where the player starts (mapa.json "Start": the corner of its 3 x 3 cells); without it: the middle of the view */
+bool g_hasStart, g_startMode;           /* g_startMode: the next tap sets it */
+float g_start[3];
 bool cut_away(const Obj& o, float wz);
 float work_z();
 bool hidden_by_layer(const Obj& o) {
@@ -535,6 +538,11 @@ void load(const std::string& dir) {
     for (auto& p : zs) if (p.second > best) { best = p.second; g_base = (float)p.first; }
     for (auto& p : zs) if (p.second * 10 >= (int)g_objs.size()) { g_base = (float)p.first; break; }
     if (g_objs.empty()) g_base = 0;     /* an empty map: nothing to measure (not the previous map's ground) */
+    g_hasStart = g_startMode = false;
+    if (const JVal* st = g_root.get("Start")) if (st->t == 4) {
+        g_hasStart = true;
+        g_start[0] = (float)st->num("X", 0); g_start[1] = (float)st->num("Y", 0); g_start[2] = (float)st->num("Z", 0);
+    }
     g_groundFloor = false;
     if (const JVal* gr = g_root.get("Grunt")) if (gr->t == 1) { g_base = (float)gr->n; g_groundFloor = true; }   /* set in mapa.json */
     for (size_t i = 0; i < g_objs.size(); i++) put_in_sorter((int)i, false);
@@ -841,8 +849,11 @@ void play_prepare() {
     if (mp.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) mp = "../" + mp.substr(g_appDir.size() + 1);
     float x = 0, y = 0;
     iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
+    float sz = g_base;
+    if (g_hasStart) { x = g_start[0]; y = g_start[1]; sz = g_start[2]; }
     char t[1024];
-    snprintf(t, sizeof t, "{\"Mapa\":%s,\"X\":%g,\"Y\":%g,\"Z\":%g,\"Zoom\":%g}", json_quote(mp).c_str(), x, y, g_base, g_zoom);
+    snprintf(t, sizeof t, "{\"Mapa\":%s,\"X\":%g,\"Y\":%g,\"Z\":%g,\"Zoom\":%g,\"Gracz\":%s}", json_quote(mp).c_str(), x, y, sz, g_zoom,
+             g_hasStart ? "true" : "false");
     if (FILE* f = fopen((proj + "/start.json").c_str(), "wb")) { fputs(t, f); fclose(f); }
     g_playReq = prog;
     g_askPlay = false;
@@ -1407,14 +1418,44 @@ void way_find() {
     mlog("   DROGA: %g,%g,%g -> %g,%g,%g: punktow %d, %.2f ms", g_wayA[0], g_wayA[1], g_wayA[2], g_wayB[0], g_wayB[1], g_wayB[2], n, g_wayMs);
 }
 /* the walkable top under a screen point (base px): from high to low, the first height where (x, y) has a rectangle */
-bool way_pick(float bx, float by, float out[3]) {
+bool way_pick(float bx, float by, float out[3], int top = 1 << 30) {
     if (!g_ngraph) return false;
-    for (int z = (int)g_base + 60; z >= (int)g_base - 30; z--) {
+    for (int z = std::min((int)g_base + 60, top); z >= (int)g_base - 30; z--) {
         float x, y; iso_from_screen(g_iso, bx, by, (float)z, &x, &y);
         int q = navi_quad_at(g_ngraph, (int)std::floor(x), (int)std::floor(y), z);
         if (q >= 0 && navi_quad(g_ngraph, q)->z == z) { out[0] = x; out[1] = y; out[2] = (float)z; return true; }
     }
     return false;
+}
+/* "Start gracza": the character's middle under the finger, else a little beside it (it does not fit at a wall); with
+   "Przekroj" on only what it shows - so also a floor under a roof */
+void start_tap(float bx, float by) {
+    int agent = g_naviAgent;
+    g_naviAgent = 3;
+    navi_update();
+    g_naviAgent = agent;
+    float ox, oy, mx, my;
+    iso_to_screen(g_iso, 0, 0, 0, &ox, &oy); iso_to_screen(g_iso, 1.5f, 1.5f, 0, &mx, &my);
+    bx -= mx - ox; by -= my - oy;
+    int top = g_cut ? (int)std::floor(work_z() + g_cutH) : 1 << 30;
+    float p[3];
+    bool ok = false;
+    for (int r = 0; r <= 2 && !ok; r++)
+        for (int k = 0; k < (r ? 8 : 1) && !ok; k++)
+            ok = way_pick(bx + r * 12 * std::cos(k * 0.785398f), by + r * 6 * std::sin(k * 0.785398f), p, top);
+    if (!ok) { g_status = "tu postac nie stanie"; return; }
+    for (int k = 0; k < 2; k++) p[k] = std::floor(p[k]);
+    memcpy(g_start, p, sizeof p);
+    g_hasStart = true; g_startMode = false; g_dirty = true;
+    JVal j; j.t = 4;
+    set_num(j, "X", p[0]); set_num(j, "Y", p[1]); set_num(j, "Z", p[2]);
+    jset(g_root, "Start", j);
+    g_status = "start gracza ustawiony";
+}
+void start_remove() {
+    for (size_t i = 0; i < g_root.o.size(); i++) if (g_root.o[i].first == "Start") { g_root.o.erase(g_root.o.begin() + i); break; }
+    g_hasStart = g_startMode = false; g_dirty = true;
+    g_status = "bez startu: gracz stanie na srodku widoku";
 }
 void way_tap(float bx, float by) {
     float p[3];
@@ -1539,7 +1580,8 @@ void canvas(ImVec2 size) {
     if (own && !io.MouseDown[0]) {
         own = false;
         if (!g_dragging && !g_touchPan) {
-            if (g_gh.on) {                      /* the tile in hand goes where the finger was */
+            if (g_startMode) start_tap((g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom);
+            else if (g_gh.on) {                 /* the tile in hand goes where the finger was */
                 float x, y;
                 iso_from_screen(g_iso, (g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom, g_base, &x, &y);
                 float b[6]; ghost_box(b);
@@ -1670,6 +1712,19 @@ void canvas(ImVec2 size) {
         fprintf(f, "%u ms: rysowanie %.1f ms, wierzcholki %d, polecenia %d\n", SDL_GetTicks(),
                 (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency() - ms, dl->VtxBuffer.Size, dl->CmdBuffer.Size);
         fclose(f);
+    }
+    if (g_hasStart) {                       /* the player's start: its cells and a little flag, over everything */
+        const float* s = g_start;
+        ImVec2 q0 = P(c, s[0], s[1], s[2]), q1 = P(c, s[0] + 3, s[1], s[2]), q2 = P(c, s[0] + 3, s[1] + 3, s[2]), q3 = P(c, s[0], s[1] + 3, s[2]);
+        dl->AddQuadFilled(q0, q1, q2, q3, IM_COL32(255, 255, 255, 110));
+        dl->AddQuad(q0, q1, q2, q3, IM_COL32(255, 255, 255, 255), 2.5f);
+        ImVec2 f0 = P(c, s[0] + 1.5f, s[1] + 1.5f, s[2]), f1 = P(c, s[0] + 1.5f, s[1] + 1.5f, s[2] + 9);
+        dl->AddLine(f0, f1, IM_COL32(255, 255, 255, 255), 3);
+        float fs = ImGui::GetFontSize() * 0.8f;
+        ImVec2 ts = ImGui::CalcTextSize("START");
+        ts.x *= 0.8f;
+        dl->AddRectFilled(f1, ImVec2(f1.x + ts.x + 12, f1.y + fs + 6), IM_COL32(255, 255, 255, 235), 3);
+        dl->AddText(ImGui::GetFont(), fs, ImVec2(f1.x + 6, f1.y + 3), IM_COL32(20, 20, 20, 255), "START");
     }
     if (g_sel >= 0) {
         float b[6]; box_of(g_objs[g_sel], b);
@@ -2006,6 +2061,11 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
         if (getenv("MS_STUDIO_MAP_SAVE")) save();
         load(t);
     }
+    if (const char* v = getenv("MS_STUDIO_MAP_START")) {       /* "x,y" in base px from the middle of the view: the player's start */
+        float x = (float)atof(v), y = 0;
+        if (const char* k = strchr(v, ',')) y = (float)atof(k + 1);
+        start_tap(g_panX + x, g_panY + y);
+    }
     if (getenv("MS_STUDIO_MAP_PLAY")) { if (g_dirty) save(); play_prepare(); }   /* "Graj" at the start (screenshots) */
 }
 
@@ -2081,6 +2141,13 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.22f, 1));
         if (ImGui::Button("\xe2\x96\xb6 Graj", ImVec2(-1, big))) { g_pickMap = g_pickCat = false; if (g_dirty) g_askPlay = true; else play_prepare(); }
         ImGui::PopStyleColor();
+    }
+    if (g_root.t == 4) {
+        if (Sel(g_startMode ? "Stuknij miejsce startu" : g_hasStart ? "Start gracza: zmien" : "Start gracza: ustaw", g_startMode, -1)) {
+            g_startMode = !g_startMode;
+            if (g_startMode) { select(-1); g_touchPan = false; g_status = "stuknij podloge (pietro: Przekroj na nie)"; }
+        }
+        if (g_startMode && g_hasStart && Sel("Usun start", false, -1)) start_remove();
     }
     /* first what is in hand or selected (on the console the bottom of the strip is out of sight) */
     if (g_gh.on) {

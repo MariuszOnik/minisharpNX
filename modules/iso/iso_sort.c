@@ -49,7 +49,7 @@ struct IsoSort {
     Obj* objs; int nobj, capobj;
     IntVec freeIds;
     Grid gstat, gmov;
-    IntVec vis, order;
+    IntVec vis, order, roof;                    /* roof: the last iso_roof */
     struct { int o, pos; }* stk; int capstk;
     int frame, markNo, staticReady;
     int stPairs, stDeps, stStatic, stVisible;
@@ -202,7 +202,7 @@ void iso_free(IsoSort* w) {
     if (!w) return;
     for (int i = 0; i < w->capobj; i++) { iv_free(&w->objs[i].sdep); iv_free(&w->objs[i].ddep); }
     free(w->objs);
-    iv_free(&w->freeIds); iv_free(&w->vis); iv_free(&w->order);
+    iv_free(&w->freeIds); iv_free(&w->vis); iv_free(&w->order); iv_free(&w->roof);
     free(w->stk);
     grid_free(&w->gstat); grid_free(&w->gmov);
     free(w);
@@ -210,7 +210,7 @@ void iso_free(IsoSort* w) {
 
 void iso_clear(IsoSort* w) {
     for (int i = 0; i < w->nobj; i++) { w->objs[i].alive = 0; w->objs[i].sdep.n = w->objs[i].ddep.n = 0; }
-    w->nobj = 0; w->freeIds.n = 0; w->vis.n = w->order.n = 0;
+    w->nobj = 0; w->freeIds.n = 0; w->vis.n = w->order.n = w->roof.n = 0;
     grid_empty(&w->gstat); grid_empty(&w->gmov);
     w->staticReady = 0;
 }
@@ -392,6 +392,84 @@ int iso_sort(IsoSort* w, float minX, float minY, float maxX, float maxY) {
     for (int v = 0; v < w->vis.n; v++) if (!place(w, w->vis.v[v])) return -1;
     return w->order.n;
 }
+
+/* ---------- the roof over a character ---------- */
+#define ROOF_CELL 16
+static int roof_key(float v) { return (int)floorf(v / ROOF_CELL); }
+int iso_roof(IsoSort* w, float x, float y, float z, float size) {
+    int n = w->nobj, over = 0, known = 0;
+    float base = 1e30f;
+    Obj me;
+    memset(&me, 0, sizeof me);
+    me.x = x; me.y = y; me.z = z; me.sx = me.sy = size; me.sz = ISO_HEAD + 3;
+    rect(w, &me);
+    uint8_t* st = (uint8_t*)calloc(n > 0 ? (size_t)n : 1, 1);       /* 1 = over the head, 2 = in the last roof */
+    if (!st) return -2;
+    for (int i = 0; i < w->roof.n; i++) if (w->roof.v[i] < n) st[w->roof.v[i]] |= 2;
+    for (int i = 0; i < n; i++) {
+        const Obj* o = &w->objs[i];
+        if (!o->alive || o->moving || o->z < z + ISO_HEAD) continue;
+        if (o->x >= x + size || o->x + o->sx <= x || o->y >= y + size || o->y + o->sy <= y) {
+            /* not over the head: only when near, in front and over its picture (the edge of a hole in the roof) */
+            const float d = ISO_ROOF_NEAR;
+            if (o->x >= x + size + d || o->x + o->sx <= x - d || o->y >= y + size + d || o->y + o->sy <= y - d) continue;
+            if (!overlap(&me, o) || !obj_depends(&me, o)) continue;
+        }
+        st[i] |= 1; over++;
+        if (st[i] & 2) known++;
+        if (o->z < base) base = o->z;
+    }
+    if (!over) { int was = w->roof.n; w->roof.n = 0; free(st); return was ? 0 : -1; }
+    if (known == over) { free(st); return -1; }
+    base -= 2;
+    if (base < z + ISO_HEAD) base = z + ISO_HEAD;
+    /* what is high enough, in a hash of 16 x 16 cells; then from box to box that touches */
+    enum { H = 4096 };
+    typedef struct { int o, next; } Link;
+    Link* ln = NULL;
+    int nl = 0, cl = 0, ok = 1;
+    int* head = (int*)malloc(sizeof(int) * H);
+    if (!head) { free(st); return -2; }
+    for (int i = 0; i < H; i++) head[i] = -1;
+#define ROOF_H(cx, cy) (hkey((int32_t)((cx) * 73856093) ^ (int32_t)((cy) * 19349663)) >> 20)
+    for (int i = 0; i < n && ok; i++) {
+        const Obj* o = &w->objs[i];
+        st[i] &= 1;
+        if (!o->alive || o->moving || o->z < base) continue;
+        for (int cx = roof_key(o->x); cx <= roof_key(o->x + o->sx) && ok; cx++)
+            for (int cy = roof_key(o->y); cy <= roof_key(o->y + o->sy); cy++) {
+                if (nl == cl) {
+                    int nc = cl ? cl * 2 : 1024;
+                    Link* p = (Link*)realloc(ln, sizeof(Link) * (size_t)nc);
+                    if (!p) { ok = 0; break; }
+                    ln = p; cl = nc;
+                }
+                uint32_t h = ROOF_H(cx, cy);
+                ln[nl].o = i; ln[nl].next = head[h]; head[h] = nl++;
+            }
+    }
+    w->roof.n = 0;
+    for (int i = 0; i < n && ok; i++) if (st[i] && !iv_push(&w->roof, i)) ok = 0;
+    for (int k = 0; k < w->roof.n && ok; k++) {
+        const Obj* a = &w->objs[w->roof.v[k]];
+        const float e = 0.6f, ez = 1.5f;        /* how far apart still touches */
+        for (int cx = roof_key(a->x - e); cx <= roof_key(a->x + a->sx + e) && ok; cx++)
+            for (int cy = roof_key(a->y - e); cy <= roof_key(a->y + a->sy + e) && ok; cy++)
+                for (int l = head[ROOF_H(cx, cy)]; l >= 0; l = ln[l].next) {
+                    int j = ln[l].o;
+                    if (st[j]) continue;
+                    const Obj* b = &w->objs[j];
+                    if (b->x > a->x + a->sx + e || b->x + b->sx < a->x - e || b->y > a->y + a->sy + e || b->y + b->sy < a->y - e ||
+                        b->z > a->z + a->sz + ez || b->z + b->sz < a->z - ez) continue;
+                    st[j] = 1;
+                    if (!iv_push(&w->roof, j)) { ok = 0; break; }
+                }
+    }
+    free(st); free(ln); free(head);
+    if (!ok) { w->roof.n = 0; return -2; }
+    return w->roof.n;
+}
+int iso_roof_at(const IsoSort* w, int i) { return i >= 0 && i < w->roof.n ? w->roof.v[i] : -1; }
 
 int iso_at(const IsoSort* w, int i) { return i >= 0 && i < w->order.n ? w->order.v[w->order.n - 1 - i] : -1; }   /* the farthest first */
 

@@ -35,6 +35,15 @@ int iso_at(const IsoSort* w, int i);
 enum { ISO_STAT_PAIRS, ISO_STAT_DEPS, ISO_STAT_STATIC_PAIRS, ISO_STAT_VISIBLE };
 int iso_stat(const IsoSort* w, int which);     /* of the last iso_sort: pairs tested, dependencies found, ... */
 
+/* The roof over a character standing at (x, y, z) on size x size cells: the boxes over its head (bottom at least
+ * ISO_HEAD above z; or near, in front and over its picture) and everything joined to them by touching, not lower than 2 below the lowest of them - the rest of
+ * the roof, the floor above and what stands there. Only objects that do not move. Returns how many (then
+ * iso_roof_at(i)), 0 = open sky, -1 = the same roof as the last time, -2 = out of memory. */
+#define ISO_HEAD 6
+#define ISO_ROOF_NEAR 12        /* this near also what hides it from the front */
+int iso_roof(IsoSort* w, float x, float y, float z, float size);
+int iso_roof_at(const IsoSort* w, int i);
+
 /* 1 = box a (minimal corner a[0..2], size a[3..5]) is behind box b, so b must be drawn after it
  * (IsoScreenSolver.IsIsoObjectDepends); for tests and tools */
 int iso_behind(const float a[6], const float b[6]);

@@ -478,6 +478,11 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   Y = widok na gracza; drabiny (StandClimbup/down), schodki (`IsoWorld.NaviHeight`), dach nad głową nie przechwytuje
   stuknięcia. Kierunek sprajta FT: 0 = +Y mapy, dalej co 45° przez +X; kotwica klatki = najbliższy róg pudełka.
   Dalej: znacznik startu w edytorze, wybór postaci, dźwięk kroków (zdarzenia są w animacji).
+- E5-start [x] **znacznik startu (2026-12-10):** pasek edytora „Start gracza: ustaw / zmień” + stuknięcie (piętro: Przekrój
+  na nie), mapa.json `"Start": {X, Y, Z}` (róg pola 3 x 3), start.json `"Gracz": true`; test `MS_STUDIO_MAP_START="0,0"`.
+- E4-auto [x] **dachy znikają same (2026-12-10):** `iso_roof` (iso_sort.c) – to, co wisi nad głową (≥ 6 nad stopami) albo
+  z bliska zasłania postać z przodu, i wszystko, co się z tym styka; `IsoWorld.Roof`, `Mapa.SchowajDach(p, bok)`.
+  Ręczne grupy (E4) tylko tam, gdzie automat się myli. Do decyzji: szlam / woda (na razie zwykła podłoga).
 - E5 [ ] Skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
   wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch
