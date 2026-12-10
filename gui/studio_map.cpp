@@ -147,14 +147,35 @@ int layer_of(const Obj& o) {
 }
 /* where layer n starts: a quarter of a layer below base + n * layerH (FT roofs at 138..141 stay whole on layer 1) */
 float layer_start(int n) { return g_base + (n - 0.25f) * g_layerH; }
+bool cut_away(const Obj& o, float wz);
+float work_z();
 bool hidden_by_layer(const Obj& o) {
+    if (cut_away(o, work_z())) return true;
     if (g_allLayers) return false;
     int l = layer_of(o);
     return l > g_layer || (g_hideBelow && l < g_layer);
 }
+/* the cut-away (like FT's occluders, but automatic): what begins more than g_cutH above the working height is not
+   drawn - ceilings, roofs, upper floors; the working height = the bottom of the tile in hand, else of the selected
+   object, else the ground; lifting a tile with Z + shows what is up there */
+bool g_cut = true;
+float g_cutH = 10;
+float work_z() {
+    if (g_gh.on) return g_gh.z + g_imgs[g_gh.img].spr[g_gh.spr].z;
+    if (g_sel >= 0) { float b[6]; box_of(g_objs[g_sel], b); return b[2]; }
+    return g_base;
+}
+bool cut_away(const Obj& o, float wz) {
+    if (!g_cut) return false;
+    float b[6]; box_of(o, b);
+    return b[2] > wz + g_cutH;
+}
 bool hidden(const Obj& o) {
     if (g_sel >= 0 && &o == &g_objs[g_sel]) return false;     /* the object in hand is always seen */
     if (!g_showInvisible && spr_of(o).invisible) return true;
+    static float wz; static int frame = -1;             /* once a frame, not for each of 17 000 objects */
+    if (frame != ImGui::GetFrameCount()) { frame = ImGui::GetFrameCount(); wz = work_z(); }
+    if (cut_away(o, wz)) return true;
     if (g_allLayers) return false;
     int l = layer_of(o);
     return l > g_layer || (g_hideBelow && l < g_layer);
@@ -950,6 +971,7 @@ void map_list() {
     }
     ImGui::BeginChild("mapy_lista", ImVec2(0, 0), ImGuiChildFlags_Borders);
     touch_scroll();
+    touch_block_begin();                    /* a scroll does not press the button under the finger */
     float h = ImGui::GetFrameHeight() * 1.5f;
     for (const std::string& m : g_maps) {
         std::string rel = m.compare(0, g_appDir.size(), g_appDir) == 0 ? m.substr(std::min(m.size(), g_appDir.size() + 1)) : m;
@@ -959,6 +981,7 @@ void map_list() {
         }
     }
     if (g_maps.empty()) ImGui::TextWrapped("Nie ma zadnej mapy (folderu z mapa.json).");
+    touch_block_end();
     ImGui::EndChild();
 }
 
@@ -966,12 +989,14 @@ void map_list() {
 void category_list() {
     ImGui::BeginChild("kategorie_lista", ImVec2(0, 0), ImGuiChildFlags_Borders);
     touch_scroll();
+    touch_block_begin();                    /* a scroll does not press the button under the finger */
     float h = ImGui::GetFrameHeight() * 1.5f;
     for (size_t i = 0; i < g_cats.size(); i++) {
         char t[200];
         snprintf(t, sizeof t, "%s   (%d kafli, %d ark.)", g_cats[i].name.c_str(), g_cats[i].tiles, g_cats[i].sheets);
         if (ImGui::Selectable(t, (int)i == g_cat, 0, ImVec2(0, h))) { choose_category((int)i); g_pickCat = false; }
     }
+    touch_block_end();
     ImGui::EndChild();
 }
 
@@ -989,6 +1014,7 @@ void palette() {
     ImGui::BeginChild("paleta", ImVec2(0, strip_height()), ImGuiChildFlags_Borders,
                       ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     touch_scroll(true);
+    touch_block_begin();                    /* a scroll does not press the button under the finger */
     if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0)     /* PC: the wheel moves the strip sideways */
         ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * thumb * 3);
     if (g_cat < 0) ImGui::TextDisabled("Wybierz kategorie, potem stuknij kafel: wezmiesz go do reki (podglad), przesuniesz i Postaw.");
@@ -1018,6 +1044,7 @@ void palette() {
         ImGui::SetCursorPos(ImVec2(n * cell, y0));
         ImGui::Dummy(ImVec2(1, thumb));
     }
+    touch_block_end();
     ImGui::EndChild();
 }
 
@@ -1130,6 +1157,7 @@ bool map_editor_ui() {
 
     ImGui::BeginChild("mapa_pasek", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
     touch_scroll();                         /* the strip is taller than the console's screen: a finger moves it */
+    touch_block_begin();                    /* a scroll does not press the button under the finger */
     auto Sel = [&](const char* l, bool on, float w) {
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
         bool r = ImGui::Button(l, ImVec2(w, big));
@@ -1208,18 +1236,13 @@ bool map_editor_ui() {
     ImGui::SameLine(); if (Sel("Oba", g_view == V_BOTH, w3)) g_view = V_BOTH;
     if (Sel(g_showInvisible ? "Niewidz.: tak" : "Niewidz.: nie", g_showInvisible, -1)) { g_showInvisible = !g_showInvisible; select(-1); }
 
-    if (g_allLayers) ImGui::TextDisabled("Warstwy: wszystkie (co %g)", g_layerH);
-    else ImGui::TextDisabled("Warstwa %d: Z %g..%g", g_layer, std::ceil(layer_start(g_layer)), std::ceil(layer_start(g_layer + 1)) - 1);
-    if (ImGui::Button("-##w", ImVec2(w3, big))) { g_allLayers = false; g_layer--; }
-    ImGui::SameLine();
-    char lb[32]; snprintf(lb, sizeof lb, g_allLayers ? "wsz." : "%d", g_layer);
-    if (Sel(lb, !g_allLayers, w3)) g_allLayers = !g_allLayers;
-    ImGui::SameLine();
-    if (ImGui::Button("+##w", ImVec2(w3, big))) { g_allLayers = false; g_layer++; }
-    if (Sel(g_hideBelow ? "Nizej: schowaj" : "Nizej: przyciemnij", g_hideBelow, -1)) g_hideBelow = !g_hideBelow;
-    if (ImGui::Button("wys -", ImVec2(w2, big * 0.8f))) g_layerH = std::max(1.0f, g_layerH - 1);
-    ImGui::SameLine();
-    if (ImGui::Button("wys +", ImVec2(w2, big * 0.8f))) g_layerH += 1;
+    if (Sel(g_cut ? "Przekroj: tak" : "Przekroj: nie", g_cut, -1)) g_cut = !g_cut;
+    if (g_cut) {
+        ImGui::TextDisabled("chowa od %g nad Z %g", g_cutH, work_z());
+        if (ImGui::Button("-##p", ImVec2(w2, big * 0.8f))) g_cutH = std::max(1.0f, g_cutH - 2);
+        ImGui::SameLine();
+        if (ImGui::Button("+##p", ImVec2(w2, big * 0.8f))) g_cutH += 2;
+    }
 
     ImGui::TextDisabled("Krok");
     if (Sel("Sprajt", g_step == S_SPRITE, w3)) g_step = S_SPRITE;
@@ -1242,6 +1265,7 @@ bool map_editor_ui() {
     if (ImGui::Button(g_dirty ? "Zapisz *" : "Zapisz", ImVec2(-1, big))) save();
     ImGui::PopStyleColor();
     if (ImGui::Button("Zamknij", ImVec2(-1, big))) open = false;
+    touch_block_end();
     ImGui::EndChild();
     if (!open) select(-1);
     return open;

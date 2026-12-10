@@ -47,4 +47,21 @@ inline void touch_scroll(bool horizontal = false) {
     st->SetFloat(idVel, vel);
 }
 
+/* After touch_scroll() in the same window: true from the moment a drag there became a scroll until (and in) the
+   frame the finger is lifted. On the Switch the button under a scrolling finger was pressed too when it was lifted:
+   put the area's items between touch_block_begin() and touch_block_end() (disabled then, without fading). */
+inline bool touch_scrolling() {
+    if (!ImGui::GetStateStorage()->GetBool(ImGui::GetID("##touch_on"))) return false;
+    return ImGui::GetIO().MouseDown[0] || ImGui::IsMouseReleased(0);
+}
+inline void touch_block_begin() {
+    bool on = touch_scrolling();
+    ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
+    ImGui::BeginDisabled(on);
+}
+inline void touch_block_end() {
+    ImGui::EndDisabled();
+    ImGui::PopStyleVar();
+}
+
 #endif

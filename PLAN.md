@@ -339,6 +339,10 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   zostaje na swojej wysokości (grunt NIE jest podłogą – użytkownik: obiekty poniżej 0), pion: „pod spodem nic”;
   kafel w ręce wchodzi na rzeczy do własnej wysokości (pudełko na pudełko), „Postaw” najpierw opuszcza (nigdy w
   powietrzu), po postawieniu podgląd siada na nim (Postaw, Postaw = stos); `MS_STUDIO_MAP_AT="x,y"` = widok tam; Z −/+
+  **Przekrój zamiast warstw** (użytkownik: „warstwy przeszkadzają”): ręczne warstwy usunięte z panelu; chowane jest
+  to, co zaczyna się > 10 (−/+) nad poziomem pracy = spód kafla w ręce / zaznaczonego / grunt (sufit bunkrów Z 179,
+  dachy znikają same; Z + odsłania piętro). **Przewijanie palcem nie wciska przycisku** (na Switchu wciskało przy
+  podniesieniu palca): `touch_block_begin/end` w gui/touch.h – obszar wyłączony od początku przewijania do puszczenia.
   ręcznie (podnieś, przesuń nad stół → siada). Grunt: `"Grunt"` z mapa.json, inaczej wyliczony, pusta mapa = 0.
   **Pion**: od środka podstawy kafla w ręce / zaznaczonego linia w dół do pierwszego wierzchu pod nim (albo gruntu),
   tam obrys podstawy („cień”) i odległość „↓ 4”. „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
