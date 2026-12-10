@@ -434,14 +434,14 @@ void after(int r) {
     }
 }
 
-void run_start() {
-    if (g_path.empty() || running()) return;
+/* runs the program at path (a project when it is in a folder below the app folder) */
+void run_file(const std::string& path) {
+    if (path.empty() || running()) return;
     g_lastError = false;
     g_showOut = true;
-    save();
     g_out.clear();
     std::string root = g_cfg->appDir;
-    std::string dir = g_path.substr(0, g_path.find_last_of('/'));
+    std::string dir = path.substr(0, path.find_last_of('/'));
     bool isProject = dir != root;               /* a file in a folder below the app folder = a project */
     char err[1024] = "";
     std::string src;
@@ -449,8 +449,8 @@ void run_start() {
         if (!project_load(dir.c_str(), &g_run.proj, err, sizeof err)) { out_write(err); out_write("\n"); return; }
         src = g_run.proj.src;
     } else {
-        bool ok; src = read_file(g_path, &ok);
-        g_run.file = g_path;
+        bool ok; src = read_file(path, &ok);
+        g_run.file = path;
     }
     g_run.p = ms_compile(src.c_str(), err, sizeof err);
     if (!g_run.p) { std::string e = std::string("compile error: ") + err; g_run.phase = PH_MAIN; run_end(e.c_str()); return; }
@@ -474,6 +474,12 @@ void run_start() {
     if (!r) { after(r); return; }
     if (g_run.mi >= 0) after(vm_call(g_run.vm, g_run.mi));
     else after(1);
+}
+
+void run_start() {
+    if (g_path.empty() || running()) return;
+    save();
+    run_file(g_path);
 }
 
 void game_stop() { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
@@ -1002,6 +1008,8 @@ bool frame_ui() {
         } else if (g_mapScreen) {
             ImGui::BeginChild("mapa_box", ImVec2(0, mainH));
             if (!map_editor_ui(g_cfg->askText)) g_mapScreen = false;
+            std::string play;
+            if (map_editor_play_request(&play)) run_file(play);     /* "Graj": Stop comes back to this screen */
             ImGui::EndChild();
         } else if (g_isoScreen) {
             ImGui::BeginChild("iso_box", ImVec2(0, mainH));

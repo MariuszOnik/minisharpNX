@@ -444,7 +444,10 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   `KlatkiNaSekunde` = 10) i klatki w `RysujSprajt`; sprawdzone projektem: 1600 obiektów, 206 animowanych, 3090 klatek.
   **Uwaga: Switch nie nadpisuje istniejącego `lib/IsoMapa` na karcie** (`ensure_builtin_examples`) – po zmianie
   biblioteki wgrać `IsoMapa.cs` przez FTP do `/minisharpnx/lib/IsoMapa/`.
-- E5 [ ] „Graj” z edytora (Stop wraca w to samo miejsce), skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
+- E5-graj [x] „▶ Graj” w edytorze map (2026-12-10): zapis (pyta, gdy zmiany), projekt `GrajMapa/` (Program.cs
+  tworzony, póki ma znacznik – użytkownik może go przejąć) + `start.json` (mapa, środek widoku, zoom); Stop wraca do
+  edytora. Test: `MS_STUDIO_MAP_PLAY=1`.
+- E5 [ ] Skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
   wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch
   po polach (A* z `tests/projects/astar`), kamera za graczem.

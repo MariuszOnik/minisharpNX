@@ -16,6 +16,8 @@ void map_editor_init(SDL_Renderer* ren);
 void map_editor_open(const std::string& folder, const std::string& appDir);
 /* the screen in the current ImGui window; returns false = closed; askText: the console's keyboard (null on the PC) */
 bool map_editor_ui(int (*askText)(const char* header, char* out, int cap));
+/* "Graj" was pressed (the map saved, GrajMapa/ written): the game's Program.cs for Studio to run, once */
+bool map_editor_play_request(std::string* program);
 /* the D-pad: moves the selected object (or the cursor) along the map's axes */
 void map_editor_pad(int dx, int dy);
 

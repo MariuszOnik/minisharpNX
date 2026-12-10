@@ -796,6 +796,96 @@ void start_new(const std::string& name) {
     if (!g_dirty) open_asked();
 }
 
+/* ---------- "Graj": the map in the game ---------- */
+/* the game project next to the programs (GrajMapa/): IsoMapa reads the saved map, the camera starts where the
+   editor looks; Stop comes back to the editor as it was. Program.cs is written again while its first line is the
+   marker (so it follows the editor's version); remove the line to keep your own changes. */
+const char* PLAY_MARK = "// GrajMapa - plik z edytora map";
+const char* PLAY_SRC = R"CS(// GrajMapa - plik z edytora map (nadpisywany przy "Graj"; usun te linie, zeby zmieniac go po swojemu)
+// Mapa z edytora w grze: start.json (pisze go edytor) mowi, ktora mapa i gdzie kamera. Stop = powrot do edytora.
+// Przesuwanie: palec / mysz, lewa galka, krzyzak; zoom: L / R.
+using IsoMapa;
+using System.IO;
+using System.Text.Json;
+
+class Start
+{
+    public string Mapa { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+    public float Zoom { get; set; }
+}
+
+class Program
+{
+    static Mapa mapa;
+    static float poprzX, poprzY;
+    static bool ciagne;
+
+    static void Main()
+    {
+        Start s = JsonSerializer.Deserialize<Start>(File.ReadAllText("start.json"));
+        mapa = Mapa.Wczytaj(s.Mapa);
+        foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
+            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Widoczny = false;
+        IsoWorld w = mapa.Swiat;
+        if (s.Zoom > 0) w.Zoom = s.Zoom;
+        Vector2 p = w.ToScreen(s.X, s.Y, s.Z);
+        w.CameraX += Gfx.Width() / 2 - p.x;
+        w.CameraY += Gfx.Height() / 2 - p.y;
+    }
+
+    static void Update()
+    {
+        IsoWorld w = mapa.Swiat;
+        if (Input.Touching())
+        {
+            float x = Input.TouchX(), y = Input.TouchY();
+            if (ciagne) { w.CameraX += x - poprzX; w.CameraY += y - poprzY; }
+            poprzX = x; poprzY = y; ciagne = true;
+        }
+        else ciagne = false;
+        float v = 12;
+        w.CameraX -= Input.StickX() * v;
+        w.CameraY -= Input.StickY() * v;
+        if (Input.Held(Btn.Right)) w.CameraX -= v;
+        if (Input.Held(Btn.Left)) w.CameraX += v;
+        if (Input.Held(Btn.Down)) w.CameraY -= v;
+        if (Input.Held(Btn.Up)) w.CameraY += v;
+        if (Input.Pressed(Btn.L)) mapa.Zoom(Mathf.Clamp(w.Zoom / 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
+        if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
+    }
+
+    static void Draw()
+    {
+        Gfx.Clear(Color.Black);
+        mapa.Rysuj();
+        Gfx.Text(12, 12, "Graj: " + mapa.Obiekty.Count + " obiektow  (Stop = powrot do edytora)", Color.White, 22);
+    }
+}
+)CS";
+bool g_askPlay;                         /* unsaved changes: the question before "Graj" */
+std::string g_playReq;                  /* the game's Program.cs for Studio to run (map_editor_play_request) */
+void play_prepare() {
+    std::string proj = g_appDir + "/GrajMapa";
+    MKDIR(proj.c_str());
+    std::string prog = proj + "/Program.cs", old = read_all(prog);
+    if (old.empty() || old.compare(0, strlen(PLAY_MARK), PLAY_MARK) == 0)
+        if (FILE* f = fopen(prog.c_str(), "wb")) { fputs(PLAY_SRC, f); fclose(f); }
+    /* the map's path from the project's folder (Studio runs the game there) */
+    std::string mp = g_dir + "/mapa.json";
+    if (mp.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) mp = "../" + mp.substr(g_appDir.size() + 1);
+    float x = 0, y = 0;
+    iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
+    char t[1024];
+    snprintf(t, sizeof t, "{\"Mapa\":%s,\"X\":%g,\"Y\":%g,\"Z\":%g,\"Zoom\":%g}", json_quote(mp).c_str(), x, y, g_base, g_zoom);
+    if (FILE* f = fopen((proj + "/start.json").c_str(), "wb")) { fputs(t, f); fclose(f); }
+    g_playReq = prog;
+    g_askPlay = false;
+    mlog("   GRAJ %s (%s)", mp.c_str(), t);
+}
+
 /* ---------- boxes ---------- */
 bool overlap(const float a[6], const float b[6]) {
     for (int k = 0; k < 3; k++) if (!(a[k] < b[k] + b[k + 3] - 0.001f && b[k] < a[k] + a[k + 3] - 0.001f)) return false;
@@ -1808,6 +1898,14 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
         if (getenv("MS_STUDIO_MAP_SAVE")) save();
         load(t);
     }
+    if (getenv("MS_STUDIO_MAP_PLAY")) { if (g_dirty) save(); play_prepare(); }   /* "Graj" at the start (screenshots) */
+}
+
+bool map_editor_play_request(std::string* program) {
+    if (g_playReq.empty()) return false;
+    *program = g_playReq;
+    g_playReq.clear();
+    return true;
 }
 
 void map_editor_pad(int dx, int dy) {
@@ -1841,7 +1939,14 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     }
 
     ImGui::BeginChild("mapa_widok", ImVec2(avail.x - stripW - sp, avail.y));
-    if (g_pickMap) map_list();
+    if (g_askPlay) {                        /* the game reads the map from its file: never saved without asking */
+        float h = ImGui::GetFrameHeight() * 1.6f, w = ImGui::GetContentRegionAvail().x;
+        ImGui::TextWrapped("Mapa ma niezapisane zmiany (%d krokow do cofniecia). Gra czyta mape z pliku - zapisac ja przed gra?", (int)g_undo.size());
+        ImGui::Spacing();
+        if (ImGui::Button("Zapisz i graj", ImVec2(w, h))) { save(); if (!g_dirty) play_prepare(); else g_askPlay = false; }
+        if (ImGui::Button("Anuluj (zostan w edytorze)", ImVec2(w, h))) g_askPlay = false;
+    }
+    else if (g_pickMap) map_list();
     else if (g_pickCat) category_list();
     else if (g_root.t != 4) ImGui::TextWrapped("%s", g_status.c_str());
     else {
@@ -1864,6 +1969,11 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     float w3 = (ImGui::GetContentRegionAvail().x - sp * 2) / 3, w2 = (ImGui::GetContentRegionAvail().x - sp) / 2;
     std::string name = g_dir.empty() ? "(brak)" : g_dir.substr(g_dir.find_last_of('/') + 1);
     if (Sel(("Mapa: " + name + (g_pickMap ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickMap, -1)) g_pickMap = !g_pickMap;
+    if (g_root.t == 4) {                    /* the map in the game; Stop comes back here */
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.22f, 1));
+        if (ImGui::Button("\xe2\x96\xb6 Graj", ImVec2(-1, big))) { g_pickMap = g_pickCat = false; if (g_dirty) g_askPlay = true; else play_prepare(); }
+        ImGui::PopStyleColor();
+    }
     /* first what is in hand or selected (on the console the bottom of the strip is out of sight) */
     if (g_gh.on) {
         const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
