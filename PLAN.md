@@ -279,6 +279,15 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
+**STAN NA KONIEC 2026-12-10 (tu zacząć następną sesję):** skrypty i drzwi wypchnięte (4a31652); `.nro`, `IsoMapa.cs` i
+`FT/kafle/Drzwi/` są na konsoli (md5 zgodne).
+1. Pytanie bez odpowiedzi: czy dopisać „Drzwi” do `FT/kafle/kategorie.json` na karcie (stary jako `.bak`)? Bez tego nie ma ich
+   w palecie. Wpis jest w `build/drzwi/FT/kafle/kategorie.json` na PC (gdyby zniknął: `sdk/examples/EksportDrzwi`).
+2. Test na konsoli: drzwi, nowy skrypt, start gracza, dachy, przycięcia, prędkość 10/25. Niesprawdzone też na PC: strefa
+   („Invisible Tile”, `PoWejsciu`/`PoWyjsciu`) i klikanie w panelu skryptów na żywo.
+3. Do decyzji użytkownika: szlam / woda (propozycja: woda blokuje, szlam rani, gdy dojdzie życie).
+4. Potem E8 postacie i NPC.
+
 **EDYTOR MAP OD NOWA (ustalone z użytkownikiem 2026-12-10, notatka: `docs/hej musimy przemyslec na nowo edytor map naszego silnika.pdf`).**
 Edytor = ekran Studio w C/C++ (`gui/studio_map.cpp`, Menu → Edytor mapy), nie program MiniSharp (`sdk/examples/EdytorMap`
 zostaje jako przykład). Powód: szybkość, precyzja padem i „Graj” z edytora. Prototyp najpierw na PC (mysz = dotyk,
