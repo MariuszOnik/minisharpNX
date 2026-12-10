@@ -1,0 +1,652 @@
+/* MiniSharpNX Studio - the map editor, prototype E1; see studio_map.h. */
+#include "studio_map.h"
+#include "json_mini.h"
+#include <SDL.h>
+#include "imgui.h"
+#include <string>
+#include <vector>
+#include <map>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cstdint>
+#include <dirent.h>
+#include <sys/stat.h>
+extern "C" {
+#include "image.h"
+#include "iso_sort.h"
+}
+
+namespace {
+
+struct Spr {
+    std::string name;
+    float ax = 0, ay = 0, dx = 0, dy = 0, z = 0, sx = 1, sy = 1, sz = 1;
+    int cell = 0, px = 0, py = 0, pw = 0, ph = 0;
+    bool invisible = false;             /* FT "Invisible Tile": the editor's blockers */
+};
+struct Img {
+    std::string file;
+    int cw = 0, ch = 0, w = 0, h = 0;
+    float scale = 1;
+    std::vector<Spr> spr;
+    std::map<int, int> byCell;
+    SDL_Texture* tex = nullptr;
+};
+struct Obj {
+    int img = -1, spr = -1, id = -1, json = -1;     /* json: the index in "Obiekty" */
+    float x = 0, y = 0, z = 0;
+};
+struct Undo { int obj; float x, y, z; };
+
+enum View { V_SPRITES, V_BOXES, V_BOTH };
+enum Step { S_SPRITE, S_GRID, S_ONE };
+
+SDL_Renderer* g_ren;
+IsoSort* g_iso;
+std::string g_appDir, g_dir, g_status;
+std::vector<std::string> g_maps;        /* folders with mapa.json */
+float g_tile = 6, g_ratio = 0.5f, g_angle = 45, g_unitZ = 7;
+std::vector<Img> g_imgs;
+std::vector<Obj> g_objs;
+std::vector<int> g_ofId;                /* the sorter's id -> object */
+JVal g_root;                            /* mapa.json as read: written back with new X, Y, Z */
+std::vector<Undo> g_undo;
+std::vector<int> g_order;               /* the last frame's drawing order (objects) */
+int g_sel = -1, g_view = V_SPRITES, g_step = S_SPRITE;
+int g_layer = 0;                        /* the layer shown on top */
+bool g_allLayers = true, g_showInvisible = false, g_dirty, g_hideBelow;   /* hideBelow: layers under the chosen one hidden, not dimmed */
+float g_base = 127, g_layerH = 12;      /* layers: from the ground, every layerH units */
+float g_zoom = 2.5f, g_panX, g_panY;    /* g_pan: the base pixel in the canvas' middle */
+double g_blockedUntil;
+bool g_dragging; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;
+int g_padDx, g_padDy;
+
+bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
+bool exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0; }
+std::string read_all(const std::string& p) {
+    std::string t;
+    if (FILE* f = fopen(p.c_str(), "rb")) { char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f); }
+    return t;
+}
+void find_maps(const std::string& dir, int depth) {
+    if (exists(dir + "/mapa.json")) g_maps.push_back(dir);
+    if (depth >= 4) return;
+    std::vector<std::string> sub;
+    if (DIR* d = opendir(dir.c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string n = e->d_name;
+            if (!n.empty() && n[0] != '.' && n != "build" && is_dir(dir + "/" + n)) sub.push_back(n);
+        }
+        closedir(d);
+    }
+    std::sort(sub.begin(), sub.end());
+    for (const std::string& n : sub) find_maps(dir + "/" + n, depth + 1);
+}
+
+const Spr& spr_of(const Obj& o) { return g_imgs[o.img].spr[o.spr]; }
+void box_of(const Obj& o, float b[6]) {
+    const Spr& s = spr_of(o);
+    b[0] = o.x + s.dx; b[1] = o.y + s.dy; b[2] = o.z + s.z; b[3] = s.sx; b[4] = s.sy; b[5] = s.sz;
+}
+int layer_of(const Obj& o) {
+    float b[6]; box_of(o, b);
+    return (int)std::floor((b[2] - g_base) / g_layerH + 0.25f);
+}
+/* where layer n starts: a quarter of a layer below base + n * layerH (FT roofs at 138..141 stay whole on layer 1) */
+float layer_start(int n) { return g_base + (n - 0.25f) * g_layerH; }
+bool hidden(const Obj& o) {
+    if (g_sel >= 0 && &o == &g_objs[g_sel]) return false;     /* the object in hand is always seen */
+    if (!g_showInvisible && spr_of(o).invisible) return true;
+    if (g_allLayers) return false;
+    int l = layer_of(o);
+    return l > g_layer || (g_hideBelow && l < g_layer);
+}
+
+void put_in_sorter(int i, bool moving) {
+    Obj& o = g_objs[i];
+    float b[6]; box_of(o, b);
+    if (o.id >= 0) iso_remove(g_iso, o.id);
+    o.id = iso_add(g_iso, b[0], b[1], b[2], b[3], b[4], b[5], moving);
+    if (o.id >= (int)g_ofId.size()) g_ofId.resize(o.id + 1, -1);
+    if (o.id >= 0) g_ofId[o.id] = i;
+}
+
+void free_all() {
+    for (Img& i : g_imgs) if (i.tex) SDL_DestroyTexture(i.tex);
+    g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
+    g_sel = -1; g_dirty = false;
+    if (g_iso) iso_clear(g_iso);
+}
+
+void center_view() {
+    if (g_objs.empty()) { g_panX = g_panY = 0; return; }
+    double sx = 0, sy = 0;
+    for (const Obj& o : g_objs) { float x, y; iso_to_screen(g_iso, o.x, o.y, o.z, &x, &y); sx += x; sy += y; }
+    g_panX = (float)(sx / g_objs.size()); g_panY = (float)(sy / g_objs.size());
+}
+
+void load(const std::string& dir) {
+    free_all();
+    g_dir = dir;
+    if (!json_parse(read_all(dir + "/mapa.json"), g_root) || g_root.t != 4) { g_status = "mapa.json: nie umiem przeczytac"; g_root = JVal(); return; }
+    std::string cat = g_root.str("Katalog");
+    if (cat.empty()) cat = "iso.json";
+    JVal meta;
+    if (!json_parse(read_all(dir + "/" + cat), meta) || meta.t != 4) { g_status = cat + ": nie umiem przeczytac"; return; }
+    g_tile = (float)meta.num("Kafel", 32); g_ratio = (float)meta.num("Proporcja", 0.5);
+    g_angle = (float)meta.num("Kat", 45); g_unitZ = (float)meta.num("JednostkaZ", 32);
+    if (g_tile <= 0) g_tile = 32;
+    if (g_ratio <= 0) g_ratio = 0.5f;
+    if (g_angle == 0) g_angle = 45;
+    iso_setup(g_iso, g_tile, g_ratio, g_angle, g_unitZ);
+    if (const JVal* a = meta.get("Obrazy"))
+        for (const JVal& o : a->a) {
+            Img im;
+            im.file = o.str("Plik");
+            im.cw = (int)o.num("KomorkaSzer", 0); im.ch = (int)o.num("KomorkaWys", 0);
+            im.scale = (float)o.num("Skala", 1);
+            if (im.scale <= 0) im.scale = 1;
+            if (const JVal* ss = o.get("Sprajty"))
+                for (const JVal& s : ss->a) {
+                    Spr p;
+                    p.cell = (int)s.num("Komorka", 0); p.name = s.str("Nazwa");
+                    p.ax = (float)s.num("KotwicaX", 0); p.ay = (float)s.num("KotwicaY", 0);
+                    p.dx = (float)s.num("DX", 0); p.dy = (float)s.num("DY", 0); p.z = (float)s.num("Z", 0);
+                    p.sx = (float)s.num("SX", 1); p.sy = (float)s.num("SY", 1); p.sz = (float)s.num("SZ", 1);
+                    p.px = (int)s.num("PX", 0); p.py = (int)s.num("PY", 0); p.pw = (int)s.num("PW", 0); p.ph = (int)s.num("PH", 0);
+                    p.invisible = p.name.find("Invisible") != std::string::npos;
+                    im.byCell[p.cell] = (int)im.spr.size();
+                    im.spr.push_back(p);
+                }
+            const char* why = nullptr;
+            unsigned char* px = image_load_file((dir + "/" + im.file).c_str(), &im.w, &im.h, &why);
+            if (px && g_ren) {
+                im.tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, im.w, im.h);
+                if (im.tex) {
+                    SDL_UpdateTexture(im.tex, nullptr, px, im.w * 4);
+                    SDL_SetTextureBlendMode(im.tex, SDL_BLENDMODE_BLEND);
+                }
+            }
+            if (px) image_free_pixels(px);
+            if (im.cw <= 0) im.cw = std::max(1, im.w);
+            if (im.ch <= 0) im.ch = std::max(1, im.h);
+            g_imgs.push_back(im);
+        }
+    int skipped = 0;
+    if (const JVal* a = g_root.get("Obiekty"))
+        for (size_t k = 0; k < a->a.size(); k++) {
+            const JVal& j = a->a[k];
+            Obj o; o.json = (int)k;
+            std::string file = j.str("Obraz");
+            for (size_t i = 0; i < g_imgs.size(); i++) if (g_imgs[i].file == file) o.img = (int)i;
+            if (o.img >= 0) {
+                auto it = g_imgs[o.img].byCell.find((int)j.num("Komorka", 0));
+                if (it != g_imgs[o.img].byCell.end()) o.spr = it->second;
+            }
+            if (o.spr < 0) { skipped++; continue; }
+            o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
+            g_objs.push_back(o);
+        }
+    /* the ground = the lowest bottom with at least 10% of the boxes (not simply the most common one: an FT bunker
+       has a ceiling of black tiles above it, more of them than of the floor below) */
+    std::map<int, int> zs;
+    for (const Obj& o : g_objs) { float b[6]; box_of(o, b); zs[(int)std::floor(b[2])]++; }
+    int best = 0;
+    for (auto& p : zs) if (p.second > best) { best = p.second; g_base = (float)p.first; }
+    for (auto& p : zs) if (p.second * 10 >= (int)g_objs.size()) { g_base = (float)p.first; break; }
+    for (size_t i = 0; i < g_objs.size(); i++) put_in_sorter((int)i, false);
+    center_view();
+    g_layer = 0; g_allLayers = false;   /* start on the ground: a ceiling (FT bunkers) or roofs hide it otherwise */
+    char b[160];
+    snprintf(b, sizeof b, "wczytano %d obiektow%s", (int)g_objs.size(), skipped ? " (czesc bez sprajta pominieta)" : "");
+    g_status = b;
+}
+
+/* ---------- writing mapa.json back ---------- */
+void write_val(std::string& out, const JVal& v) {
+    char b[48];
+    switch (v.t) {
+        case 1:
+            if (v.n == std::floor(v.n) && std::fabs(v.n) < 1e15) snprintf(b, sizeof b, "%.0f", v.n);
+            else snprintf(b, sizeof b, "%.9g", v.n);
+            out += b; break;
+        case 2: out += json_quote(v.s); break;
+        case 3:
+            out += '[';
+            for (size_t i = 0; i < v.a.size(); i++) { if (i) out += ','; write_val(out, v.a[i]); }
+            out += ']'; break;
+        case 4:
+            out += '{';
+            for (size_t i = 0; i < v.o.size(); i++) { if (i) out += ','; out += json_quote(v.o[i].first); out += ':'; write_val(out, v.o[i].second); }
+            out += '}'; break;
+        case 5: out += v.n ? "true" : "false"; break;
+        default: out += "null";
+    }
+}
+void set_num(JVal& o, const char* k, float v) {
+    for (auto& p : o.o) if (p.first == k) { p.second.t = 1; p.second.n = v; return; }
+    JVal n; n.t = 1; n.n = v; o.o.push_back({ k, n });
+}
+void save() {
+    JVal* a = nullptr;
+    for (auto& p : g_root.o) if (p.first == "Obiekty") a = &p.second;
+    if (!a) return;
+    for (const Obj& o : g_objs) {
+        JVal& j = a->a[o.json];
+        set_num(j, "X", o.x); set_num(j, "Y", o.y); set_num(j, "Z", o.z);
+    }
+    std::string out;
+    write_val(out, g_root);
+    std::string p = g_dir + "/mapa.json";
+    remove((p + ".bak").c_str());
+    rename(p.c_str(), (p + ".bak").c_str());
+    if (FILE* f = fopen(p.c_str(), "wb")) { fwrite(out.data(), 1, out.size(), f); fclose(f); g_dirty = false; g_status = "zapisano (stara w mapa.json.bak)"; }
+    else g_status = "nie umiem zapisac mapa.json";
+}
+
+/* ---------- boxes ---------- */
+bool overlap(const float a[6], const float b[6]) {
+    for (int k = 0; k < 3; k++) if (!(a[k] < b[k] + b[k + 3] - 0.001f && b[k] < a[k] + a[k + 3] - 0.001f)) return false;
+    return true;
+}
+/* moves object i by d along axis (0 x, 1 y, 2 z), unit by unit, and stops where it would enter another box
+   (boxes it is already in do not count); returns how far it went */
+float try_move(int i, int axis, float d) {
+    Obj& o = g_objs[i];
+    float b0[6]; box_of(o, b0);
+    std::vector<int> near;                      /* boxes the whole path may touch, without those it is already in */
+    float path[6]; memcpy(path, b0, sizeof path);
+    if (d < 0) path[axis] += d;
+    path[axis + 3] += std::fabs(d);
+    for (size_t k = 0; k < g_objs.size(); k++) {
+        if ((int)k == i || (!g_showInvisible && spr_of(g_objs[k]).invisible)) continue;   /* hidden layers still block */
+        float c[6]; box_of(g_objs[k], c);
+        if (overlap(path, c) && !overlap(b0, c)) near.push_back((int)k);
+    }
+    float done = 0, sgn = d < 0 ? -1.0f : 1.0f, left = std::fabs(d);
+    while (left > 0.0001f) {
+        float u = std::min(1.0f, left);
+        float t[6]; memcpy(t, b0, sizeof t);
+        t[axis] += sgn * (done + u);
+        bool hit = false;
+        for (int k : near) { float c[6]; box_of(g_objs[k], c); if (overlap(t, c)) { hit = true; break; } }
+        if (hit) break;
+        done += u; left -= u;
+    }
+    if (done > 0) {
+        g_undo.push_back({ i, o.x, o.y, o.z });
+        float* p = axis == 0 ? &o.x : axis == 1 ? &o.y : &o.z;
+        *p += sgn * done;
+        float b[6]; box_of(o, b);
+        iso_move(g_iso, o.id, b[0], b[1], b[2]);
+        g_dirty = true;
+    }
+    return sgn * done;
+}
+
+void select(int i) {
+    if (g_sel == i) return;
+    if (g_sel >= 0) put_in_sorter(g_sel, false);        /* back among the static ones (sorted once) */
+    g_sel = i;
+    if (g_sel >= 0) put_in_sorter(g_sel, true);         /* moving: tested against its neighbours every frame */
+}
+
+float step_of(int axis) {
+    if (g_step == S_ONE) return 1;
+    if (g_step == S_GRID) return axis == 2 ? 1 : 6;
+    if (g_sel < 0) return 6;
+    const Spr& s = spr_of(g_objs[g_sel]);
+    return std::max(1.0f, axis == 0 ? s.sx : axis == 1 ? s.sy : s.sz);
+}
+
+void move_sel(int axis, int dir) {
+    if (g_sel < 0) return;
+    float want = step_of(axis) * dir;
+    float got = try_move(g_sel, axis, want);
+    if (std::fabs(got) < std::fabs(want) - 0.001f) {
+        g_blockedUntil = ImGui::GetTime() + 0.35;
+        g_status = got == 0 ? "zablokowane: tam stoi inne pudelko" : "dosuniete do sasiada";
+    } else g_status.clear();
+}
+
+/* the D-pad turned by 45 degrees (up = up-right on the screen) and matched to the map axis drawn closest to it */
+void pad_to_axis(int dx, int dy, int* axis, int* dir) {
+    float wx = (float)(dx - dy), wy = (float)(dx + dy);          /* (dx, dy) turned clockwise by 45 degrees */
+    float ox, oy, ax, ay, bx, by;
+    iso_to_screen(g_iso, 0, 0, 0, &ox, &oy);
+    iso_to_screen(g_iso, 1, 0, 0, &ax, &ay);
+    iso_to_screen(g_iso, 0, 1, 0, &bx, &by);
+    float dX = (ax - ox) * wx + (ay - oy) * wy, dY = (bx - ox) * wx + (by - oy) * wy;
+    float nX = std::hypot(ax - ox, ay - oy), nY = std::hypot(bx - ox, by - oy);
+    dX /= nX; dY /= nY;
+    if (std::fabs(dX) >= std::fabs(dY)) { *axis = 0; *dir = dX > 0 ? 1 : -1; }
+    else { *axis = 1; *dir = dY > 0 ? 1 : -1; }
+}
+
+void undo() {
+    if (g_undo.empty()) return;
+    Undo u = g_undo.back(); g_undo.pop_back();
+    Obj& o = g_objs[u.obj];
+    o.x = u.x; o.y = u.y; o.z = u.z;
+    float b[6]; box_of(o, b);
+    iso_move(g_iso, o.id, b[0], b[1], b[2]);
+    g_dirty = true;
+}
+
+/* ---------- drawing ---------- */
+struct Cam { ImVec2 org; float zoom; };
+ImVec2 P(const Cam& c, float x, float y, float z) {
+    float sx, sy; iso_to_screen(g_iso, x, y, z, &sx, &sy);
+    return ImVec2(c.org.x + sx * c.zoom, c.org.y + sy * c.zoom);
+}
+void corners(const Cam& c, const float b[6], ImVec2 p[8]) {
+    for (int i = 0; i < 8; i++)
+        p[i] = P(c, b[0] + ((i & 1) ? b[3] : 0), b[1] + ((i & 2) ? b[4] : 0), b[2] + ((i & 4) ? b[5] : 0));
+}
+ImU32 mul(ImU32 col, float f) {
+    int r = (int)((col & 255) * f), g = (int)((col >> 8 & 255) * f), bl = (int)((col >> 16 & 255) * f);
+    return IM_COL32(std::min(r, 255), std::min(g, 255), std::min(bl, 255), (int)(col >> 24));
+}
+void draw_box(ImDrawList* dl, const Cam& c, const float b[6], ImU32 col, bool fill, float th) {
+    ImVec2 p[8]; corners(c, b, p);
+    if (fill) {
+        if (b[5] > 0) {
+            dl->AddQuadFilled(p[0], p[2], p[6], p[4], mul(col, 0.62f));      /* x = x0 */
+            dl->AddQuadFilled(p[0], p[1], p[5], p[4], mul(col, 0.80f));      /* y = y0 */
+        }
+        dl->AddQuadFilled(p[4], p[5], p[7], p[6], col);
+    }
+    if (th > 0) {
+        ImU32 e = fill ? mul(col, 0.45f) : col;
+        dl->AddQuad(p[4], p[5], p[7], p[6], e, th);
+        dl->AddLine(p[0], p[4], e, th); dl->AddLine(p[1], p[5], e, th); dl->AddLine(p[2], p[6], e, th);
+        dl->AddLine(p[0], p[1], e, th); dl->AddLine(p[0], p[2], e, th);
+    }
+}
+void draw_sprite(ImDrawList* dl, const Cam& c, const Obj& o, ImU32 tint) {
+    const Img& im = g_imgs[o.img];
+    const Spr& s = im.spr[o.spr];
+    if (!im.tex) return;
+    int sx, sy, sw, sh;
+    if (s.pw > 0) { sx = s.px; sy = s.py; sw = s.pw; sh = s.ph; }
+    else { int cols = std::max(1, im.w / im.cw); sx = (s.cell % cols) * im.cw; sy = (s.cell / cols) * im.ch; sw = im.cw; sh = im.ch; }
+    float k = im.scale * c.zoom;
+    ImVec2 p = P(c, o.x, o.y, o.z);
+    ImVec2 tl(p.x - s.ax * k, p.y - s.ay * k);
+    dl->AddImage((ImTextureID)(intptr_t)im.tex, tl, ImVec2(tl.x + sw * k, tl.y + sh * k),
+                 ImVec2((float)sx / im.w, (float)sy / im.h), ImVec2((float)(sx + sw) / im.w, (float)(sy + sh) / im.h), tint);
+}
+
+float cross(ImVec2 o, ImVec2 a, ImVec2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+bool in_box_outline(const Cam& c, const float b[6], ImVec2 m) {
+    ImVec2 p[8]; corners(c, b, p);
+    std::vector<ImVec2> v(p, p + 8), h;
+    std::sort(v.begin(), v.end(), [](ImVec2 a, ImVec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    for (int pass = 0; pass < 2; pass++) {
+        size_t start = h.size();
+        for (const ImVec2& q : v) {
+            while (h.size() >= start + 2 && cross(h[h.size() - 2], h.back(), q) <= 0) h.pop_back();
+            h.push_back(q);
+        }
+        h.pop_back();
+        std::reverse(v.begin(), v.end());
+    }
+    if (h.size() < 3) return false;
+    for (size_t i = 0; i < h.size(); i++) if (cross(h[i], h[(i + 1) % h.size()], m) < 0) return false;
+    return true;
+}
+
+int pick(const Cam& c, ImVec2 m) {
+    for (size_t k = g_order.size(); k-- > 0;) {
+        float b[6]; box_of(g_objs[g_order[k]], b);
+        if (in_box_outline(c, b, m)) return g_order[k];
+    }
+    return -1;
+}
+
+void canvas(ImVec2 size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetCursorScreenPos(), z(a.x + size.x, a.y + size.y);
+    ImGui::InvisibleButton("mapa_plotno", size);
+    bool hov = ImGui::IsItemHovered();
+    Cam c;
+    c.zoom = g_zoom;
+    c.org = ImVec2(a.x + size.x * 0.5f - g_panX * g_zoom, a.y + size.y * 0.5f - g_panY * g_zoom);
+    /* touch / mouse: a drag pans, a tap selects; the wheel zooms around the pointer */
+    ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsItemActivated()) { g_dragging = false; g_dragFrom = io.MousePos; g_panFromX = g_panX; g_panFromY = g_panY; }
+    if (ImGui::IsItemActive()) {
+        float dx = io.MousePos.x - g_dragFrom.x, dy = io.MousePos.y - g_dragFrom.y;
+        if (!g_dragging && dx * dx + dy * dy > 64) g_dragging = true;
+        if (g_dragging) { g_panX = g_panFromX - dx / g_zoom; g_panY = g_panFromY - dy / g_zoom; }
+    }
+    if (ImGui::IsItemDeactivated() && !g_dragging) { select(pick(c, io.MousePos)); g_status.clear(); }
+    if (hov && io.MouseWheel != 0) {
+        float nz = std::max(0.2f, std::min(12.0f, g_zoom * (io.MouseWheel > 0 ? 1.15f : 1 / 1.15f)));
+        float mx = (io.MousePos.x - c.org.x) / g_zoom, my = (io.MousePos.y - c.org.y) / g_zoom;
+        g_panX = mx - (io.MousePos.x - a.x - size.x * 0.5f) / nz;
+        g_panY = my - (io.MousePos.y - a.y - size.y * 0.5f) / nz;
+        g_zoom = nz;
+        c.zoom = g_zoom; c.org = ImVec2(a.x + size.x * 0.5f - g_panX * g_zoom, a.y + size.y * 0.5f - g_panY * g_zoom);
+    }
+
+    dl->PushClipRect(a, z, true);
+    dl->AddRectFilled(a, z, g_view == V_BOXES ? IM_COL32(170, 170, 170, 255) : IM_COL32(20, 20, 24, 255));
+    const float margin = 160;               /* base px: pictures stick out of their boxes */
+    float minX = (a.x - c.org.x) / c.zoom - margin, minY = (a.y - c.org.y) / c.zoom - margin;
+    float maxX = (z.x - c.org.x) / c.zoom + margin, maxY = (z.y - c.org.y) / c.zoom + margin;
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    int n = iso_sort(g_iso, minX, minY, maxX, maxY);
+    double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
+    static const char* logp = getenv("MS_STUDIO_MAP_LOG");
+    if (logp) if (FILE* f = fopen(logp, "a")) {
+        fprintf(f, "sort %.1f ms, n %d, pary %d, zaleznosci %d, statyczne pary %d\n", ms, n, iso_stat(g_iso, ISO_STAT_PAIRS),
+                iso_stat(g_iso, ISO_STAT_DEPS), iso_stat(g_iso, ISO_STAT_STATIC_PAIRS));
+        fclose(f);
+    }
+    g_order.clear();
+    for (int k = 0; k < n; k++) {
+        int id = iso_at(g_iso, k);
+        if (id < 0 || id >= (int)g_ofId.size() || g_ofId[id] < 0) continue;
+        int i = g_ofId[id];
+        if (!hidden(g_objs[i])) g_order.push_back(i);
+    }
+    for (int i : g_order) {
+        const Obj& o = g_objs[i];
+        bool dim = !g_allLayers && layer_of(o) < g_layer;
+        float b[6]; box_of(o, b);
+        if (g_view != V_BOXES) draw_sprite(dl, c, o, dim ? IM_COL32(95, 95, 105, 255) : IM_COL32_WHITE);
+        if (g_view == V_BOXES) draw_box(dl, c, b, dim ? IM_COL32(120, 120, 120, 255) : spr_of(o).invisible ? IM_COL32(220, 90, 220, 255) : IM_COL32(215, 215, 215, 255), true, 1);
+    }
+    if (g_view == V_BOTH)       /* the outlines after all the pictures; flat floors without them (a grid over everything) */
+        for (int i : g_order) {
+            float b[6]; box_of(g_objs[i], b);
+            if (b[5] <= 1) continue;
+            bool dim = !g_allLayers && layer_of(g_objs[i]) < g_layer;
+            draw_box(dl, c, b, IM_COL32(120, 220, 255, dim ? 40 : 110), false, 1);
+        }
+    if (logp) if (FILE* f = fopen(logp, "a")) {
+        fprintf(f, "%u ms: rysowanie %.1f ms, wierzcholki %d, polecenia %d\n", SDL_GetTicks(),
+                (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency() - ms, dl->VtxBuffer.Size, dl->CmdBuffer.Size);
+        fclose(f);
+    }
+    if (g_sel >= 0) {
+        float b[6]; box_of(g_objs[g_sel], b);
+        bool blocked = ImGui::GetTime() < g_blockedUntil;
+        draw_box(dl, c, b, blocked ? IM_COL32(255, 60, 60, 255) : IM_COL32(255, 170, 30, 255), false, 2.5f);
+    }
+    /* the compass: which D-pad arrow moves along which map axis */
+    {
+        ImVec2 m(z.x - 95, z.y - 95);
+        dl->AddCircleFilled(m, 88, IM_COL32(0, 0, 0, 160));
+        const char* lab[4] = { "\xe2\x86\x91", "\xe2\x86\x92", "\xe2\x86\x93", "\xe2\x86\x90" };
+        int pd[4][2] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+        float ox, oy; iso_to_screen(g_iso, 0, 0, 0, &ox, &oy);
+        for (int k = 0; k < 4; k++) {
+            int axis, dir; pad_to_axis(pd[k][0], pd[k][1], &axis, &dir);
+            float ex, ey; iso_to_screen(g_iso, axis == 0 ? (float)dir : 0, axis == 1 ? (float)dir : 0, 0, &ex, &ey);
+            float vx = ex - ox, vy = ey - oy, l = std::hypot(vx, vy);
+            vx /= l; vy /= l;
+            ImVec2 tip(m.x + vx * 34, m.y + vy * 34);
+            ImU32 col = axis == 0 ? IM_COL32(255, 110, 110, 255) : IM_COL32(110, 255, 140, 255);
+            dl->AddLine(m, tip, col, 2.5f);
+            char t[32]; snprintf(t, sizeof t, "%s %s%c", lab[k], dir > 0 ? "+" : "-", axis == 0 ? 'X' : 'Y');
+            ImVec2 ts = ImGui::CalcTextSize(t);
+            dl->AddText(ImVec2(m.x + vx * 60 - ts.x * 0.5f, m.y + vy * 60 - ts.y * 0.5f), col, t);
+        }
+    }
+    char info[200];
+    snprintf(info, sizeof info, "obiektow %d   widac %d   sort %.1f ms   zoom %.2f", (int)g_objs.size(), (int)g_order.size(), ms, g_zoom);
+    dl->AddText(ImVec2(a.x + 8, z.y - ImGui::GetFontSize() - 6), IM_COL32(255, 255, 255, 230), info);
+    dl->PopClipRect();
+}
+
+} // namespace
+
+void map_editor_init(SDL_Renderer* ren) {
+    g_ren = ren;
+    if (!g_iso) g_iso = iso_new();
+}
+
+void map_editor_open(const std::string& folder, const std::string& appDir) {
+    g_appDir = appDir;
+    g_maps.clear();
+    find_maps(appDir, 0);
+    std::string start = folder;
+    if (!exists(start + "/mapa.json")) start = g_maps.empty() ? std::string() : g_maps[0];
+    if (start.empty()) { free_all(); g_dir.clear(); g_status = "nie ma zadnej mapy (folderu z mapa.json)"; return; }
+    load(start);
+    /* for checks without a pad (screenshots): MS_STUDIO_MAP_VIEW 0/1/2, MS_STUDIO_MAP_LAYER = only up to this layer,
+       MS_STUDIO_MAP_ZOOM, MS_STUDIO_MAP_SEL = select the object nearest the middle, MS_STUDIO_MAP_MOVE = D-pad
+       steps for it, e.g. "rrdl" */
+    if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
+    if (const char* v = getenv("MS_STUDIO_MAP_LAYER")) { g_allLayers = false; g_layer = atoi(v); }
+    if (const char* v = getenv("MS_STUDIO_MAP_ZOOM")) g_zoom = (float)atof(v);
+    if (getenv("MS_STUDIO_MAP_SEL")) {
+        int best = -1; float bd = 1e30f;
+        for (size_t i = 0; i < g_objs.size(); i++) {
+            const Obj& o = g_objs[i];
+            if (hidden(o) || spr_of(o).sz < 4) continue;             /* something standing, not a floor */
+            float sx, sy; iso_to_screen(g_iso, o.x, o.y, o.z, &sx, &sy);
+            float d = (sx - g_panX) * (sx - g_panX) + (sy - g_panY) * (sy - g_panY);
+            if (d < bd) { bd = d; best = (int)i; }
+        }
+        select(best);
+        if (const char* mv = getenv("MS_STUDIO_MAP_MOVE"))
+            for (const char* p = mv; *p; p++)
+                map_editor_pad(*p == 'r' ? 1 : *p == 'l' ? -1 : 0, *p == 'd' ? 1 : *p == 'u' ? -1 : 0);
+    }
+}
+
+void map_editor_pad(int dx, int dy) {
+    if (g_sel < 0) { g_panX += dx * 40 / g_zoom; g_panY += dy * 40 / g_zoom; return; }   /* nothing selected: the camera */
+    int axis, dir;
+    pad_to_axis(dx, dy, &axis, &dir);
+    move_sel(axis, dir);
+}
+
+bool map_editor_ui() {
+    bool open = true;
+    if (!g_iso) return false;
+    float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.4f, sp = ImGui::GetStyle().ItemSpacing.x;
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    float stripW = fs * 12;
+
+    /* the PC keyboard: arrows = the D-pad, PageUp / PageDown = height */
+    if (!ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) map_editor_pad(-1, 0);
+        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) map_editor_pad(1, 0);
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) map_editor_pad(0, -1);
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) map_editor_pad(0, 1);
+        if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) move_sel(2, 1);
+        if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) move_sel(2, -1);
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) select(-1);
+        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
+    }
+
+    ImGui::BeginChild("mapa_widok", ImVec2(avail.x - stripW - sp, avail.y));
+    if (g_objs.empty()) ImGui::TextWrapped("%s", g_status.c_str());
+    else canvas(ImGui::GetContentRegionAvail());
+    ImGui::EndChild();
+    ImGui::SameLine();
+
+    ImGui::BeginChild("mapa_pasek", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
+    auto Sel = [&](const char* l, bool on, float w) {
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+        bool r = ImGui::Button(l, ImVec2(w, big));
+        if (on) ImGui::PopStyleColor();
+        return r;
+    };
+    float w3 = (ImGui::GetContentRegionAvail().x - sp * 2) / 3, w2 = (ImGui::GetContentRegionAvail().x - sp) / 2;
+    std::string name = g_dir.empty() ? "(brak)" : g_dir.substr(g_dir.find_last_of('/') + 1);
+    if (ImGui::Button(("Mapa: " + name).c_str(), ImVec2(-1, big)) && g_maps.size() > 1) {
+        size_t k = 0;
+        for (size_t i = 0; i < g_maps.size(); i++) if (g_maps[i] == g_dir) k = i;
+        if (g_dirty) save();
+        load(g_maps[(k + 1) % g_maps.size()]);
+    }
+    ImGui::TextDisabled("Widok");
+    if (Sel("Sprajty", g_view == V_SPRITES, w3)) g_view = V_SPRITES;
+    ImGui::SameLine(); if (Sel("Pudla", g_view == V_BOXES, w3)) g_view = V_BOXES;
+    ImGui::SameLine(); if (Sel("Oba", g_view == V_BOTH, w3)) g_view = V_BOTH;
+    if (Sel(g_showInvisible ? "Niewidz.: tak" : "Niewidz.: nie", g_showInvisible, -1)) { g_showInvisible = !g_showInvisible; select(-1); }
+
+    if (g_allLayers) ImGui::TextDisabled("Warstwy: wszystkie (co %g)", g_layerH);
+    else ImGui::TextDisabled("Warstwa %d: Z %g..%g", g_layer, std::ceil(layer_start(g_layer)), std::ceil(layer_start(g_layer + 1)) - 1);
+    if (ImGui::Button("-##w", ImVec2(w3, big))) { g_allLayers = false; g_layer--; }
+    ImGui::SameLine();
+    char lb[32]; snprintf(lb, sizeof lb, g_allLayers ? "wsz." : "%d", g_layer);
+    if (Sel(lb, !g_allLayers, w3)) g_allLayers = !g_allLayers;
+    ImGui::SameLine();
+    if (ImGui::Button("+##w", ImVec2(w3, big))) { g_allLayers = false; g_layer++; }
+    if (Sel(g_hideBelow ? "Nizej: schowaj" : "Nizej: przyciemnij", g_hideBelow, -1)) g_hideBelow = !g_hideBelow;
+    if (ImGui::Button("wys -", ImVec2(w2, big * 0.8f))) g_layerH = std::max(1.0f, g_layerH - 1);
+    ImGui::SameLine();
+    if (ImGui::Button("wys +", ImVec2(w2, big * 0.8f))) g_layerH += 1;
+
+    ImGui::TextDisabled("Krok");
+    if (Sel("Sprajt", g_step == S_SPRITE, w3)) g_step = S_SPRITE;
+    ImGui::SameLine(); if (Sel("6", g_step == S_GRID, w3)) g_step = S_GRID;
+    ImGui::SameLine(); if (Sel("1", g_step == S_ONE, w3)) g_step = S_ONE;
+
+    if (g_sel >= 0) {
+        const Obj& o = g_objs[g_sel];
+        const Spr& s = spr_of(o);
+        ImGui::Separator();
+        std::string sn = s.name.empty() ? g_imgs[o.img].file : s.name.substr(s.name.find_last_of('/') + 1);
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "%s", sn.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
+        ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
+        if (!g_allLayers && layer_of(o) > g_layer)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
+            ImGui::TextWrapped("na schowanej warstwie: po odznaczeniu zniknie (+ przy Warstwa pokaze)");
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::Button("Z -", ImVec2(w2, big))) move_sel(2, -1);
+        ImGui::SameLine();
+        if (ImGui::Button("Z +", ImVec2(w2, big))) move_sel(2, 1);
+        if (ImGui::Button("Odznacz", ImVec2(-1, big))) select(-1);
+    } else {
+        ImGui::Separator();
+        ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc. Przeciagnij = przesun widok.");
+    }
+    ImGui::Separator();
+    if (ImGui::Button("-##z", ImVec2(w2, big))) g_zoom = std::max(0.2f, g_zoom / 1.25f);
+    ImGui::SameLine();
+    if (ImGui::Button("+##z", ImVec2(w2, big))) g_zoom = std::min(12.0f, g_zoom * 1.25f);
+    if (ImGui::Button(g_undo.empty() ? "Cofnij" : ("Cofnij (" + std::to_string(g_undo.size()) + ")").c_str(), ImVec2(-1, big))) undo();
+    ImGui::PushStyleColor(ImGuiCol_Button, g_dirty ? ImVec4(0.16f, 0.45f, 0.22f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    if (ImGui::Button(g_dirty ? "Zapisz *" : "Zapisz", ImVec2(-1, big))) save();
+    ImGui::PopStyleColor();
+    if (ImGui::Button("Zamknij", ImVec2(-1, big))) open = false;
+    if (!g_status.empty()) { ImGui::PushTextWrapPos(); ImGui::TextDisabled("%s", g_status.c_str()); ImGui::PopTextWrapPos(); }
+    ImGui::EndChild();
+    if (!open) select(-1);
+    return open;
+}

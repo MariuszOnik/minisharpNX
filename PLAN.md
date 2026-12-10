@@ -279,6 +279,31 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
+**EDYTOR MAP OD NOWA (ustalone z użytkownikiem 2026-12-10, notatka: `docs/hej musimy przemyslec na nowo edytor map naszego silnika.pdf`).**
+Edytor = ekran Studio w C/C++ (`gui/studio_map.cpp`, Menu → Edytor mapy), nie program MiniSharp (`sdk/examples/EdytorMap`
+zostaje jako przykład). Powód: szybkość, precyzja padem i „Graj” z edytora. Prototyp najpierw na PC (mysz = dotyk,
+strzałki = krzyżak), potem konsola. Dane mission01: podłogi 6×6 (73% na siatce 6), ściany grube 1–2 i często poza
+siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają (1 para na 17 589) → kolizja „bez przecięć” pasuje.
+- Decyzje: siatka bazowa 6; krok = wymiar sprajta / 6 / 1; kolizja = dosuwanie do styku (ukryte warstwy też blokują,
+  meta-bloki będą wyjątkiem); warstwy w edytorze = tylko filtr widoku (grunt i wysokość per mapa, zapis w `mapa.json` –
+  jeszcze nie); w GRZE chowanie dachów/sufitów/pięter przez **przesłony jak FreeFT** (`src/occluder_map.cpp`: grupa
+  połączonych obiektów od klikniętego kafla, znika, gdy postać pod nią) – nie stała wysokość warstwy; podziemie = osobna
+  mapa albo ujemne warstwy. Krzyżak obrócony o 45° (↑ = +X), kompas w rogu.
+- E1 [x] (PC 2026-12-10, [ ] konsola): wczytanie mapa.json + katalogu, widok Sprajty/Pudła/Oba, warstwy (grunt = najniższe
+  Z z ≥10% obiektów, start na warstwie 0, wyżej schowane, niżej przyciemnij/schowaj, zaznaczony zawsze widoczny), kursor
+  po osiach iso, zaznaczanie stuknięciem, przesuwanie z kolizją, Z −/+, cofanie, zapis (`mapa.json.bak`). Zrzuty bez pada:
+  `MS_STUDIO_SCREEN=mapa MS_STUDIO_MAP=<folder> MS_STUDIO_MAP_VIEW/LAYER/ZOOM/SEL/MOVE`, `MS_STUDIO_MAP_LOG=<plik>` = czasy.
+  Przy okazji: `imgui_impl_sdlrenderer2.cpp` podaje SDL tylko wierzchołki danego polecenia (było: wszystkie pozostałe
+  → bunker01 w „Oba” 350 ms/klatkę, teraz ~10 ms; może też przycinanie MapaFT na konsoli).
+- E2 [ ] wstawianie z palety, usuwanie, **Nowa mapa** (prośba użytkownika), rysowanie prostokątem (podstawa, potem
+  wysokość: wypełnij sprajtem / meta-blok / zaznacz), zapis ustawień warstw w mapa.json.
+- E3 [ ] katalog wszystkich kafli FT (`tiles_0.bos`, 29 957 `.til`; dziś każda mapa ma tylko swoje kafle w arkuszach).
+- E4 [ ] grupy + przesłony (edycja, podgląd „co zniknie”).
+- E5 [ ] „Graj” z edytora (Stop wraca w to samo miejsce), skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
+  zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`.
+- E6 [ ] super tile (FreeFT `src/editor/tile_group.*`, dane `data/tile_group.xml`: 451 kafli, 53 grupy).
+- Potem: własne zdarzenia w skryptach, mapy proceduralne.
+
 **NOTATKA DLA NOWEJ SESJI (2026-12-09 późnym wieczorem) – krok (5) zrobiony na PC, czeka na pomiar na konsoli.**
 - Zrobione: `sdk/examples/EksportFT` → `FT/` (mapy PNG+json, sprajty jako oryginalne `.spr`, WAV), przeglądarka
   `sdk/examples/AnimacjeFT` (gra animacje krok po kroku ze zdarzeniami), `Gfx.MakeImage`/`Gfx.FreeImage`.
