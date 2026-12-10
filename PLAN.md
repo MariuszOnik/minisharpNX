@@ -338,8 +338,18 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   Centre/Center/Flat/Plain/Patch), `var` = wszystkie numery (brzegowe: tylko ten sam kierunek). Przycisk w bloku
   prostokąta: „Odmiany: obroty (n)” (domyślnie) → „wszystkie” → „nie”. **Numery to często inne odcienie** (SandDirtCentre
   _1 jasny piasek, _2 ciemna ziemia) – „wszystkie” daje szachownicę plam, dlatego domyślnie obroty. Losowanie stałe
-  dla pola (podgląd = wynik), nowe po każdym Postaw. Zrzuty: `MS_STUDIO_MAP_VAR=0/1/2`. Następne: przejścia na brzegach
-  / obrys pokoju (do ustalenia).
+  dla pola (podgląd = wynik), nowe po każdym Postaw. Zrzuty: `MS_STUDIO_MAP_VAR=0/1/2`.
+- **Przejścia FreeFT dla 4 terenów zrobione 2026-12-10 (PC; `.nro` + `grupy.json` wgrane, czeka na test):**
+  `tools/ft_grupy.py` zamienia `FreeFT/data/tile_group.xml` (GPL 3, poza repo) na `FT/kafle/grupy.json` (na karcie:
+  `sdmc:/minisharpnx/FT/kafle/grupy.json`). Edytor: kafel w ręce z grupy jednolitej (śnieg 1, ziemia 3, trawa 4, maź 8)
+  → w bloku prostokąta „Przejścia: tak (n)”; każde pole czyta brzeg z 8 sąsiadów (mapa + wcześniej policzone pola),
+  bok daje 3 miejsca, róg 1, puste między głównymi = główna; pasujący kafel losowany, reszta = losowe z grupy (czyste).
+  Własna implementacja pomysłu `TilesEditor::fillHoles`. Osie: nasze X = x FreeFT, Y = z. Zrzut PC: śnieg 5×5 + ziemia
+  obok → 3 × „Snowtodirtside” + róg „Snowtodirtconvex”. `MS_STUDIO_MAP_NOTRANS` = bez.
+- **Rady (ChatGPT, przyjęte przez użytkownika do kroku „przejścia z map”):** pełny układ 8 sąsiadów (nie pary), częstość
+  z oryginałów przy losowaniu, **test odtwarzania** (wyciąć fragment mapy FT, dobrać z danych, porównać z oryginałem –
+  sprawdzian przed rysowaniem), żółte niepewne pola, ponowne losowanie jednego kafla. Format binarny – dopiero po
+  pomiarze. Następne: test analizy dla jednego zestawu ścian, potem przejścia uczone z map.
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →

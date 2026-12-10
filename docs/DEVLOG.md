@@ -404,3 +404,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-10: Edytor map – rysowanie prostokątem (róg, podgląd z kolizjami, wypełnienie wolnych pól, jedno cofnięcie na całość).
 - 2026-12-10: Edytor map – animacje kafli (klatki z katalogu, wspólny licznik 10 kl/s).
 - 2026-12-10: Edytor map – odmiany podłóg w prostokącie z nazw FT (domyślnie obroty tego samego kafla; numery różnią się odcieniem).
+- 2026-12-10: Edytor map – przejścia na brzegach prostokąta jak w FreeFT (grupy 8 brzegów z `tile_group.xml`, 4 tereny).

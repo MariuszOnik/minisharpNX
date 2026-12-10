@@ -117,7 +117,20 @@ struct RectCell { float x, y, z; bool hit; int img, spr; };
    "<stem>_<nr>_<NE|NW|SE|SW>", worked out from the names when a category is read; the rectangle picks one at random
    for each cell (the same pick in the preview and when put; a new draw after each put) */
 std::vector<std::vector<std::pair<int, int>>> g_vars;
-int g_varMode = 1;                      /* 0 none, 1 turned (the same number, other directions), 2 all numbers */
+int g_varMode = 1;
+/* transitions (the idea of FreeFT's TilesEditor::fillHoles, with its groups: FT/kafle/grupy.json made by
+   tools/ft_grupy.py): a group = the surface on the 8 places of a tile's rim (0 side +Y, 1 corner +X+Y, 2 side +X,
+   3 corner +X-Y, 4 side -Y, 5 corner -X-Y, 6 side -X, 7 corner -X+Y). A rectangle of a uniform group's tile: each cell
+   reads what its neighbours (on the map, or cells worked out before it) say about its rim and gets a tile whose rim
+   fits - the transitions on the edge; the rest gets random tiles of the main group. */
+struct TGroup { int side[8]; std::vector<int> clean, dirty; };
+struct TEntry { std::string name; int group = -1; bool dirty = false; int img = -2, spr = -1; };   /* img -2: not looked up yet */
+std::vector<TGroup> g_tg;
+std::vector<TEntry> g_te;
+std::map<std::string, int> g_teByName;  /* lower-case name -> entry */
+bool g_trans = true;
+int g_transCells;                       /* cells of the rectangle that got a transition */
+const int RIM[8][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 1, -1 }, { 0, -1 }, { -1, -1 }, { -1, 0 }, { -1, 1 } };                      /* 0 none, 1 turned (the same number, other directions), 2 all numbers */
 unsigned g_varSeed = 1;
 std::vector<RectCell> g_cells;          /* worked out again only when something changed (17 000 objects x cells) */
 const int RECT_MAX = 30;
@@ -229,6 +242,7 @@ void free_all() {
     g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
     for (Cat& c : g_cats) { c.loaded = false; c.img0 = -1; c.nimg = 0; }   /* its sheets were in g_imgs */
     g_byName.clear(); g_pal.clear(); g_stash.clear(); g_vars.clear();
+    for (TEntry& e : g_te) { e.img = -2; e.spr = -1; }      /* their sheets were in g_imgs */
     g_sel = -1; g_dirty = false;
     if (g_iso) iso_clear(g_iso);
 }
@@ -316,6 +330,26 @@ void read_categories() {
         if (!k.name.empty()) g_cats.push_back(k);
     }
     mlog("   katalog kafli: %d kategorii", (int)g_cats.size());
+    g_tg.clear(); g_te.clear(); g_teByName.clear();
+    JVal gj;
+    if (json_parse(read_all(g_catDir + "/grupy.json"), gj) && gj.t == 4) {
+        if (const JVal* a = gj.get("Grupy"))
+            for (const JVal& g : a->a) {
+                TGroup t;
+                for (int k = 0; k < 8; k++) t.side[k] = k < (int)g.a.size() ? (int)g.a[k].n : -1;
+                g_tg.push_back(t);
+            }
+        if (const JVal* a = gj.get("Kafle"))
+            for (const JVal& k : a->a) {
+                TEntry e; e.name = k.str("Nazwa"); e.group = (int)k.num("Grupa", -1); e.dirty = k.num("Brudny", 0) != 0;
+                if (e.group < 0 || e.group >= (int)g_tg.size()) continue;
+                int id = (int)g_te.size();
+                (e.dirty ? g_tg[e.group].dirty : g_tg[e.group].clean).push_back(id);
+                g_teByName[lower(e.name)] = id;
+                g_te.push_back(e);
+            }
+    }
+    mlog("   grupy przejsc: %d grup, %d kafli", (int)g_tg.size(), (int)g_te.size());
 }
 void load_category(int c) {
     if (c < 0 || c >= (int)g_cats.size() || g_cats[c].loaded) return;
@@ -846,12 +880,37 @@ void ghost_put() {
 }
 
 /* ---------- the rectangle ---------- */
+int tg_entry_of(int img, int spr) {
+    auto it = g_teByName.find(lower(g_imgs[img].spr[spr].name));
+    return it == g_teByName.end() ? -1 : it->second;
+}
+/* the group of the tile in hand when it is uniform (one surface all round), else -1 */
+int tg_main() {
+    if (!g_gh.on || g_tg.empty()) return -1;
+    int e = tg_entry_of(g_gh.img, g_gh.spr);
+    if (e < 0) return -1;
+    const TGroup& g = g_tg[g_te[e].group];
+    for (int k = 1; k < 8; k++) if (g.side[k] != g.side[0]) return -1;
+    return g_te[e].group;
+}
+bool tg_tile(int e, int* img, int* spr) {
+    TEntry& t = g_te[e];
+    if (t.img == -2 && !find_tile(t.name, &t.img, &t.spr)) t.img = -1;
+    if (t.img < 0) return false;
+    *img = t.img; *spr = t.spr;
+    return true;
+}
+unsigned cell_hash(float x, float y) {
+    unsigned h = (unsigned)std::lround(x) * 73856093u ^ (unsigned)std::lround(y) * 19349663u ^ g_varSeed * 83492791u;
+    h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+    return h;
+}
 void rect_cells() {
     static float key[8] = { 1e30f };
     if (!g_gh.on) g_rect.on = false;
     if (!g_rect.on) { g_cells.clear(); key[0] = 1e30f; return; }
     float k[8] = { g_gh.x, g_gh.y, g_gh.z, g_rect.ax, g_rect.ay, (float)g_gh.img * 100000 + g_gh.spr,
-                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide + g_varMode * 4 + (g_varSeed % 1000) * 16) };
+                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide + g_varMode * 4 + g_trans * 16 + (g_varSeed % 1000) * 32) };
     if (memcmp(k, key, sizeof k) == 0) return;
     memcpy(key, k, sizeof k);
     g_cells.clear();
@@ -860,13 +919,65 @@ void rect_cells() {
     int nx = (int)std::lround((g_gh.x - g_rect.ax) / w), ny = (int)std::lround((g_gh.y - g_rect.ay) / d);
     int sx = nx < 0 ? -1 : 1, sy = ny < 0 ? -1 : 1;
     nx = std::min(std::abs(nx), RECT_MAX - 1); ny = std::min(std::abs(ny), RECT_MAX - 1);
+    /* transitions: what stands around, by cell (the box's corner in tenths) -> group */
+    int mg = g_trans ? tg_main() : -1;
+    std::map<std::pair<long, long>, int> at;
+    g_transCells = 0;
+    if (mg >= 0) {
+        float bz = g_gh.z + s.z;
+        for (const Obj& o : g_objs) {
+            if (o.del) continue;
+            int e = tg_entry_of(o.img, o.spr);
+            if (e < 0) continue;
+            float b[6]; box_of(o, b);
+            if (std::fabs(b[2] - bz) > 1.5f) continue;     /* another level */
+            at[{ std::lround(b[0] * 10), std::lround(b[1] * 10) }] = g_te[e].group;
+        }
+    }
     for (int i = 0; i <= nx; i++)
         for (int j = 0; j <= ny; j++) {
             RectCell c;
             c.x = std::round((g_rect.ax + i * sx * w) * 100) / 100; c.y = std::round((g_rect.ay + j * sy * d) * 100) / 100; c.z = g_gh.z;
             c.img = g_gh.img; c.spr = g_gh.spr;
-            int vg = g_varMode == 2 ? s.var : g_varMode == 1 ? s.rot : -1;
-            if (vg >= 0) {                      /* a variant: the same for this cell until the next put */
+            int vg = mg >= 0 ? -1 : g_varMode == 2 ? s.var : g_varMode == 1 ? s.rot : -1;
+            if (mg >= 0) {                      /* the rim from the neighbours, as in FreeFT's fillHoles */
+                long kx = std::lround((c.x + s.dx) * 10), ky = std::lround((c.y + s.dy) * 10);
+                long sw = std::lround(w * 10), sd = std::lround(d * 10);
+                int side[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+                bool bad = false;
+                for (int r = 0; r < 8; r++) {
+                    auto f = at.find({ kx + RIM[r][0] * sw, ky + RIM[r][1] * sd });
+                    if (f == at.end()) continue;
+                    const int* ns = g_tg[f->second].side;
+                    for (int q = 0; q < ((r & 1) ? 1 : 3); q++) {     /* a side gives 3 places (with its corners), a corner 1 */
+                        int dst = (r & 1) ? r : (r + 7 + q) % 8, src = (r & 1) ? (r + 4) % 8 : (r + 5 - q) % 8;
+                        if (side[dst] != -1 && side[dst] != ns[src]) bad = true;
+                        side[dst] = ns[src];
+                    }
+                }
+                int main = g_tg[mg].side[0];
+                for (int r = 0; r < 8; r++) {   /* places nothing says anything about, between main ones, are main */
+                    int pv = side[(r + 7) % 8], nt = side[(r + 1) % 8];
+                    if (side[r] == -1 && (pv == -1 || pv == main) && (nt == -1 || nt == main)) side[r] = main;
+                }
+                bool allMain = true;
+                for (int r = 0; r < 8; r++) if (side[r] != main) allMain = false;
+                std::vector<int> fit;
+                if (!allMain && !bad)
+                    for (size_t e = 0; e < g_te.size(); e++) {
+                        const int* gs = g_tg[g_te[e].group].side;
+                        bool ok = true;
+                        for (int r = 0; r < 8 && ok; r++) if (side[r] != -1 && side[r] != gs[r]) ok = false;
+                        if (ok) fit.push_back((int)e);
+                    }
+                if (!fit.empty()) g_transCells++;
+                else fit = g_tg[mg].clean.empty() ? g_tg[mg].dirty : g_tg[mg].clean;
+                unsigned h = cell_hash(c.x, c.y);
+                for (size_t tries = 0; tries < fit.size(); tries++) {
+                    int e = fit[(h + tries) % fit.size()];
+                    if (tg_tile(e, &c.img, &c.spr)) { at[{ kx, ky }] = g_te[e].group; break; }
+                }
+            } else if (vg >= 0) {               /* a variant: the same for this cell until the next put */
                 const auto& v = g_vars[vg];
                 unsigned h = (unsigned)std::lround(c.x) * 73856093u ^ (unsigned)std::lround(c.y) * 19349663u ^ g_varSeed * 83492791u;
                 h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
@@ -1347,7 +1458,8 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
        steps for it, e.g. "rrdl" */
     if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
     if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;
-    if (const char* v = getenv("MS_STUDIO_MAP_VAR")) g_varMode = atoi(v);   /* variants: 0 none, 1 turned, 2 all */
+    if (const char* v = getenv("MS_STUDIO_MAP_VAR")) g_varMode = atoi(v);
+    if (getenv("MS_STUDIO_MAP_NOTRANS")) g_trans = false;        /* the rectangle without transitions */   /* variants: 0 none, 1 turned, 2 all */
     if (const char* v = getenv("MS_STUDIO_MAP_ANIM")) g_animFrame = atoi(v);   /* a fixed animation frame (screenshots) */       /* free moving of selected objects */
     if (const char* v = getenv("MS_STUDIO_MAP_AT")) {           /* "x,y": the view on that map point (at the ground) */
         float x = (float)atof(v), y = 0;
@@ -1473,7 +1585,11 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
             int ny = (int)std::lround(std::fabs(g_gh.y - g_rect.ay) / std::max(0.01f, s2.sy)) + 1;
             ImGui::Text("%d x %d = %d", std::min(nx, RECT_MAX), std::min(ny, RECT_MAX), (int)g_cells.size());
             if (hits) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "koliduje %d (pominie)", hits);
-            if (s2.var >= 0 || s2.rot >= 0) {   /* none -> turned -> all numbers (they differ in shade) -> none */
+            if (tg_main() >= 0) {
+                char tt[64]; snprintf(tt, sizeof tt, g_trans ? "Przejscia: tak (%d)" : "Przejscia: nie", g_transCells);
+                if (Sel(tt, g_trans, -1)) g_trans = !g_trans;
+            }
+            if ((s2.var >= 0 || s2.rot >= 0) && !(g_trans && tg_main() >= 0)) {   /* none -> turned -> all numbers -> none */
                 int vg = g_varMode == 2 ? s2.var : g_varMode == 1 ? s2.rot : -1;
                 char vt[64];
                 if (vg >= 0) snprintf(vt, sizeof vt, "Odmiany: %s (%d)", g_varMode == 1 ? "obroty" : "wszystkie", (int)g_vars[vg].size());
