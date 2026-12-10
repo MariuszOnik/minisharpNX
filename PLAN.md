@@ -306,7 +306,13 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   dopiero po odpowiedzi (Anuluj = nic nie powstaje). Zrzuty PC: `MS_STUDIO_MAP_NEW=<nazwa>`. Spostrzeżenie: na pustej
   mapie podłoga „schodkowała” (0, 1, 2) → **decyzja użytkownika (a)**: na mapach z `"Grunt"` w mapa.json
   (`g_groundFloor`) grunt łapie to, co SPADA z góry (spód ≥ grunt), jak podłoga; co jest pod gruntem (piwnice, Z −),
-  nie jest na niego podnoszone; mapy FT bez `"Grunt"` bez zmian. Następne: rysowanie prostokątem.
+  nie jest na niego podnoszone; mapy FT bez `"Grunt"` bez zmian (sprawdzone na konsoli).
+- **Prostokąt – krok 1 zrobiony 2026-12-10 (PC zrzuty, `.nro` wgrane, czeka na test):** z kaflem w ręce
+  „Prostokąt od tu” (klawisz R) = róg w miejscu kafla; przesuwanie kafla rozpina pola wielkości kafla (SX × SY), podgląd
+  półprzezroczysty, zielone = wolne, czerwone = kolidują, licznik „a x b = n”, najwyżej 30 × 30. „Postaw prostokąt”
+  stawia wolne (każde z grawitacją osobno), kolidujące pomija i podaje ile; jeden krok cofania na cały prostokąt
+  (`Undo.group`). Podgląd przeliczany tylko po zmianie (`rect_cells`, klucz). Zrzuty: `MS_STUDIO_MAP_PUT` z `r`.
+  Dalej (krok 2, do ustalenia z użytkownikiem): wysokość – wypełnij kilka poziomów / meta-blok / zaznacz.
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →

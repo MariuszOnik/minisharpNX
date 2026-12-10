@@ -53,7 +53,7 @@ struct Obj {
     bool del = false;                   /* deleted (kept for undo; left out when saving) */
 };
 enum UndoKind { U_MOVE, U_ADD, U_DEL };
-struct Undo { int obj; float x, y, z; int kind = U_MOVE; };
+struct Undo { int obj; float x, y, z; int kind = U_MOVE; int group = 0; };   /* group: undone together (a rectangle) */
 /* the tile catalogue: categories from kategorie.json; a category's sheets are added to g_imgs when first needed */
 struct Cat { std::string name; int tiles = 0, sheets = 0; bool loaded = false; int img0 = -1, nimg = 0; };
 
@@ -103,6 +103,13 @@ struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 
 /* moving a selected object: with the lock (stops at neighbours) or free (through them; when it is let go and collides,
    it goes back to where it was taken from) */
 bool g_freeMove;
+/* the rectangle: "Prostokat od tu" fixes a corner at the tile in hand; moving it spans cells of the tile's size from
+   there; Postaw fills the free ones (colliding ones are left out), one undo step for all */
+struct Rect { bool on = false; float ax = 0, ay = 0; } g_rect;
+struct RectCell { float x, y, z; bool hit; };
+std::vector<RectCell> g_cells;          /* worked out again only when something changed (17 000 objects x cells) */
+const int RECT_MAX = 30;
+int g_groupSeq;
 /* gravity: after a move sideways the tile in hand / the selected object comes down onto the highest top under it
    (it steps onto things up to CLIMB higher than its bottom: floors, kerbs; the tile in hand onto things up to its own
    height - one box on another - but not onto roofs above it); Postaw drops it first; with nothing
@@ -732,8 +739,10 @@ void ghost_move(int axis, int dir) {
     }
 }
 /* puts the tile in hand on the map, unless it would enter another box; the ghost stays (to put more of it) */
+void rect_put();
 void ghost_put() {
     if (!g_gh.on) return;
+    if (g_rect.on) { rect_put(); return; }
     float b[6]; ghost_box(b);
     if (g_gravity) {                    /* it lands where the plumb line shows: never left in the air */
         float z = rest_z(b, -1, 0);
@@ -761,7 +770,67 @@ void ghost_put() {
     }
 }
 
+/* ---------- the rectangle ---------- */
+void rect_cells() {
+    static float key[8] = { 1e30f };
+    if (!g_gh.on) g_rect.on = false;
+    if (!g_rect.on) { g_cells.clear(); key[0] = 1e30f; return; }
+    float k[8] = { g_gh.x, g_gh.y, g_gh.z, g_rect.ax, g_rect.ay, (float)g_gh.img * 100000 + g_gh.spr,
+                   (float)(g_objs.size() * 1000 + g_undo.size()), (float)(g_gravity * 2 + g_collide) };
+    if (memcmp(k, key, sizeof k) == 0) return;
+    memcpy(key, k, sizeof k);
+    g_cells.clear();
+    const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+    float w = std::max(0.01f, s.sx), d = std::max(0.01f, s.sy);
+    int nx = (int)std::lround((g_gh.x - g_rect.ax) / w), ny = (int)std::lround((g_gh.y - g_rect.ay) / d);
+    int sx = nx < 0 ? -1 : 1, sy = ny < 0 ? -1 : 1;
+    nx = std::min(std::abs(nx), RECT_MAX - 1); ny = std::min(std::abs(ny), RECT_MAX - 1);
+    for (int i = 0; i <= nx; i++)
+        for (int j = 0; j <= ny; j++) {
+            RectCell c;
+            c.x = std::round((g_rect.ax + i * sx * w) * 100) / 100; c.y = std::round((g_rect.ay + j * sy * d) * 100) / 100; c.z = g_gh.z;
+            float b[6] = { c.x + s.dx, c.y + s.dy, c.z + s.z, s.sx, s.sy, s.sz };
+            if (g_gravity) { float z = rest_z(b, -1, 0); c.z = std::round((c.z + z - b[2]) * 100) / 100; b[2] = c.z + s.z; }
+            c.hit = collides(b) >= 0;
+            g_cells.push_back(c);
+        }
+    std::sort(g_cells.begin(), g_cells.end(), [](const RectCell& a, const RectCell& b) { return a.x + a.y < b.x + b.y; });
+}
+void rect_toggle() {
+    if (!g_gh.on) return;
+    g_rect.on = !g_rect.on;
+    g_rect.ax = g_gh.x; g_rect.ay = g_gh.y;
+    g_status = g_rect.on ? "rog prostokata tutaj - przesun kafel w rece do drugiego rogu i Postaw" : "";
+}
+void rect_put() {
+    rect_cells();
+    int put = 0, hit = 0, grp = ++g_groupSeq;
+    for (const RectCell& c : g_cells) {
+        if (c.hit) { hit++; continue; }
+        Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = c.x; o.y = c.y; o.z = c.z;
+        g_objs.push_back(o);
+        int i = (int)g_objs.size() - 1;
+        put_in_sorter(i, false);
+        Undo u{ i, o.x, o.y, o.z, U_ADD }; u.group = grp;
+        g_undo.push_back(u);
+        put++;
+    }
+    if (put) g_dirty = true;
+    g_rect.on = false; g_cells.clear(); g_blocker = -1;
+    char t[160];
+    if (hit) snprintf(t, sizeof t, "prostokat: postawiono %d, pominieto %d (koliduja) - Cofnij zdejmie caly", put, hit);
+    else snprintf(t, sizeof t, "prostokat: postawiono %d - Cofnij zdejmie caly", put);
+    g_status = t;
+    mlog("   prostokat %s: %d postawionych, %d pominietych", g_imgs[g_gh.img].spr[g_gh.spr].name.c_str(), put, hit);
+}
+
+void undo_one();
 void undo() {
+    if (g_undo.empty()) return;
+    int g = g_undo.back().group;
+    do undo_one(); while (g && !g_undo.empty() && g_undo.back().group == g);
+}
+void undo_one() {
     if (g_undo.empty()) return;
     Undo u = g_undo.back(); g_undo.pop_back();
     Obj& o = g_objs[u.obj];
@@ -980,7 +1049,18 @@ void canvas(ImVec2 size) {
     };
     if (g_sel >= 0 && !g_gh.on) { float b[6]; box_of(g_objs[g_sel], b); plumb(b, g_sel, IM_COL32(255, 200, 60, 255)); }
     if (g_gh.on) { float b[6]; ghost_box(b); plumb(b, -1, IM_COL32(120, 230, 255, 255)); }
-    if (g_gh.on) {                          /* the tile in hand: see-through, green = free, red = would collide */
+    rect_cells();
+    if (g_gh.on && g_rect.on) {             /* the rectangle: each cell like the tile in hand */
+        for (const RectCell& rc : g_cells) {
+            Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = rc.x; o.y = rc.y; o.z = rc.z;
+            draw_sprite(dl, c, o, rc.hit ? IM_COL32(255, 120, 120, 150) : IM_COL32(255, 255, 255, 150));
+        }
+        for (const RectCell& rc : g_cells) {
+            const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+            float b[6] = { rc.x + s.dx, rc.y + s.dy, rc.z + s.z, s.sx, s.sy, s.sz };
+            draw_box(dl, c, b, rc.hit ? IM_COL32(255, 60, 60, 255) : IM_COL32(80, 255, 120, 200), false, 1.5f);
+        }
+    } else if (g_gh.on) {                   /* the tile in hand: see-through, green = free, red = would collide */
         Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = g_gh.x; o.y = g_gh.y; o.z = g_gh.z;
         draw_sprite(dl, c, o, IM_COL32(255, 255, 255, 170));
         float b[6]; ghost_box(b);
@@ -1188,7 +1268,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
                 map_editor_pad(*p == 'r' ? 1 : *p == 'l' ? -1 : 0, *p == 'd' ? 1 : *p == 'u' ? -1 : 0);
     }
     /* MS_STUDIO_MAP_CAT = the palette's category (a name from kategorie.json), MS_STUDIO_MAP_PUT = "3,3,5": put those
-       tiles of the palette in hand; "p" puts it, "<>^v" = D-pad, "+-" = Z, "x" deletes the selected one, "o" lets it go, "u" undoes */
+       tiles of the palette in hand; "p" puts it, "r" = rectangle from here, "<>^v" = D-pad, "+-" = Z, "x" deletes the selected one, "o" lets it go, "u" undoes */
     if (const char* v = getenv("MS_STUDIO_MAP_CAT"))
         for (size_t i = 0; i < g_cats.size(); i++) if (lower(g_cats[i].name) == lower(v)) choose_category((int)i);
     if (const char* v = getenv("MS_STUDIO_MAP_PUT"))
@@ -1197,6 +1277,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
             if (*p == 'x') delete_sel();
             else if (*p == 'u') undo();
             else if (*p == 'p') ghost_put();
+            else if (*p == 'r') rect_toggle();
             else if (*p == 'o') select(-1);
             else if (*p == '+' || *p == '-') move_sel(2, *p == '+' ? 1 : -1);
             else if (*p == '>' || *p == '<' || *p == '^' || *p == 'v')
@@ -1239,6 +1320,7 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) move_sel(2, -1);
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { if (g_gh.on) g_gh.on = false; else select(-1); }
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) ghost_put();
+        if (ImGui::IsKeyPressed(ImGuiKey_R)) rect_toggle();
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_sel();
         if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
     }
@@ -1277,8 +1359,19 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         ImGui::PopTextWrapPos();
         ImGui::Text("X %g  Y %g  Z %g", g_gh.x, g_gh.y, g_gh.z);
         ImGui::PushStyleColor(ImGuiCol_Button, hit ? ImVec4(0.45f, 0.2f, 0.2f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
-        if (ImGui::Button("Postaw", ImVec2(-1, big))) ghost_put();
+        if (ImGui::Button(g_rect.on ? "Postaw prostokat" : "Postaw", ImVec2(-1, big))) ghost_put();
         ImGui::PopStyleColor();
+        if (Sel(g_rect.on ? "Prostokat: anuluj" : "Prostokat od tu", g_rect.on, -1)) rect_toggle();
+        if (g_rect.on) {
+            rect_cells();
+            int hits = 0; for (const RectCell& rc : g_cells) hits += rc.hit;
+            const Spr& s2 = g_imgs[g_gh.img].spr[g_gh.spr];
+            int nx = (int)std::lround(std::fabs(g_gh.x - g_rect.ax) / std::max(0.01f, s2.sx)) + 1;
+            int ny = (int)std::lround(std::fabs(g_gh.y - g_rect.ay) / std::max(0.01f, s2.sy)) + 1;
+            ImGui::Text("%d x %d = %d", std::min(nx, RECT_MAX), std::min(ny, RECT_MAX), (int)g_cells.size());
+            if (hits) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "koliduje %d (pominie)", hits);
+            if (nx > RECT_MAX || ny > RECT_MAX) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "najwyzej %d x %d", RECT_MAX, RECT_MAX);
+        }
         if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);
         ImGui::SameLine();
         if (ImGui::Button("Z +", ImVec2(w2, big))) ghost_move(2, 1);
