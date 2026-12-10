@@ -312,7 +312,15 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   półprzezroczysty, zielone = wolne, czerwone = kolidują, licznik „a x b = n”, najwyżej 30 × 30. „Postaw prostokąt”
   stawia wolne (każde z grawitacją osobno), kolidujące pomija i podaje ile; jeden krok cofania na cały prostokąt
   (`Undo.group`). Podgląd przeliczany tylko po zmianie (`rect_cells`, klucz). Zrzuty: `MS_STUDIO_MAP_PUT` z `r`.
-  Dalej (krok 2, do ustalenia z użytkownikiem): wysokość – wypełnij kilka poziomów / meta-blok / zaznacz.
+  Wysokość odłożona: ściany FT to jeden sprajt na piętro (pudło 1×6×12, 6×1×12, 2×6×12…), ścianę rysuje pas 1×N.
+- **Animacje kafli w edytorze zrobione 2026-12-10 (PC; `.nro` wgrane, czeka na test):** `Spr.frames` z `"Klatki"`
+  (klatki po pierwszej, także z innego arkusza tej kategorii – drugi przebieg w `add_sheets`), wspólny licznik
+  `TILE_FPS = 10` (do strojenia), `MS_STUDIO_MAP_ANIM=<n>` = stała klatka do zrzutów. Paleta (miniatury) bez animacji.
+  Gra (`IsoMapa`) jeszcze nie – razem z arkuszami mapy.
+- **Ustalona kolejność (użytkownik 2026-12-10):** 1) animacje [x] → 2) **analiza ścian w mapach FT** (skrypt po 103
+  mapach: co stoi przy końcach każdego sprajta ściany – ciąg dalszy, narożnik, ściana w drugą stronę, drzwi → tabela
+  reguł do „obrysu pokoju”) → 3) super tile krok 1: grupy z FreeFT `data/tile_group.xml` (451 kafli, 53 grupy),
+  prostokąt stawia losowe odmiany z grupy → 4) super tile krok 2: przejścia na brzegach (`fillHoles`), obrys pokoju.
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →

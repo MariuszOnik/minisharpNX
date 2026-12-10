@@ -32,8 +32,10 @@ extern "C" {
 
 namespace {
 
+struct Frame { int img = -1, px = 0, py = 0, pw = 0, ph = 0; float ax = 0, ay = 0; };
 struct Spr {
     std::string name;
+    std::vector<Frame> frames;          /* animation: the frames after the first one (the sprite itself), "Klatki" */
     float ax = 0, ay = 0, dx = 0, dy = 0, z = 0, sx = 1, sy = 1, sz = 1;
     int cell = 0, px = 0, py = 0, pw = 0, ph = 0;
     bool invisible = false;             /* FT "Invisible Tile": the editor's blockers */
@@ -98,6 +100,9 @@ std::map<std::string, std::pair<int, int>> g_byName;     /* catalogue tile name 
 std::vector<std::pair<int, int>> g_pal;                  /* the palette: image, sprite */
 std::map<int, JVal> g_stash;            /* mapa.json entries of deleted objects (back if the delete is undone) */
 const float GRID = 6;                   /* FT: floors 6 x 6 */
+/* tile animations: one frame counter for all (like FreeFT's Tile::setFrameCounter); g_animFrame >= 0 = fixed (checks) */
+const float TILE_FPS = 10;
+int g_animFrame = -1;
 /* the tile in hand (from the palette): drawn see-through, moves freely; collision is checked only when it is put */
 struct Ghost { bool on = false; int img = -1, spr = -1; float x = 0, y = 0, z = 0; } g_gh;
 /* moving a selected object: with the lock (stops at neighbours) or free (through them; when it is let go and collides,
@@ -232,6 +237,7 @@ std::string lower(std::string t) { for (char& c : t) c = (char)std::tolower((uns
 
 /* the images and sprites of an iso.json ("Obrazy"), read from folder dir, added to g_imgs; textures made at once */
 void add_sheets(const JVal& meta, const std::string& dir, bool cat) {
+    int base = (int)g_imgs.size();
     if (const JVal* a = meta.get("Obrazy"))
         for (const JVal& o : a->a) {
             Img im;
@@ -267,6 +273,29 @@ void add_sheets(const JVal& meta, const std::string& dir, bool cat) {
             if (im.ch <= 0) im.ch = std::max(1, im.h);
             g_imgs.push_back(im);
         }
+    /* the animation frames, now that all the sheets of this folder are known (a frame may be on a later sheet) */
+    int anim = 0;
+    if (const JVal* a = meta.get("Obrazy"))
+        for (size_t oi = 0; oi < a->a.size() && base + (int)oi < (int)g_imgs.size(); oi++) {
+            const JVal* ss = a->a[oi].get("Sprajty");
+            if (!ss) continue;
+            Img& im = g_imgs[base + oi];
+            for (size_t si = 0; si < ss->a.size() && si < im.spr.size(); si++) {
+                const JVal* kl = ss->a[si].get("Klatki");
+                if (!kl || kl->t != 3) continue;
+                for (const JVal& f : kl->a) {
+                    Frame fr;
+                    std::string file = f.str("Plik");
+                    for (int k = base; k < (int)g_imgs.size(); k++) if (g_imgs[k].file == file) { fr.img = k; break; }
+                    if (fr.img < 0) continue;
+                    fr.px = (int)f.num("PX", 0); fr.py = (int)f.num("PY", 0); fr.pw = (int)f.num("PW", 0); fr.ph = (int)f.num("PH", 0);
+                    fr.ax = (float)f.num("KotwicaX", 0); fr.ay = (float)f.num("KotwicaY", 0);
+                    im.spr[si].frames.push_back(fr);
+                }
+                if (!im.spr[si].frames.empty()) anim++;
+            }
+        }
+    if (anim) mlog("   %s: animowanych %d", dir.c_str(), anim);
 }
 
 /* ---------- the tile catalogue ---------- */
@@ -873,8 +902,23 @@ void draw_box(ImDrawList* dl, const Cam& c, const float b[6], ImU32 col, bool fi
     }
 }
 void draw_sprite(ImDrawList* dl, const Cam& c, const Obj& o, ImU32 tint) {
+    const Spr& s = g_imgs[o.img].spr[o.spr];
+    if (!s.frames.empty()) {                /* animated: the shared counter picks the frame */
+        int n = (int)s.frames.size() + 1;
+        int f = g_animFrame >= 0 ? g_animFrame % n : (int)(ImGui::GetTime() * TILE_FPS) % n;
+        if (f > 0) {
+            const Frame& fr = s.frames[f - 1];
+            const Img& fi = g_imgs[fr.img];
+            if (!fi.tex) { g_noTex++; return; }
+            float k = fi.scale * c.zoom;
+            ImVec2 p = P(c, o.x, o.y, o.z);
+            ImVec2 tl(p.x - fr.ax * k, p.y - fr.ay * k);
+            dl->AddImage((ImTextureID)(intptr_t)fi.tex, tl, ImVec2(tl.x + fr.pw * k, tl.y + fr.ph * k),
+                         ImVec2((float)fr.px / fi.w, (float)fr.py / fi.h), ImVec2((float)(fr.px + fr.pw) / fi.w, (float)(fr.py + fr.ph) / fi.h), tint);
+            return;
+        }
+    }
     const Img& im = g_imgs[o.img];
-    const Spr& s = im.spr[o.spr];
     if (!im.tex) { g_noTex++; return; }
     int sx, sy, sw, sh;
     if (s.pw > 0) { sx = s.px; sy = s.py; sw = s.pw; sh = s.ph; }
@@ -1245,7 +1289,8 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
        MS_STUDIO_MAP_ZOOM, MS_STUDIO_MAP_SEL = select the object nearest the middle, MS_STUDIO_MAP_MOVE = D-pad
        steps for it, e.g. "rrdl" */
     if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
-    if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;       /* free moving of selected objects */
+    if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;
+    if (const char* v = getenv("MS_STUDIO_MAP_ANIM")) g_animFrame = atoi(v);   /* a fixed animation frame (screenshots) */       /* free moving of selected objects */
     if (const char* v = getenv("MS_STUDIO_MAP_AT")) {           /* "x,y": the view on that map point (at the ground) */
         float x = (float)atof(v), y = 0;
         if (const char* k = strchr(v, ',')) y = (float)atof(k + 1);

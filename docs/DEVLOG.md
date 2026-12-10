@@ -402,3 +402,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-10: Edytor map – „Nowa mapa” (nazwa z klawiatury systemowej / linii na PC → `mapy/<nazwa>/`, przy niezapisanych zmianach pytanie Zapisz/Odrzuć/Anuluj przed utworzeniem folderu).
 - 2026-12-10: Grunt jako podłoga na mapach z `"Grunt"` (nowe mapy): łapie spadające z góry, piwnic pod gruntem nie podnosi.
 - 2026-12-10: Edytor map – rysowanie prostokątem (róg, podgląd z kolizjami, wypełnienie wolnych pól, jedno cofnięcie na całość).
+- 2026-12-10: Edytor map – animacje kafli (klatki z katalogu, wspólny licznik 10 kl/s).
