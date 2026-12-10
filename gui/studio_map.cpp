@@ -119,8 +119,9 @@ struct RectCell { float x, y, z; bool hit; int img, spr; };
 std::vector<std::vector<std::pair<int, int>>> g_vars;
 int g_varMode = 1;
 /* transitions (the idea of FreeFT's TilesEditor::fillHoles, with its groups: FT/kafle/grupy.json made by
-   tools/ft_grupy.py): a group = the surface on the 8 places of a tile's rim (0 side +Y, 1 corner +X+Y, 2 side +X,
-   3 corner +X-Y, 4 side -Y, 5 corner -X-Y, 6 side -X, 7 corner -X+Y). A rectangle of a uniform group's tile: each cell
+   tools/ft_grupy.py): a group = the surface on the 8 places of a tile's rim (0 side -X, 1 corner -X-Y, 2 side -Y,
+   3 corner +X-Y, 4 side +X, 5 corner +X+Y, 6 side +Y, 7 corner -X+Y: FreeFT's (x, z) is our (-Y, -X) - checked on the
+   FT maps, where the rims of neighbours agree in 99.3% of 640 000 cells this way, 91-95% in the other 7). A rectangle of a uniform group's tile: each cell
    reads what its neighbours (on the map, or cells worked out before it) say about its rim and gets a tile whose rim
    fits - the transitions on the edge; the rest gets random tiles of the main group. */
 struct TGroup { int side[8]; std::vector<int> clean, dirty; };
@@ -130,7 +131,7 @@ std::vector<TEntry> g_te;
 std::map<std::string, int> g_teByName;  /* lower-case name -> entry */
 bool g_trans = true;
 int g_transCells;                       /* cells of the rectangle that got a transition */
-const int RIM[8][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 1, -1 }, { 0, -1 }, { -1, -1 }, { -1, 0 }, { -1, 1 } };                      /* 0 none, 1 turned (the same number, other directions), 2 all numbers */
+const int RIM[8][2] = { { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 } };                      /* 0 none, 1 turned (the same number, other directions), 2 all numbers */
 unsigned g_varSeed = 1;
 std::vector<RectCell> g_cells;          /* worked out again only when something changed (17 000 objects x cells) */
 const int RECT_MAX = 30;

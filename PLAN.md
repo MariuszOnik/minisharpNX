@@ -344,8 +344,10 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   `sdmc:/minisharpnx/FT/kafle/grupy.json`). Edytor: kafel w ręce z grupy jednolitej (śnieg 1, ziemia 3, trawa 4, maź 8)
   → w bloku prostokąta „Przejścia: tak (n)”; każde pole czyta brzeg z 8 sąsiadów (mapa + wcześniej policzone pola),
   bok daje 3 miejsca, róg 1, puste między głównymi = główna; pasujący kafel losowany, reszta = losowe z grupy (czyste).
-  Własna implementacja pomysłu `TilesEditor::fillHoles`. Osie: nasze X = x FreeFT, Y = z. Zrzut PC: śnieg 5×5 + ziemia
-  obok → 3 × „Snowtodirtside” + róg „Snowtodirtconvex”. `MS_STUDIO_MAP_NOTRANS` = bez.
+  Własna implementacja pomysłu `TilesEditor::fillHoles`. **Osie: (x, z) FreeFT = nasze (−Y, −X)** – pierwsza wersja
+  (X = x, Y = z) dawała obrócone przejścia (użytkownik: „nie wygląda poprawnie”); sprawdzone na mapach FT: przy tym
+  przełożeniu brzegi sąsiadów z grup zgadzają się w 99,3% z 640 tys. pól, w pozostałych 7 symetriach 91–95%.
+  Zrzut PC po poprawce: płynny, falisty brzeg śniegu wzdłuż ziemi. `MS_STUDIO_MAP_NOTRANS` = bez.
 - **Rady (ChatGPT, przyjęte przez użytkownika do kroku „przejścia z map”):** pełny układ 8 sąsiadów (nie pary), częstość
   z oryginałów przy losowaniu, **test odtwarzania** (wyciąć fragment mapy FT, dobrać z danych, porównać z oryginałem –
   sprawdzian przed rysowaniem), żółte niepewne pola, ponowne losowanie jednego kafla. Format binarny – dopiero po
