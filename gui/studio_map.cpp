@@ -500,7 +500,7 @@ float step_of(int axis) {
 }
 
 /* where box b (bottom b[2]) comes to rest; skip = itself */
-float rest_z(const float b[6], int skip) {
+float rest_z(const float b[6], int skip, float climb = CLIMB) {
     float best = -1e30f;
     for (size_t k = 0; k < g_objs.size(); k++) {
         const Obj& o = g_objs[k];
@@ -508,7 +508,7 @@ float rest_z(const float b[6], int skip) {
         float c[6]; box_of(o, c);
         if (!(b[0] < c[0] + c[3] - 0.001f && c[0] < b[0] + b[3] - 0.001f && b[1] < c[1] + c[4] - 0.001f && c[1] < b[1] + b[4] - 0.001f)) continue;
         float top = c[2] + c[5];
-        if (top <= b[2] + CLIMB + 0.001f && top > best) best = top;
+        if (top <= b[2] + climb + 0.001f && top > best) best = top;
     }
     if (best > -1e29f) return best;
     return b[2] > g_base ? g_base : b[2];
@@ -846,6 +846,25 @@ void canvas(ImVec2 size) {
             draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, 2.5f);
         }
     }
+    /* the plumb line: from the middle of the bottom straight down to the first top under it (or the ground), with
+       the footprint there and the distance - in an iso view the height cannot be judged by eye */
+    auto plumb = [&](const float b[6], int skip, ImU32 col) {
+        float zs = rest_z(b, skip, 0);
+        float cx = b[0] + b[3] * 0.5f, cy = b[1] + b[4] * 0.5f;
+        ImVec2 f[4] = { P(c, b[0], b[1], zs), P(c, b[0] + b[3], b[1], zs), P(c, b[0] + b[3], b[1] + b[4], zs), P(c, b[0], b[1] + b[4], zs) };
+        dl->AddQuadFilled(f[0], f[1], f[2], f[3], (col & 0x00FFFFFF) | 0x50000000);
+        dl->AddQuad(f[0], f[1], f[2], f[3], col, 1.5f);
+        float gap = b[2] - zs;
+        if (gap > 0.005f) {
+            ImVec2 top = P(c, cx, cy, b[2]), bot = P(c, cx, cy, zs);
+            dl->AddLine(top, bot, col, 2);
+            dl->AddCircleFilled(bot, 3.5f, col);
+            char t[32]; snprintf(t, sizeof t, "\xe2\x86\x93 %g", std::round(gap * 100) / 100);
+            dl->AddText(ImVec2(bot.x + 6, (top.y + bot.y) * 0.5f - ImGui::GetFontSize() * 0.5f), col, t);
+        }
+    };
+    if (g_sel >= 0 && !g_gh.on) { float b[6]; box_of(g_objs[g_sel], b); plumb(b, g_sel, IM_COL32(255, 200, 60, 255)); }
+    if (g_gh.on) { float b[6]; ghost_box(b); plumb(b, -1, IM_COL32(120, 230, 255, 255)); }
     if (g_gh.on) {                          /* the tile in hand: see-through, green = free, red = would collide */
         Obj o; o.img = g_gh.img; o.spr = g_gh.spr; o.x = g_gh.x; o.y = g_gh.y; o.z = g_gh.z;
         draw_sprite(dl, c, o, IM_COL32(255, 255, 255, 170));

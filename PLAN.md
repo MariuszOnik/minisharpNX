@@ -336,7 +336,9 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   blok kafla/zaznaczenia i komunikat na górze, cały panel przewijany palcem (na konsoli Z −/+ był pod krawędzią).
   **Grawitacja** (przełącznik, domyślnie tak): po ruchu w bok kafel w ręce / zaznaczony opada na najwyższy wierzch pod
   sobą (wchodzi na rzeczy do CLIMB = 1 wyżej od spodu – podłogi; nie na dachy nad sobą), bez niczego – na grunt; Z −/+
-  ręcznie (podnieś, przesuń nad stół → siada). Grunt: `"Grunt"` z mapa.json, inaczej wyliczony, pusta mapa = 0. „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
+  ręcznie (podnieś, przesuń nad stół → siada). Grunt: `"Grunt"` z mapa.json, inaczej wyliczony, pusta mapa = 0.
+  **Pion**: od środka podstawy kafla w ręce / zaznaczonego linia w dół do pierwszego wierzchu pod nim (albo gruntu),
+  tam obrys podstawy („cień”) i odległość „↓ 4”. „Usun” (+ klawisz Delete), cofanie wstawienia/usunięcia. Zapis: nowy kafel w
   mapa.json jako `{"Kafel": "<nazwa FT>", X, Y, Z}`, usunięte wypadają; wczytanie szuka kafla po nazwie w katalogu
   `<appDir>/FT/kafle` (kategoria z nazwy). Gra (`IsoMapa`) jeszcze NIE czyta `Kafel` – przyjdzie z arkuszami mapy.
   Zrzuty PC: `MS_STUDIO_MAP_CAT=<kategoria> MS_STUDIO_MAP_PUT="10,10,x,u"` (numery palety, x usuń, u cofnij).
