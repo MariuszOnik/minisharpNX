@@ -435,8 +435,15 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
 - E4 [ ] grupy + przesłony (edycja, podgląd „co zniknie”) + prefabrykaty (grupa zapisana do ponownego użycia).
 - **KOLEJNOŚĆ (użytkownik 2026-12-10, analiza ścian / przejścia z map odłożone, bo plan się opóźnia):**
   E2-zapis → E5 Graj + gracz → E8 postacie i NPC → E9 encje → E10 dźwięki → skrypty (E5) → E4 przesłony.
-- E2-zapis [ ] **mapa gotowa do gry:** przy „Zapisz” arkusze mapy z użytych kafli (`kafle_N.png` + `iso.json` w folderze
-  mapy, z `Klatki`), żeby `IsoMapa` wczytała mapę bez katalogu (210 MB); gra animuje kafle (wspólny licznik).
+- E2-zapis [x] **mapa gotowa do gry (2026-12-10, PC; `.nro` + `lib/IsoMapa` wgrane, czeka na test):** „Zapisz” składa
+  użyte kafle katalogu (+ klatki animacji) w `arkusz_N.png` (2048 szer., półki, `build_sheets` w studio_map.cpp) i dopisuje
+  je do `iso.json` mapy (stare `arkusz_*` wymieniane, własne arkusze mapy zostają); obiekt w mapa.json: `Kafel` + `Obraz`
+  + `Komorka`. Bez nowych kafli arkusze się nie przebudowują. Edytor: `Kafel` z katalogu, gdy go nie ma – `Obraz`
+  (mapa działa bez katalogu). Koder PNG wydzielony: `lib_png_encode` (lib/compress.c, deklaracja w lib/image.h).
+  Losowa mapa 40×40: 269 kafli, 639 kawałków, 1 arkusz 1,9 MB, 0,3 s na PC. `IsoMapa`: `Mapa.Licznik` (Time.Millis ×
+  `KlatkiNaSekunde` = 10) i klatki w `RysujSprajt`; sprawdzone projektem: 1600 obiektów, 206 animowanych, 3090 klatek.
+  **Uwaga: Switch nie nadpisuje istniejącego `lib/IsoMapa` na karcie** (`ensure_builtin_examples`) – po zmianie
+  biblioteki wgrać `IsoMapa.cs` przez FTP do `/minisharpnx/lib/IsoMapa/`.
 - E5 [ ] „Graj” z edytora (Stop wraca w to samo miejsce), skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
   wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch

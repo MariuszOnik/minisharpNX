@@ -407,3 +407,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-10: Edytor map – przejścia na brzegach prostokąta jak w FreeFT (grupy 8 brzegów z `tile_group.xml`, 4 tereny).
 - 2026-12-10: Edytor map – paleta „Tereny (przejścia)” i „Grupy (losowo)” jak tryby [F]/[R] edytora FreeFT.
 - 2026-12-10: Edytor map – „+ Losowa mapa (tereny)”: rogi siatki = tereny, kafle z grup FreeFT dobrane do rogów (płynne przejścia); w palecie Grupy liczba kafli i rodzaj.
+- 2026-12-10: Edytor map – zapis składa arkusze mapy z użytych kafli (gra czyta mapę bez katalogu); IsoMapa animuje kafle (wspólny licznik).

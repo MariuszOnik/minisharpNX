@@ -117,6 +117,17 @@ public class IsoObiekt
         IsoWorld w = Mapa.Swiat;
         float s = (Obraz.Skala > 0 ? Obraz.Skala : 1) * w.Zoom;
         Vector2 p = w.ToScreen(X, Y, Z);
+        if (Sprajt.Klatki != null && Sprajt.Klatki.Count > 0)
+        {
+            // animowany kafel: wspólny licznik mapy wybiera klatkę (0 = sam sprajt)
+            int k = Mapa.Licznik % (1 + Sprajt.Klatki.Count);
+            if (k > 0)
+            {
+                IsoKlatka kl = Sprajt.Klatki[k - 1];
+                Gfx.ImagePart(Mapa.Arkusz(kl.Plik), kl.PX, kl.PY, kl.PW, kl.PH, p.x - kl.KotwicaX * s, p.y - kl.KotwicaY * s, s);
+                return;
+            }
+        }
         int sx, sy, sw, sh;
         Mapa.Prostokat(this, out sx, out sy, out sw, out sh);
         Gfx.ImagePart(Arkusz, sx, sy, sw, sh, p.x - Sprajt.KotwicaX * s, p.y - Sprajt.KotwicaY * s, s);
@@ -154,6 +165,8 @@ public class Mapa
     public List<IsoObiekt> Obiekty = new List<IsoObiekt>();
     public int Widoczne;                    // ile obiektów narysował ostatni Rysuj()
     public float Margines = 300;            // o tyle pikseli poza ekranem szuka obiektów (wysokie obrazki)
+    public float KlatkiNaSekunde = 10;      // animacje kafli (woda, maź): tempo wspólnego licznika
+    public int Licznik;                     // wspólny licznik klatek animacji (liczony w Rysuj)
     string folder;                          // folder katalogu: tam leżą obrazy
     string katalogPlik;
     Dictionary<string, int> arkusze = new Dictionary<string, int>();
@@ -270,6 +283,7 @@ public class Mapa
 
     public void Rysuj()
     {
+        Licznik = (int)(Time.Millis() * KlatkiNaSekunde / 1000);
         float m = Margines * Swiat.Zoom;
         ostatnie = Swiat.Sort(-m, -m, Gfx.Width() + 2 * m, Gfx.Height() + 2 * m);
         Widoczne = ostatnie.Count;

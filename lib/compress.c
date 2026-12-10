@@ -235,20 +235,20 @@ static void png_chunk(BitOut* o, const char* type, const uint8_t* data, int n) {
     for (int i = 0; i < n; i++) bo_byte(o, data[i]);
     if (!o->fail) bo_u32be(o, crc32_of(o->p + from, (int)(o->len - from)));
 }
-/* __Zip.Png(rgba, w, h): the PNG file; Png.Encode checks the arguments before */
-static Value n_png(VM* vm, Value* a) {
-    const uint8_t* px = ((ObjBytes*)a[0].as.o)->items;
-    int w = a[1].as.i, h = a[2].as.i, stride = w * 4;
+/* the PNG file (RGBA, 8 bits) of w x h pixels into a malloc'd buffer (*out, *len; free it); 0 = out of memory */
+int lib_png_encode(const unsigned char* px, int w, int h, unsigned char** out, size_t* len) {
+    int stride = w * 4;
+    *out = NULL; *len = 0;
     uint8_t* rows = (uint8_t*)malloc((size_t)(stride + 1) * (size_t)h);
-    if (!rows) { ms_vm_fail(vm, "out of memory"); return vnone(); }
+    if (!rows) return 0;
     /* each row: the filter (0 none, 1 sub, 2 up, 3 average, 4 paeth) with the smallest sum of |byte| */
     for (int y = 0; y < h; y++) {
         const uint8_t* cur = px + (size_t)y * stride;
         const uint8_t* up = y ? cur - stride : NULL;
-        uint8_t* out = rows + (size_t)y * (stride + 1);
+        uint8_t* outr = rows + (size_t)y * (stride + 1);
         long best = -1;
         for (int f = 0; f < 5; f++) {
-            uint8_t* t = out + 1;
+            uint8_t* t = outr + 1;
             long sum = 0;
             for (int x = 0; x < stride; x++) {
                 int l = x >= 4 ? cur[x - 4] : 0, u = up ? up[x] : 0, ul = up && x >= 4 ? up[x - 4] : 0;
@@ -258,7 +258,7 @@ static Value n_png(VM* vm, Value* a) {
             }
             if (best < 0 || sum < best) {
                 best = sum;
-                out[0] = (uint8_t)f;
+                outr[0] = (uint8_t)f;
                 for (int x = 0; x < stride; x++) {
                     int l = x >= 4 ? cur[x - 4] : 0, u = up ? up[x] : 0, ul = up && x >= 4 ? up[x - 4] : 0;
                     int pred = f == 0 ? 0 : f == 1 ? l : f == 2 ? u : f == 3 ? (l + u) / 2 : paeth(l, u, ul);
@@ -279,9 +279,17 @@ static Value n_png(VM* vm, Value* a) {
     if (ok) png_chunk(&o, "IDAT", z.p, (int)z.len);
     png_chunk(&o, "IEND", NULL, 0);
     free(z.p);
-    Value r = vnone();
-    if (ok && !o.fail) r = vm_make_bytes(vm, o.p, (int)o.len);
-    free(o.p);
+    if (!ok || o.fail) { free(o.p); return 0; }
+    *out = o.p; *len = o.len;
+    return 1;
+}
+/* __Zip.Png(rgba, w, h): the PNG file; Png.Encode checks the arguments before */
+static Value n_png(VM* vm, Value* a) {
+    const uint8_t* px = ((ObjBytes*)a[0].as.o)->items;
+    unsigned char* out; size_t len;
+    if (!lib_png_encode(px, a[1].as.i, a[2].as.i, &out, &len)) { ms_vm_fail(vm, "out of memory"); return vnone(); }
+    Value r = vm_make_bytes(vm, out, (int)len);
+    free(out);
     if (r.t == V_NULL) ms_vm_fail(vm, "out of memory");
     return r;
 }

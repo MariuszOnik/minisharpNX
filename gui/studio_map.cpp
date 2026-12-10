@@ -72,6 +72,7 @@ std::vector<Img> g_imgs;
 std::vector<Obj> g_objs;
 std::vector<int> g_ofId;                /* the sorter's id -> object */
 JVal g_root;                            /* mapa.json as read: written back with new X, Y, Z */
+JVal g_meta;                            /* the map's iso.json as read: its sheets for the game (arkusz_N.png) made on save */
 std::vector<Undo> g_undo;
 std::vector<int> g_order;               /* the last frame's drawing order (objects) */
 int g_sel = -1, g_view = V_SPRITES, g_step = S_SPRITE;
@@ -454,6 +455,7 @@ void load(const std::string& dir) {
     free_all();
     g_dir = dir;
     g_root = JVal();            /* the parser adds to what is there: without this the previous map's objects stayed */
+    g_meta = JVal();
     std::string mapText = read_all(dir + "/mapa.json");
     bool okMap = json_parse(mapText, g_root);
     const JVal* ob = g_root.get("Obiekty");
@@ -467,6 +469,7 @@ void load(const std::string& dir) {
     bool okCat = json_parse(catText, meta);
     mlog("   %s %d B, parse %s", cat.c_str(), (int)catText.size(), okCat ? "ok" : "BLAD");
     if (!okCat || meta.t != 4) { g_status = cat + ": nie umiem przeczytac"; return; }
+    g_meta = meta;
     g_tile = (float)meta.num("Kafel", 32); g_ratio = (float)meta.num("Proporcja", 0.5);
     g_angle = (float)meta.num("Kat", 45); g_unitZ = (float)meta.num("JednostkaZ", 32);
     if (g_tile <= 0) g_tile = 32;
@@ -481,13 +484,16 @@ void load(const std::string& dir) {
             Obj o; o.json = (int)k;
             std::string file = j.str("Obraz"), tile = j.str("Kafel");
             if (!tile.empty()) {                /* a tile of the catalogue, by its name */
-                if (!find_tile(tile, &o.img, &o.spr)) {
+                if (find_tile(tile, &o.img, &o.spr)) {
+                    o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
+                    g_objs.push_back(o);
+                    continue;
+                }
+                if (file.empty()) {             /* not in the catalogue and no sheet of the map: lost */
                     if (skipped < 5) mlog("   pominiety %d: Kafel '%s' (nie ma w katalogu)", (int)k, tile.c_str());
                     skipped++; continue;
                 }
-                o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
-                g_objs.push_back(o);
-                continue;
+                o.img = o.spr = -1;             /* the map's own sheet (made on save) instead */
             }
             for (size_t i = 0; i < g_imgs.size(); i++) if (g_imgs[i].file == file) o.img = (int)i;
             if (o.img >= 0) {
@@ -546,7 +552,147 @@ void set_num(JVal& o, const char* k, float v) {
     for (auto& p : o.o) if (p.first == k) { p.second.t = 1; p.second.n = v; return; }
     JVal n; n.t = 1; n.n = v; o.o.push_back({ k, n });
 }
+/* ---------- the map's sheets for the game ---------- */
+JVal jnum(double v) { JVal j; j.t = 1; j.n = v; return j; }
+JVal jstr(const std::string& v) { JVal j; j.t = 2; j.s = v; return j; }
+void jset(JVal& o, const char* k, const JVal& v) {
+    for (auto& p : o.o) if (p.first == k) { p.second = v; return; }
+    o.o.push_back({ k, v });
+}
+bool is_map_sheet(const std::string& f) { return f.compare(0, 7, "arkusz_") == 0; }
+/* the catalogue tiles used on the map packed into arkusz_N.png (2048 wide, shelves) next to mapa.json, with their
+   animation frames, and listed in the map's iso.json - so the game (IsoMapa) reads the map without the catalogue.
+   Done again only when a tile is used that the sheets do not have. at: (img, spr) -> (sheet file, cell). */
+bool build_sheets(std::map<std::pair<int, int>, std::pair<std::string, int>>& at) {
+    std::vector<std::pair<int, int>> used;
+    {
+        std::map<std::string, std::pair<int, int>> byName;
+        for (const Obj& o : g_objs) if (!o.del && o.img >= 0 && g_imgs[o.img].cat) byName[lower(g_imgs[o.img].spr[o.spr].name)] = { o.img, o.spr };
+        for (auto& p : byName) used.push_back(p.second);
+    }
+    if (used.empty()) return true;
+    if (g_meta.t != 4) { g_meta = JVal(); g_meta.t = 4; }
+    JVal* obr = nullptr;
+    for (auto& p : g_meta.o) if (p.first == "Obrazy") obr = &p.second;
+    if (!obr) { JVal a; a.t = 3; g_meta.o.push_back({ "Obrazy", a }); obr = &g_meta.o.back().second; }
+    /* what the sheets of the last save have */
+    std::map<std::string, std::pair<std::string, int>> have;
+    for (const JVal& im : obr->a)
+        if (is_map_sheet(im.str("Plik")))
+            if (const JVal* ss = im.get("Sprajty"))
+                for (const JVal& sp : ss->a) have[lower(sp.str("Nazwa"))] = { im.str("Plik"), (int)sp.num("Komorka", 0) };
+    bool all = true;
+    for (auto& u : used) {
+        auto h = have.find(lower(g_imgs[u.first].spr[u.second].name));
+        if (h == have.end()) { all = false; break; }
+        at[u] = h->second;
+    }
+    if (all) { mlog("   arkusze mapy bez zmian (%d kafli)", (int)used.size()); return true; }
+    at.clear();
+    Uint32 t0 = SDL_GetTicks();
+    /* the pieces: each used tile's first frame and its animation frames */
+    struct Piece { int src, px, py, pw, ph, sheet = 0, x = 0, y = 0; };
+    std::vector<Piece> pc;
+    std::vector<std::vector<int>> pieceOf(used.size());
+    for (size_t u = 0; u < used.size(); u++) {
+        const Spr& sp = g_imgs[used[u].first].spr[used[u].second];
+        pieceOf[u].push_back((int)pc.size()); pc.push_back({ used[u].first, sp.px, sp.py, sp.pw, sp.ph });
+        for (const Frame& f : sp.frames) { pieceOf[u].push_back((int)pc.size()); pc.push_back({ f.img, f.px, f.py, f.pw, f.ph }); }
+    }
+    const int W = 2048;
+    std::vector<int> order(pc.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = (int)i;
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return pc[a].ph > pc[b].ph; });
+    int sheet = 0, x = 0, y = 0, shelf = 0;
+    std::vector<int> sheetH(1, 0);
+    for (int i : order) {
+        Piece& p = pc[i];
+        if (x + p.pw + 1 > W) { x = 0; y += shelf + 1; shelf = 0; }
+        if (y + p.ph + 1 > W) { sheet++; x = y = shelf = 0; sheetH.push_back(0); }
+        p.sheet = sheet; p.x = x; p.y = y;
+        x += p.pw + 1; shelf = std::max(shelf, p.ph);
+        sheetH[sheet] = std::max(sheetH[sheet], y + p.ph);
+    }
+    /* the pixels: each catalogue sheet read once */
+    std::vector<std::vector<unsigned char>> buf(sheetH.size());
+    for (size_t k = 0; k < buf.size(); k++) buf[k].assign((size_t)W * std::max(1, sheetH[k]) * 4, 0);
+    std::map<int, std::vector<int>> bySrc;
+    for (size_t i = 0; i < pc.size(); i++) bySrc[pc[i].src].push_back((int)i);
+    for (auto& b : bySrc) {
+        int w, h; const char* why = nullptr;
+        unsigned char* px = image_load_file(g_imgs[b.first].path.c_str(), &w, &h, &why);
+        if (!px) { g_status = "nie umiem przeczytac " + g_imgs[b.first].path; mlog("   ARKUSZE: %s", g_status.c_str()); return false; }
+        for (int i : b.second) {
+            const Piece& p = pc[i];
+            for (int r = 0; r < p.ph && p.py + r < h; r++)
+                memcpy(&buf[p.sheet][((size_t)(p.y + r) * W + p.x) * 4], &px[((size_t)(p.py + r) * w + p.px) * 4], (size_t)std::min(p.pw, w - p.px) * 4);
+        }
+        image_free_pixels(px);
+    }
+    std::vector<JVal> keep;                 /* the map's own sheets stay, the old arkusz_ ones go */
+    for (const JVal& im : obr->a) if (!is_map_sheet(im.str("Plik"))) keep.push_back(im);
+    std::vector<JVal> sheets(buf.size());
+    for (size_t k = 0; k < buf.size(); k++) {
+        char fn[32]; snprintf(fn, sizeof fn, "arkusz_%d.png", (int)k);
+        unsigned char* png; size_t len;
+        if (!lib_png_encode(buf[k].data(), W, std::max(1, sheetH[k]), &png, &len)) { g_status = "za malo pamieci na arkusz"; return false; }
+        FILE* f = fopen((g_dir + "/" + fn).c_str(), "wb");
+        bool ok = f && fwrite(png, 1, len, f) == len;
+        if (f) fclose(f);
+        free(png);
+        if (!ok) { g_status = std::string("nie umiem zapisac ") + fn; return false; }
+        JVal& j = sheets[k]; j.t = 4;
+        jset(j, "Plik", jstr(fn)); jset(j, "KomorkaSzer", jnum(0)); jset(j, "KomorkaWys", jnum(0)); jset(j, "Skala", jnum(1));
+        JVal sp; sp.t = 3; jset(j, "Sprajty", sp);
+    }
+    for (int k = (int)buf.size(); k < 64; k++) {   /* sheets of a bigger set before */
+        char fn[32]; snprintf(fn, sizeof fn, "/arkusz_%d.png", k);
+        if (remove((g_dir + fn).c_str()) != 0) break;
+    }
+    std::vector<int> cells(buf.size(), 0);
+    for (size_t u = 0; u < used.size(); u++) {
+        const Spr& s = g_imgs[used[u].first].spr[used[u].second];
+        const Piece& p0 = pc[pieceOf[u][0]];
+        char fn[32]; snprintf(fn, sizeof fn, "arkusz_%d.png", p0.sheet);
+        JVal j; j.t = 4;
+        int cell = cells[p0.sheet]++;
+        jset(j, "Komorka", jnum(cell)); jset(j, "Nazwa", jstr(s.name));
+        jset(j, "KotwicaX", jnum(s.ax)); jset(j, "KotwicaY", jnum(s.ay));
+        jset(j, "DX", jnum(s.dx)); jset(j, "DY", jnum(s.dy)); jset(j, "Z", jnum(s.z));
+        jset(j, "SX", jnum(s.sx)); jset(j, "SY", jnum(s.sy)); jset(j, "SZ", jnum(s.sz));
+        jset(j, "PX", jnum(p0.x)); jset(j, "PY", jnum(p0.y)); jset(j, "PW", jnum(p0.pw)); jset(j, "PH", jnum(p0.ph));
+        if (s.frames.size()) {
+            JVal kl; kl.t = 3;
+            for (size_t f = 0; f < s.frames.size(); f++) {
+                const Piece& pf = pc[pieceOf[u][f + 1]];
+                char ff[32]; snprintf(ff, sizeof ff, "arkusz_%d.png", pf.sheet);
+                JVal k; k.t = 4;
+                jset(k, "Plik", jstr(ff)); jset(k, "PX", jnum(pf.x)); jset(k, "PY", jnum(pf.y)); jset(k, "PW", jnum(pf.pw)); jset(k, "PH", jnum(pf.ph));
+                jset(k, "KotwicaX", jnum(s.frames[f].ax)); jset(k, "KotwicaY", jnum(s.frames[f].ay));
+                kl.a.push_back(k);
+            }
+            jset(j, "Klatki", kl);
+        }
+        for (auto& q : sheets[p0.sheet].o) if (q.first == "Sprajty") q.second.a.push_back(j);
+        at[used[u]] = { fn, cell };
+    }
+    obr->a = keep;
+    for (JVal& j : sheets) obr->a.push_back(j);
+    jset(g_meta, "Kafel", jnum(g_tile)); jset(g_meta, "Proporcja", jnum(g_ratio)); jset(g_meta, "Kat", jnum(g_angle)); jset(g_meta, "JednostkaZ", jnum(g_unitZ));
+    std::string out;
+    write_val(out, g_meta);
+    std::string cat = g_root.str("Katalog");
+    if (cat.empty()) cat = "iso.json";
+    FILE* f = fopen((g_dir + "/" + cat).c_str(), "wb");
+    if (!f) { g_status = "nie umiem zapisac " + cat; return false; }
+    fwrite(out.data(), 1, out.size(), f); fclose(f);
+    mlog("   ARKUSZE MAPY: %d kafli, %d kawalkow, %d arkuszy, %u ms", (int)used.size(), (int)pc.size(), (int)buf.size(), SDL_GetTicks() - t0);
+    return true;
+}
+
 void save() {
+    std::map<std::pair<int, int>, std::pair<std::string, int>> sheetOf;
+    if (!build_sheets(sheetOf)) return;     /* the status says why; mapa.json stays as it was */
     JVal* a = nullptr;
     for (auto& p : g_root.o) if (p.first == "Obiekty") a = &p.second;
     if (!a) { JVal n; n.t = 3; g_root.o.push_back({ "Obiekty", n }); a = &g_root.o.back().second; }
@@ -574,6 +720,8 @@ void save() {
         }
         JVal& j = a->a[o.json];
         set_num(j, "X", o.x); set_num(j, "Y", o.y); set_num(j, "Z", o.z);
+        auto sh = sheetOf.find({ o.img, o.spr });  /* a catalogue tile: also where the game finds it */
+        if (sh != sheetOf.end()) { jset(j, "Obraz", jstr(sh->second.first)); jset(j, "Komorka", jnum(sh->second.second)); }
     }
     std::vector<int> to(a->a.size(), -1);
     std::vector<JVal> kept;
