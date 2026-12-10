@@ -108,6 +108,9 @@ bool g_freeMove;
    height - one box on another - but not onto roofs above it); Postaw drops it first; with nothing
    under it, it stays where it is (also below 0: no ground level stops it) and the plumb line shows it in red */
 bool g_gravity = true;
+/* "Grunt" written in mapa.json (new maps): the ground catches what falls onto it from above, like a floor; what is
+   below it (cellars) is not lifted onto it. Maps without it (FT): no floor at the ground level. */
+bool g_groundFloor;
 const float CLIMB = 1;
 float g_fromX, g_fromY, g_fromZ;        /* where the selected object was taken from */
 size_t g_undoMark;                      /* the undo list's length when it was taken */
@@ -374,7 +377,8 @@ void load(const std::string& dir) {
     for (auto& p : zs) if (p.second > best) { best = p.second; g_base = (float)p.first; }
     for (auto& p : zs) if (p.second * 10 >= (int)g_objs.size()) { g_base = (float)p.first; break; }
     if (g_objs.empty()) g_base = 0;     /* an empty map: nothing to measure (not the previous map's ground) */
-    if (const JVal* gr = g_root.get("Grunt")) if (gr->t == 1) g_base = (float)gr->n;   /* set in mapa.json */
+    g_groundFloor = false;
+    if (const JVal* gr = g_root.get("Grunt")) if (gr->t == 1) { g_base = (float)gr->n; g_groundFloor = true; }   /* set in mapa.json */
     for (size_t i = 0; i < g_objs.size(); i++) put_in_sorter((int)i, false);
     center_view();
     g_layer = 0; g_allLayers = true;    /* all: a fixed layer height hides most of a hilly map (15 of 103 FT maps lost >30%) */
@@ -594,10 +598,12 @@ float rest_z(const float b[6], int skip, float climb = CLIMB) {
         float top = c[2] + c[5];
         if (top <= b[2] + climb + 0.001f && top > best) best = top;
     }
+    if (g_groundFloor && b[2] >= g_base - 0.001f && g_base > best) best = g_base;   /* from above onto the ground */
     if (best > -1e29f) return best;
     return b[2];                        /* nothing under it: it stays (no floor at the ground level; the plumb says so) */
 }
 bool anything_under(const float b[6], int skip) {
+    if (g_groundFloor && b[2] >= g_base - 0.001f) return true;
     for (size_t k = 0; k < g_objs.size(); k++) {
         const Obj& o = g_objs[k];
         if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;

@@ -304,8 +304,9 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   `mapa.json` `{"Katalog":"iso.json","Grunt":0,"Obiekty":[]}` + `iso.json` z geometrią FT (6 / 0.5 / 45 / 7, bez arkuszy –
   kafle z katalogu po nazwie). Przy niezapisanych zmianach najpierw pytanie Zapisz/Odrzuć/Anuluj – folder powstaje
   dopiero po odpowiedzi (Anuluj = nic nie powstaje). Zrzuty PC: `MS_STUDIO_MAP_NEW=<nazwa>`. Spostrzeżenie: na pustej
-  mapie kafel w ręce po Postaw siada na postawionym, a obok nie ma pod nim nic → zostaje wyżej (podłoga „schodkuje”
-  0, 1, 2) – do decyzji użytkownika / rozwiąże rysowanie prostokątem. Następne: rysowanie prostokątem.
+  mapie podłoga „schodkowała” (0, 1, 2) → **decyzja użytkownika (a)**: na mapach z `"Grunt"` w mapa.json
+  (`g_groundFloor`) grunt łapie to, co SPADA z góry (spód ≥ grunt), jak podłoga; co jest pod gruntem (piwnice, Z −),
+  nie jest na niego podnoszone; mapy FT bez `"Grunt"` bez zmian. Następne: rysowanie prostokątem.
 - Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
   Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →

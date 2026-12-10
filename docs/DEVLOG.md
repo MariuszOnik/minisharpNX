@@ -400,3 +400,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-10 (E2): Edytor map: automatyczny przekrój (chowa sufity/dachy nad poziomem pracy) zamiast ręcznych warstw; przewijanie palcem na Switchu już nie wciska przycisku pod palcem (`touch_block_begin/end`).
 - 2026-12-10 (E2): Użytkownik sprawdził edytor map na PC i konsoli – działa. Zgłoszone „duplikaty misji” to różne serie map FT (mission05 / missiony05 / missionz05), nie błąd. Następny krok: „Nowa mapa” i rysowanie prostokątem.
 - 2026-12-10: Edytor map – „Nowa mapa” (nazwa z klawiatury systemowej / linii na PC → `mapy/<nazwa>/`, przy niezapisanych zmianach pytanie Zapisz/Odrzuć/Anuluj przed utworzeniem folderu).
+- 2026-12-10: Grunt jako podłoga na mapach z `"Grunt"` (nowe mapy): łapie spadające z góry, piwnic pod gruntem nie podnosi.
