@@ -433,8 +433,21 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   i dosuwaniem, usuwanie, cofanie; potem rysowanie prostokątem (podstawa, potem wysokość: wypełnij / meta-blok /
   zaznacz); zapis ustawień warstw w mapa.json.
 - E4 [ ] grupy + przesłony (edycja, podgląd „co zniknie”) + prefabrykaty (grupa zapisana do ponownego użycia).
+- **KOLEJNOŚĆ (użytkownik 2026-12-10, analiza ścian / przejścia z map odłożone, bo plan się opóźnia):**
+  E2-zapis → E5 Graj + gracz → E8 postacie i NPC → E9 encje → E10 dźwięki → skrypty (E5) → E4 przesłony.
+- E2-zapis [ ] **mapa gotowa do gry:** przy „Zapisz” arkusze mapy z użytych kafli (`kafle_N.png` + `iso.json` w folderze
+  mapy, z `Klatki`), żeby `IsoMapa` wczytała mapę bez katalogu (210 MB); gra animuje kafle (wspólny licznik).
 - E5 [ ] „Graj” z edytora (Stop wraca w to samo miejsce), skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
-  zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`.
+  zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
+  wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch
+  po polach (A* z `tests/projects/astar`), kamera za graczem.
+- E8 [ ] **postacie i NPC w edytorze:** paleta „Postacie” (characters, critters) – wstawianie jak kafel, kierunek
+  (8 stron), właściwości (nazwa, skrypt, zachowanie: stoi / chodzi / patroluje punkty); w grze animacja stania i
+  chodzenia. Potem walka turowa (stary krok 8).
+- E9 [ ] **encje:** drzwi (otwórz/zamknij, blokują), skrzynie (zawartość), przedmioty (`items`), światła (`lights`);
+  import encji z map FT (`.mis` poza `<mapManager>`, stary krok 6).
+- E10 [ ] **dźwięki:** punkty dźwięku w edytorze (ambient z `FT/dzwieki/ambient`: pętla, zasięg, głośność; podgląd
+  odsłuchu), muzyka mapy, w grze kroki wg podłoża (`Powierzchnia` kafla) i zdarzenia animacji (krok/strzał, −40..−45).
 - E6 [ ] super tile (FreeFT `src/editor/tile_group.*` + `tiles_editor.cpp` `fill`/`fillHoles`: grupa = 8 boków z typem
   powierzchni; import `data/tile_group.xml`: 451 kafli, 53 grupy, nazwy = nasze ścieżki FT) + edycja grup.
 - E7 [ ] mapy proceduralne (FreeFT nie ma): szum → powierzchnia na polu 6×6 → `fillHoles` brzegi → rozrzut obiektów
