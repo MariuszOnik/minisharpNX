@@ -458,6 +458,24 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   import encji z map FT (`.mis` poza `<mapManager>`, stary krok 6).
 - E10 [ ] **dźwięki:** punkty dźwięku w edytorze (ambient z `FT/dzwieki/ambient`: pętla, zasięg, głośność; podgląd
   odsłuchu), muzyka mapy, w grze kroki wg podłoża (`Powierzchnia` kafla) i zdarzenia animacji (krok/strzał, −40..−45).
+- E11 [ ] **meta-pudełka (pomysł użytkownika 2026-12-10):** obiekt dostaje cechy (meta), a edytor rysuje wokół niego
+  ramkę-prostopadłościan (izometryczne pudełko z PX..PH i wysokości) w kolorze cechy, żeby od razu było widać, co na
+  mapie „żyje”. Proponowane kolory:
+  czerwony = interaktywny (skrypt: `PoUzyciu`, A obok obiektu), niebieski = zniszczalny (`Zycie`, obiekt/kafel po
+  zniszczeniu, gruz), żółty = blokuje ruch (kolizja dla A*, domyślnie ściany), zielony = wyzwalacz (wejście w pole
+  odpala skrypt: przejście między mapami, pułapka, dialog), pomarańczowy = pojemnik (zawartość, E9), fioletowy =
+  przesłona (E4), biały = punkt startu / pojawiania się NPC (E8), błękitny = źródło dźwięku (E10).
+  - Kilka cech naraz: ramki jedna w drugiej (lekko powiększone) albo pudełko w paski; filtr „Pokaż meta: wszystko /
+    jedna cecha / nic” (przy wielu obiektach ramki zasłaniają mapę).
+  - Pudełko może być **bez sprajtu** (sama strefa): niewidzialny bloker, strefa wyzwalacza, strefa dźwięku – wstawiane
+    prostokątem jak kafle, rozciągane krzyżakiem, wysokość `+`/`-`.
+  - Domyślne cechy z katalogu (np. drzwi = czerwony+żółty, beczka = niebieski), w mapie tylko zmiany dla egzemplarza:
+    mapa.json `"Meta": {"Interaktywny": true, "Skrypt": "Drzwi1", "Zycie": 30}` (stare mapy bez `Meta` działają).
+  - Panel obiektu: przełączniki cech + pola parametrów (skrypt z listy klas `: IsoObiekt`, życie, zawartość).
+  - W grze: `IsoMapa` czyta `Meta` (`obj.Ma("Zniszczalny")`, `obj.Meta("Zycie")`), zdarzenia `PoUzyciu`/`PoWejsciu`/
+    `PoZniszczeniu` trafiają do skryptu; podgląd pudełek w grze przełącznikiem (debug).
+  - Kolejność: razem ze skryptami (po E10), bo czerwony/zielony bez skryptów nic nie robią; żółty (kolizja) można
+    wcześniej, przy graczu (E5), żeby A* omijał ściany.
 - E6 [ ] super tile (FreeFT `src/editor/tile_group.*` + `tiles_editor.cpp` `fill`/`fillHoles`: grupa = 8 boków z typem
   powierzchni; import `data/tile_group.xml`: 451 kafli, 53 grupy, nazwy = nasze ścieżki FT) + edycja grup.
 - E7 [ ] mapy proceduralne (FreeFT nie ma): szum → powierzchnia na polu 6×6 → `fillHoles` brzegi → rozrzut obiektów
