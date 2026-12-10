@@ -1,6 +1,7 @@
 /* MiniSharpNX Studio - the map editor, prototype E1; see studio_map.h. */
 #include "studio_map.h"
 #include "json_mini.h"
+#include "touch.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <string>
@@ -61,8 +62,9 @@ bool g_allLayers = true, g_showInvisible = false, g_dirty, g_hideBelow;   /* hid
 float g_base = 127, g_layerH = 12;      /* layers: from the ground, every layerH units */
 float g_zoom = 2.5f, g_panX, g_panY;    /* g_pan: the base pixel in the canvas' middle */
 double g_blockedUntil;
-bool g_dragging; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;
+bool g_dragging, g_touchPan; ImVec2 g_dragFrom; float g_panFromX, g_panFromY;   /* touchPan: the finger only moves the view */
 int g_padDx, g_padDy;
+bool g_pickMap;                         /* the list of maps shown instead of the view */
 
 bool is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 bool exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0; }
@@ -131,6 +133,7 @@ void center_view() {
 void load(const std::string& dir) {
     free_all();
     g_dir = dir;
+    g_root = JVal();            /* the parser adds to what is there: without this the previous map's objects stayed */
     if (!json_parse(read_all(dir + "/mapa.json"), g_root) || g_root.t != 4) { g_status = "mapa.json: nie umiem przeczytac"; g_root = JVal(); return; }
     std::string cat = g_root.str("Katalog");
     if (cat.empty()) cat = "iso.json";
@@ -199,7 +202,7 @@ void load(const std::string& dir) {
     for (auto& p : zs) if (p.second * 10 >= (int)g_objs.size()) { g_base = (float)p.first; break; }
     for (size_t i = 0; i < g_objs.size(); i++) put_in_sorter((int)i, false);
     center_view();
-    g_layer = 0; g_allLayers = false;   /* start on the ground: a ceiling (FT bunkers) or roofs hide it otherwise */
+    g_layer = 0; g_allLayers = true;    /* all: a fixed layer height hides most of a hilly map (15 of 103 FT maps lost >30%) */
     char b[160];
     snprintf(b, sizeof b, "wczytano %d obiektow%s", (int)g_objs.size(), skipped ? " (czesc bez sprajta pominieta)" : "");
     g_status = b;
@@ -417,13 +420,39 @@ void canvas(ImVec2 size) {
     c.org = ImVec2(a.x + size.x * 0.5f - g_panX * g_zoom, a.y + size.y * 0.5f - g_panY * g_zoom);
     /* touch / mouse: a drag pans, a tap selects; the wheel zooms around the pointer */
     ImGuiIO& io = ImGui::GetIO();
-    if (ImGui::IsItemActivated()) { g_dragging = false; g_dragFrom = io.MousePos; g_panFromX = g_panX; g_panFromY = g_panY; }
-    if (ImGui::IsItemActive()) {
-        float dx = io.MousePos.x - g_dragFrom.x, dy = io.MousePos.y - g_dragFrom.y;
-        if (!g_dragging && dx * dx + dy * dy > 64) g_dragging = true;
-        if (g_dragging) { g_panX = g_panFromX - dx / g_zoom; g_panY = g_panFromY - dy / g_zoom; }
+    /* read straight from the input, not from the button's active state (on the Switch's touch screen that lost the
+       drag); the place of the touch is where the finger came down (io.MouseClickedPos), not where it is lifted */
+    /* the movement is summed from io.MouseDelta frame by frame, like touch_scroll (which works on the console) */
+    static bool own;
+    static float moved;
+    if (ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(a, z) &&
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) { own = true; g_dragging = false; moved = 0; g_dragFrom = io.MousePos; }
+    if (own && io.MouseDown[0]) {
+        moved += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y);
+        if (g_touchPan || moved > 24) g_dragging = true;      /* a finger wobbles: a short move stays a tap */
+        if (g_dragging) { g_panX -= io.MouseDelta.x / g_zoom; g_panY -= io.MouseDelta.y / g_zoom; }
     }
-    if (ImGui::IsItemDeactivated() && !g_dragging) { select(pick(c, io.MousePos)); g_status.clear(); }
+    if (own && !io.MouseDown[0]) {
+        own = false;
+        if (!g_dragging && !g_touchPan) { select(pick(c, g_dragFrom)); g_status.clear(); }
+    }
+    /* the sticks: left = move the view (speed by how far it is pushed), right up / down = zoom */
+    {
+        static SDL_GameController* pad;
+        if (!pad) for (int i = 0; i < SDL_NumJoysticks() && !pad; i++) if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+        if (pad) {
+            auto ax = [&](SDL_GameControllerAxis k) {
+                float v = SDL_GameControllerGetAxis(pad, k) / 32767.0f;
+                return std::fabs(v) < 0.2f ? 0.0f : (v - (v > 0 ? 0.2f : -0.2f)) / 0.8f;
+            };
+            float dt = io.DeltaTime > 0 ? io.DeltaTime : 1.0f / 60;
+            float lx = ax(SDL_CONTROLLER_AXIS_LEFTX), ly = ax(SDL_CONTROLLER_AXIS_LEFTY), ry = ax(SDL_CONTROLLER_AXIS_RIGHTY);
+            g_panX += lx * std::fabs(lx) * 900 * dt / g_zoom;
+            g_panY += ly * std::fabs(ly) * 900 * dt / g_zoom;
+            if (ry != 0) g_zoom = std::max(0.2f, std::min(12.0f, g_zoom * std::exp(-ry * 1.5f * dt)));
+            c.zoom = g_zoom; c.org = ImVec2(a.x + size.x * 0.5f - g_panX * g_zoom, a.y + size.y * 0.5f - g_panY * g_zoom);
+        }
+    }
     if (hov && io.MouseWheel != 0) {
         float nz = std::max(0.2f, std::min(12.0f, g_zoom * (io.MouseWheel > 0 ? 1.15f : 1 / 1.15f)));
         float mx = (io.MousePos.x - c.org.x) / g_zoom, my = (io.MousePos.y - c.org.y) / g_zoom;
@@ -499,9 +528,26 @@ void canvas(ImVec2 size) {
         }
     }
     char info[200];
-    snprintf(info, sizeof info, "obiektow %d   widac %d   sort %.1f ms   zoom %.2f", (int)g_objs.size(), (int)g_order.size(), ms, g_zoom);
+    snprintf(info, sizeof info, "obiektow %d   widac %d   sort %.1f ms   %.0f kl/s", (int)g_objs.size(), (int)g_order.size(), ms, io.Framerate);
     dl->AddText(ImVec2(a.x + 8, z.y - ImGui::GetFontSize() - 6), IM_COL32(255, 255, 255, 230), info);
     dl->PopClipRect();
+}
+
+/* the list of maps in the view's place: a tap opens one (the changed one is saved first) */
+void map_list() {
+    ImGui::BeginChild("mapy_lista", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    touch_scroll();
+    float h = ImGui::GetFrameHeight() * 1.5f;
+    for (const std::string& m : g_maps) {
+        std::string rel = m.compare(0, g_appDir.size(), g_appDir) == 0 ? m.substr(std::min(m.size(), g_appDir.size() + 1)) : m;
+        if (ImGui::Selectable(rel.c_str(), m == g_dir, 0, ImVec2(0, h))) {
+            if (g_dirty) save();
+            load(m);
+            g_pickMap = false;
+        }
+    }
+    if (g_maps.empty()) ImGui::TextWrapped("Nie ma zadnej mapy (folderu z mapa.json).");
+    ImGui::EndChild();
 }
 
 } // namespace
@@ -568,7 +614,8 @@ bool map_editor_ui() {
     }
 
     ImGui::BeginChild("mapa_widok", ImVec2(avail.x - stripW - sp, avail.y));
-    if (g_objs.empty()) ImGui::TextWrapped("%s", g_status.c_str());
+    if (g_pickMap) map_list();
+    else if (g_objs.empty()) ImGui::TextWrapped("%s", g_status.c_str());
     else canvas(ImGui::GetContentRegionAvail());
     ImGui::EndChild();
     ImGui::SameLine();
@@ -582,12 +629,8 @@ bool map_editor_ui() {
     };
     float w3 = (ImGui::GetContentRegionAvail().x - sp * 2) / 3, w2 = (ImGui::GetContentRegionAvail().x - sp) / 2;
     std::string name = g_dir.empty() ? "(brak)" : g_dir.substr(g_dir.find_last_of('/') + 1);
-    if (ImGui::Button(("Mapa: " + name).c_str(), ImVec2(-1, big)) && g_maps.size() > 1) {
-        size_t k = 0;
-        for (size_t i = 0; i < g_maps.size(); i++) if (g_maps[i] == g_dir) k = i;
-        if (g_dirty) save();
-        load(g_maps[(k + 1) % g_maps.size()]);
-    }
+    if (Sel(("Mapa: " + name + (g_pickMap ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickMap, -1)) g_pickMap = !g_pickMap;
+    if (Sel(g_touchPan ? "Dotyk: przesun" : "Dotyk: zaznacz", g_touchPan, -1)) g_touchPan = !g_touchPan;
     ImGui::TextDisabled("Widok");
     if (Sel("Sprajty", g_view == V_SPRITES, w3)) g_view = V_SPRITES;
     ImGui::SameLine(); if (Sel("Pudla", g_view == V_BOXES, w3)) g_view = V_BOXES;
