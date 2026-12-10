@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <cstdarg>
 #include <dirent.h>
 #include <sys/stat.h>
 extern "C" {
@@ -93,6 +94,17 @@ void find_maps(const std::string& dir, int depth) {
     for (const std::string& n : sub) find_maps(dir + "/" + n, depth + 1);
 }
 
+/* a diary of loading on the card (mapa_log.txt next to the programs): what was read, skipped, made into textures */
+void mlog(const char* fmt, ...) {
+    if (g_appDir.empty()) return;
+    if (FILE* f = fopen((g_appDir + "/mapa_log.txt").c_str(), "a")) {
+        va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
+        fputc('\n', f);
+        fclose(f);
+    }
+}
+int g_noTex, g_logFrames;               /* g_logFrames: frames after a load still written to the diary */                            /* sprites the last frame could not draw: their sheet has no texture */
+
 const Spr& spr_of(const Obj& o) { return g_imgs[o.img].spr[o.spr]; }
 void box_of(const Obj& o, float b[6]) {
     const Spr& s = spr_of(o);
@@ -144,11 +156,19 @@ void load(const std::string& dir) {
     free_all();
     g_dir = dir;
     g_root = JVal();            /* the parser adds to what is there: without this the previous map's objects stayed */
-    if (!json_parse(read_all(dir + "/mapa.json"), g_root) || g_root.t != 4) { g_status = "mapa.json: nie umiem przeczytac"; g_root = JVal(); return; }
+    std::string mapText = read_all(dir + "/mapa.json");
+    bool okMap = json_parse(mapText, g_root);
+    const JVal* ob = g_root.get("Obiekty");
+    mlog("== %s: mapa.json %d B, parse %s, typ %d, Obiekty %d", dir.c_str(), (int)mapText.size(), okMap ? "ok" : "BLAD", g_root.t,
+         ob ? (int)ob->a.size() : -1);
+    if (!okMap || g_root.t != 4) { g_status = "mapa.json: nie umiem przeczytac"; g_root = JVal(); return; }
     std::string cat = g_root.str("Katalog");
     if (cat.empty()) cat = "iso.json";
     JVal meta;
-    if (!json_parse(read_all(dir + "/" + cat), meta) || meta.t != 4) { g_status = cat + ": nie umiem przeczytac"; return; }
+    std::string catText = read_all(dir + "/" + cat);
+    bool okCat = json_parse(catText, meta);
+    mlog("   %s %d B, parse %s", cat.c_str(), (int)catText.size(), okCat ? "ok" : "BLAD");
+    if (!okCat || meta.t != 4) { g_status = cat + ": nie umiem przeczytac"; return; }
     g_tile = (float)meta.num("Kafel", 32); g_ratio = (float)meta.num("Proporcja", 0.5);
     g_angle = (float)meta.num("Kat", 45); g_unitZ = (float)meta.num("JednostkaZ", 32);
     if (g_tile <= 0) g_tile = 32;
@@ -183,6 +203,8 @@ void load(const std::string& dir) {
                     SDL_SetTextureBlendMode(im.tex, SDL_BLENDMODE_BLEND);
                 }
             }
+            mlog("   %s: sprajtow %d, obraz %dx%d %s, tekstura %s %s", im.file.c_str(), (int)im.spr.size(), im.w, im.h,
+                 px ? "ok" : (why ? why : "BLAD"), im.tex ? "ok" : "BRAK", im.tex ? "" : SDL_GetError());
             if (px) image_free_pixels(px);
             if (im.cw <= 0) im.cw = std::max(1, im.w);
             if (im.ch <= 0) im.ch = std::max(1, im.h);
@@ -199,7 +221,10 @@ void load(const std::string& dir) {
                 auto it = g_imgs[o.img].byCell.find((int)j.num("Komorka", 0));
                 if (it != g_imgs[o.img].byCell.end()) o.spr = it->second;
             }
-            if (o.spr < 0) { skipped++; continue; }
+            if (o.spr < 0) {
+                if (skipped < 5) mlog("   pominiety %d: Obraz '%s' (obraz %d), Komorka %g", (int)k, file.c_str(), o.img, j.num("Komorka", -1));
+                skipped++; continue;
+            }
             o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
             g_objs.push_back(o);
         }
@@ -216,6 +241,8 @@ void load(const std::string& dir) {
     char b[160];
     snprintf(b, sizeof b, "wczytano %d obiektow%s", (int)g_objs.size(), skipped ? " (czesc bez sprajta pominieta)" : "");
     g_status = b;
+    mlog("   wczytano %d, pominieto %d, grunt %g", (int)g_objs.size(), skipped, g_base);
+    g_logFrames = 3;
 }
 
 /* ---------- writing mapa.json back ---------- */
@@ -256,6 +283,7 @@ void save() {
     std::string p = g_dir + "/mapa.json";
     remove((p + ".bak").c_str());
     rename(p.c_str(), (p + ".bak").c_str());
+    mlog("   ZAPIS %s: %d B, obiektow %d", p.c_str(), (int)out.size(), (int)g_objs.size());
     if (FILE* f = fopen(p.c_str(), "wb")) { fwrite(out.data(), 1, out.size(), f); fclose(f); g_dirty = false; g_status = "zapisano (stara w mapa.json.bak)"; }
     else g_status = "nie umiem zapisac mapa.json";
 }
@@ -390,7 +418,7 @@ void draw_box(ImDrawList* dl, const Cam& c, const float b[6], ImU32 col, bool fi
 void draw_sprite(ImDrawList* dl, const Cam& c, const Obj& o, ImU32 tint) {
     const Img& im = g_imgs[o.img];
     const Spr& s = im.spr[o.spr];
-    if (!im.tex) return;
+    if (!im.tex) { g_noTex++; return; }
     int sx, sy, sw, sh;
     if (s.pw > 0) { sx = s.px; sy = s.py; sw = s.pw; sh = s.ph; }
     else { int cols = std::max(1, im.w / im.cw); sx = (s.cell % cols) * im.cw; sy = (s.cell / cols) * im.ch; sw = im.cw; sh = im.ch; }
@@ -501,6 +529,7 @@ void canvas(ImVec2 size) {
         int i = g_ofId[id];
         if (!hidden(g_objs[i])) g_order.push_back(i);
     }
+    g_noTex = 0;
     for (int i : g_order) {
         const Obj& o = g_objs[i];
         bool dim = !g_allLayers && layer_of(o) < g_layer;
@@ -550,8 +579,14 @@ void canvas(ImVec2 size) {
             dl->AddText(ImVec2(m.x + vx * 60 - ts.x * 0.5f, m.y + vy * 60 - ts.y * 0.5f), col, t);
         }
     }
+    if (g_logFrames > 0) {
+        g_logFrames--;
+        mlog("   klatka: posortowane %d, widac %d, bez tekstury %d, w sortowniku %d, pan %.0f %.0f zoom %.2f", n, (int)g_order.size(), g_noTex,
+             iso_count(g_iso), g_panX, g_panY, g_zoom);
+    }
     char info[200];
-    snprintf(info, sizeof info, "obiektow %d   widac %d   sort %.1f ms   %.0f kl/s", (int)g_objs.size(), (int)g_order.size(), ms, io.Framerate);
+    snprintf(info, sizeof info, "obiektow %d   widac %d   sort %.1f ms   %.0f kl/s%s", (int)g_objs.size(), (int)g_order.size(), ms,
+             io.Framerate, g_noTex ? "   BEZ TEKSTURY!" : "");
     dl->AddText(ImVec2(a.x + 8, z.y - ImGui::GetFontSize() - 6), IM_COL32(255, 255, 255, 230), info);
     dl->PopClipRect();
 }
@@ -616,6 +651,11 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
         if (const char* mv = getenv("MS_STUDIO_MAP_MOVE"))
             for (const char* p = mv; *p; p++)
                 map_editor_pad(*p == 'r' ? 1 : *p == 'l' ? -1 : 0, *p == 'd' ? 1 : *p == 'u' ? -1 : 0);
+    }
+    /* MS_STUDIO_MAP_THEN = save this map and open that one (the path of a user on the console) */
+    if (const char* t = getenv("MS_STUDIO_MAP_THEN")) {
+        if (getenv("MS_STUDIO_MAP_SAVE")) save();
+        load(t);
     }
 }
 
