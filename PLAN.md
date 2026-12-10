@@ -289,8 +289,17 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   jeszcze nie); w GRZE chowanie dachów/sufitów/pięter przez **przesłony jak FreeFT** (`src/occluder_map.cpp`: grupa
   połączonych obiektów od klikniętego kafla, znika, gdy postać pod nią) – nie stała wysokość warstwy; podziemie = osobna
   mapa albo ujemne warstwy. Krzyżak obrócony o 45° (↑ = +X), kompas w rogu.
-- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
-  NASTĘPNY KROK = E2** (prototyp palety + wstawiania zrobiony, czeka na test na konsoli) i w nim: animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
+- **NOTATKA DLA NOWEJ SESJI (2026-12-10 ok. 12:30): E2 przetestowane przez użytkownika na PC i konsoli – działa
+  (paleta, duch, grawitacja, pion, przekrój, przewijanie palcem bez wciskania). `.nro` z commita 5b3c17b jest na konsoli.
+  NASTĘPNY KROK (w E2): „Nowa mapa” (nazwa przez swkbd → `FT/mapy/<nazwa>/` lub `mapy/<nazwa>/`, przy niezapisanych
+  zmianach pytanie Zapisz/Odrzuć/Anuluj) + rysowanie większych obszarów prostokątem.** Zaproponowane, bez kolejności:
+  filtr nazw w palecie, niebieski odcień jaskiń (użytkownik chce jaskinie jak w Fallout 1; w FT jaskinie są brązowe,
+  podziemia: mission05 krypta Z 114, missiony31 skała, mission22, bunkry). Później: animacje kafli (wspólny licznik),
+  arkusze mapy przy zapisie, `IsoMapa` czyta `"Kafel"`. Uwaga: `mission05`, `missiony05`, `missionz05` to RÓŻNE mapy
+  FT (serie mission 22, missiony 42, missionz 26, missiont 4) – to nie duplikaty (fałszywy alarm 2026-12-10).
+  Nie przebudowuj UI bez pytania (użytkownik zatrzymał przebudowę panelu).
+- Starsza notatka (10:30): katalog kafli (E3) wyeksportowany i NA KONSOLI (Rozpakuj: 201 plików, 0 błędów, 27 s).
+  Wtedy: E2 i w nim animacje kafli w edytorze/`IsoMapa` oraz arkusze mapy
   składane przy zapisie. Paczki na kartę: `build/karta_kafle/minisharpnx/Rozpakuj/kafle_01..03.zip` (215 MB) →
   `sdmc:/minisharpnx/Rozpakuj/`, uruchomić Rozpakuj → `sdmc:/minisharpnx/FT/kafle/`.
 - E1 [x] PC i konsola (2026-12-10, sprawdzone: 60 kl/s, sort 1,7–2 ms na konsoli). Jest: wczytanie mapa.json + katalogu,
@@ -326,7 +335,7 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
   wspólny licznik klatek, `Tile::setFrameCounter`) + **rodzaj powierzchni** z `.til` (kroki, super tile). Mapy mają potem
   wskazywać wspólny katalog (dziś `load` szuka arkuszy w folderze mapy – do zmiany: ścieżki względem katalogu).
   Na kartę: ZIP-y + `sdk/examples/Rozpakuj`. Dane gry nigdy do repo.
-- E2 [~] **prototyp palety 2026-12-10 (PC zrzuty, `.nro` na konsoli – czeka na test):** pod widokiem „Kategoria ▼”
+- E2 [~] **prototyp palety 2026-12-10 (PC i konsola – sprawdzone przez użytkownika):** pod widokiem „Kategoria ▼”
   (lista 91 kategorii w miejscu widoku) + pasek miniatur (palec/kółko, rysowane tylko widoczne); stuknięcie = kafel na
   środku widoku… → **po teście na konsoli (użytkownik): kafel „w ręce” (duch)**: stuknięcie w palecie NIE wstawia,
   tylko pokazuje półprzezroczysty podgląd (zielony = wolne, czerwony = koliduje); przesuwa się bez blokady (krzyżak,
