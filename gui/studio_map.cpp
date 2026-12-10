@@ -28,6 +28,7 @@
 extern "C" {
 #include "image.h"
 #include "iso_sort.h"
+#include "navi.h"
 }
 
 namespace {
@@ -149,6 +150,7 @@ bool g_gravity = true;
 /* "Grunt" written in mapa.json (new maps): the ground catches what falls onto it from above, like a floor; what is
    below it (cellars) is not lifted onto it. Maps without it (FT): no floor at the ground level. */
 bool g_groundFloor;
+int g_naviSeq;                          /* + 1 on each load: the walking map is made again */
 const float CLIMB = 1;
 float g_fromX, g_fromY, g_fromZ;        /* where the selected object was taken from */
 size_t g_undoMark;                      /* the undo list's length when it was taken */
@@ -453,6 +455,7 @@ void choose_category(int c) {
 
 void load(const std::string& dir) {
     free_all();
+    g_naviSeq++;
     g_dir = dir;
     g_root = JVal();            /* the parser adds to what is there: without this the previous map's objects stayed */
     g_meta = JVal();
@@ -1383,6 +1386,42 @@ void undo_one() {
     g_dirty = true;
 }
 
+/* ---------- where a character can stand (modules/iso/navi.c, FreeFT's NaviHeightmap) ---------- */
+/* what a tile is for walking, from its FT name "<Set>_<Type>_...": floors, stairs, roofs, caps and wall tops are
+   walked on (a wall top is too high to be reached from the floor), objects block, invisible and special ones are left
+   out (as FreeFT does) */
+int navi_kind(const Spr& s) {
+    std::string n = s.name.substr(s.name.find_last_of('/') + 1);
+    if (s.invisible || n.compare(0, 8, "SPECIAL_") == 0 || n.compare(0, 3, "QA_") == 0) return -1;
+    size_t a = n.find('_');
+    std::string t = lower(a == std::string::npos ? n : n.substr(a + 1, n.find('_', a + 1) - a - 1));
+    if (t.find("bject") != std::string::npos || t.find("obect") != std::string::npos || t == "stone") return 1;
+    return 0;
+}
+NaviMap* g_navi;
+int g_naviAgent;                        /* 0 = not shown; else the character's size (FreeFT: 2, 3, 4, 7) */
+std::string g_naviKey;                  /* what the map was made of: made again when it changes */
+void navi_update() {
+    char k[128];
+    snprintf(k, sizeof k, "%s|%d|%d|%d", g_dir.c_str(), (int)g_objs.size(), (int)g_undo.size(), g_naviSeq);
+    if (g_navi && g_naviKey == k) return;
+    navi_free(g_navi); g_navi = nullptr; g_naviKey = k;
+    std::vector<NaviBox> bs;
+    for (const Obj& o : g_objs) {
+        if (o.del || o.img < 0) continue;
+        int kind = navi_kind(spr_of(o));
+        if (kind < 0) continue;
+        float b[6]; box_of(o, b);
+        bs.push_back({ b[0], b[1], b[2], b[3], b[4], b[5], kind });
+    }
+    Uint32 t0 = SDL_GetTicks();
+    g_navi = navi_build(bs.data(), (int)bs.size());
+    if (g_navi) {
+        int x0, y0, w, h; navi_area(g_navi, &x0, &y0, &w, &h);
+        mlog("   CHODZENIE: %d pudel, pola %d x %d od %d,%d, poziomow %d, %u ms", (int)bs.size(), w, h, x0, y0, navi_levels(g_navi), SDL_GetTicks() - t0);
+    }
+}
+
 /* ---------- drawing ---------- */
 struct Cam { ImVec2 org; float zoom; };
 ImVec2 P(const Cam& c, float x, float y, float z) {
@@ -1565,6 +1604,34 @@ void canvas(ImVec2 size) {
             bool dim = !g_allLayers && layer_of(g_objs[i]) < g_layer;
             draw_box(dl, c, b, IM_COL32(120, 220, 255, dim ? 40 : 110), false, 1);
         }
+    if (g_naviAgent > 0) {                  /* where a character of that size can stand: green, floors where not: red */
+        navi_update();
+        if (g_navi) {
+            float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+            for (int k = 0; k < 8; k++) {   /* the screen's corners on the map, at the ground and 40 above it */
+                float x, y;
+                iso_from_screen(g_iso, (((k & 1) ? z.x : a.x) - c.org.x) / c.zoom, (((k & 2) ? z.y : a.y) - c.org.y) / c.zoom,
+                                g_base + ((k & 4) ? 40 : -10), &x, &y);
+                lo[0] = std::min(lo[0], x); lo[1] = std::min(lo[1], y); hi[0] = std::max(hi[0], x); hi[1] = std::max(hi[1], y);
+            }
+            int x0, y0, w, h; navi_area(g_navi, &x0, &y0, &w, &h);
+            int ax = std::max(x0, (int)lo[0] - 1), ay = std::max(y0, (int)lo[1] - 1);
+            int bx = std::min(x0 + w, (int)hi[0] + 2), by = std::min(y0 + h, (int)hi[1] + 2);
+            long cells = (long)std::max(0, bx - ax) * std::max(0, by - ay) * navi_levels(g_navi);
+            if (cells > 400000) dl->AddText(ImVec2(a.x + 8, a.y + 8), IM_COL32(255, 230, 120, 255), "Chodzenie: przybliz widok");
+            else
+                for (int l = 0; l < navi_levels(g_navi); l++)
+                    for (int y = ay; y < by; y++)
+                        for (int x = ax; x < bx; x++) {
+                            int t = navi_height(g_navi, x, y, l);
+                            if (t == NAVI_NONE) continue;
+                            bool ok = navi_stand(g_navi, x, y, l, g_naviAgent);
+                            ImVec2 q0 = P(c, x + 0.08f, y + 0.08f, (float)t), q1 = P(c, x + 0.92f, y + 0.08f, (float)t);
+                            ImVec2 q2 = P(c, x + 0.92f, y + 0.92f, (float)t), q3 = P(c, x + 0.08f, y + 0.92f, (float)t);
+                            dl->AddQuadFilled(q0, q1, q2, q3, ok ? IM_COL32(60, 255, 90, 110) : IM_COL32(255, 60, 60, 70));
+                        }
+        }
+    }
     if (logp) if (FILE* f = fopen(logp, "a")) {
         fprintf(f, "%u ms: rysowanie %.1f ms, wierzcholki %d, polecenia %d\n", SDL_GetTicks(),
                 (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency() - ms, dl->VtxBuffer.Size, dl->CmdBuffer.Size);
@@ -1845,6 +1912,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     if (const char* v = getenv("MS_STUDIO_MAP_VIEW")) g_view = atoi(v);
     if (getenv("MS_STUDIO_MAP_FREE")) g_freeMove = true;
     if (const char* v = getenv("MS_STUDIO_MAP_VAR")) g_varMode = atoi(v);
+    if (const char* v = getenv("MS_STUDIO_MAP_NAVI")) g_naviAgent = atoi(v);   /* "Chodzenie" with this character size */
     if (getenv("MS_STUDIO_MAP_NOTRANS")) g_trans = false;        /* the rectangle without transitions */   /* variants: 0 none, 1 turned, 2 all */
     if (const char* v = getenv("MS_STUDIO_MAP_ANIM")) g_animFrame = atoi(v);   /* a fixed animation frame (screenshots) */       /* free moving of selected objects */
     if (const char* v = getenv("MS_STUDIO_MAP_AT")) {           /* "x,y": the view on that map point (at the ground) */
@@ -2071,6 +2139,11 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     if (Sel("Sprajty", g_view == V_SPRITES, w3)) g_view = V_SPRITES;
     ImGui::SameLine(); if (Sel("Pudla", g_view == V_BOXES, w3)) g_view = V_BOXES;
     ImGui::SameLine(); if (Sel("Oba", g_view == V_BOTH, w3)) g_view = V_BOTH;
+    {
+        char nt[48];
+        if (g_naviAgent) snprintf(nt, sizeof nt, "Chodzenie: postac %d", g_naviAgent); else snprintf(nt, sizeof nt, "Chodzenie: nie");
+        if (Sel(nt, g_naviAgent > 0, -1)) g_naviAgent = g_naviAgent == 0 ? 3 : g_naviAgent == 3 ? 4 : g_naviAgent == 4 ? 7 : g_naviAgent == 7 ? 2 : 0;
+    }
     if (Sel(g_showInvisible ? "Niewidz.: tak" : "Niewidz.: nie", g_showInvisible, -1)) { g_showInvisible = !g_showInvisible; select(-1); }
 
     if (Sel(g_cut ? "Przekroj: tak" : "Przekroj: nie", g_cut, -1)) g_cut = !g_cut;

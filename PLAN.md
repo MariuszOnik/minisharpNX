@@ -447,6 +447,21 @@ siatką, grunt Z≈127, dachy 138–141; pudełka FT prawie się nie przecinają
 - E5-graj [x] „▶ Graj” w edytorze map (2026-12-10): zapis (pyta, gdy zmiany), projekt `GrajMapa/` (Program.cs
   tworzony, póki ma znacznik – użytkownik może go przejąć) + `start.json` (mapa, środek widoku, zoom); Stop wraca do
   edytora. Test: `MS_STUDIO_MAP_PLAY=1`.
+- E5-droga **szukanie drogi (wybór użytkownika 2026-12-10, jak FreeFT `navi_heightmap`/`navi_map`, liczone w C):**
+  - [x] 1. mapa chodzenia z pudełek (`modules/iso/navi.c`): pole 1 x 1 ma do 16 poziomów (góry podłóg, schodów, dachów,
+    ścian; pudełko do 4 nad poziomem kładzie się na nim, wyższe = nowy poziom), obiekty zabierają poziomy; postać a x a
+    stoi, gdy sąsiednie pola różnią się najwyżej o 1. Rodzaj z nazwy FT (`_Floor_/_Stair_/_Step_/_Roof_/_Cap_/_Wall_` =
+    chodzi się, `_Object_`/`Stone` = blokuje, Invisible/SPECIAL pominięte jak w FreeFT). Edytor: „Chodzenie: postać 3”
+    (2/3/4/7 jak FreeFT; zielone = stoi, czerwone = podłoga, ale nie zmieści się), test `MS_STUDIO_MAP_NAVI=3`.
+    mission01: 17 580 pudeł, 690 x 785 pól, 6 ms na PC.
+  - [ ] 2. sklejenie pól w prostokąty (FreeFT `extractQuads`) + połączenia między nimi; **drabiny** (FT je miał, FreeFT
+    nie): kafle `Generic tiles/Ladders` (1x2x1, w mapach ułożone jeden na drugim, sprawdzić na `tut2a`, co jest na górze)
+    = połączenie dół-góra z większym kosztem; postacie mają `Climb`/`StandClimbup`/`StandClimbdown` (30 z 34),
+    dźwięki `standheavy*ladder*.wav`; cecha „drabina” w E11, gdy automat źle trafi górę.
+  - [ ] 3. A* po prostokątach, numery obszarów (cel w odciętym obszarze = od razu „nie dojdzie”), prostowanie drogi;
+    w grze `IsoMapa`: start + cel → lista punktów (funkcja w C).
+  - [ ] 4. przy walce turowej: Dijkstra z limitem punktów akcji (zasięg ruchu); flow field dopiero przy wielu NPC.
+    Roy-T A* z `tests/projects/astar` zostaje przykładem języka.
 - E5 [ ] Skrypty (Nowy skrypt → klasa `: IsoObiekt` w kodzie),
   zmienne globalne, przejścia między mapami, przesłony w `IsoMapa`, `mapa.PokazWarstwy`. **Gracz:** punkt startu
   wstawiany w edytorze (znacznik), w grze postać FT (`FT/sprajty/characters`, animacje z SprajtyFT/AnimacjeFT), ruch
