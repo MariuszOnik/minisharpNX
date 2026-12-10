@@ -23,7 +23,7 @@ class Odcinek
 class Postac : IsoObiekt
 {
     public int Bok = 3;                 // pol na bok (FT: czlowiek 3)
-    public float Chod = 8, Bieg = 16, Wspinanie = 6;    // pol na sekunde
+    public float Chod = 10, Bieg = 25, Wspinanie = 6;   // pol na sekunde (chod i bieg jak we FreeFT)
     public float KlatekNaSekunde = 15;  // tempo animacji FT
     public bool Biegnie;
     public string Blad = "";

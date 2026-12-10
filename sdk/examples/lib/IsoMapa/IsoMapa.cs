@@ -97,7 +97,13 @@ public class IsoObiekt
     public IsoObraz Obraz;
     public IsoSprajt Sprajt;
     public string Skrypt;                   // nazwa z mapy (null = zwykły obiekt)
-    public Dictionary<string, string> Wlasciwosci = new Dictionary<string, string>();
+    Dictionary<string, string> wlasciwosci;     // powstaje dopiero, gdy potrzebny (mapa ma tysiące zwykłych kafli)
+    public Dictionary<string, string> Wlasciwosci
+    {
+        get { if (wlasciwosci == null) wlasciwosci = new Dictionary<string, string>(); return wlasciwosci; }
+        set { wlasciwosci = value; }
+    }
+    public bool MaWlasciwosci => wlasciwosci != null && wlasciwosci.Count > 0;
     public bool Widoczny = true;
     public float X, Y, Z;                   // punkt kotwicy
     internal int arkusz = -1;               // Gfx.LoadImage obrazu, wczytany przy pierwszym rysowaniu
@@ -116,7 +122,9 @@ public class IsoObiekt
         if (!Widoczny || Sprajt == null) return;
         IsoWorld w = Mapa.Swiat;
         float s = (Obraz.Skala > 0 ? Obraz.Skala : 1) * w.Zoom;
-        Vector2 p = w.ToScreen(X, Y, Z);
+        // to samo co w.ToScreen(X, Y, Z), ale bez tworzenia obiektu dla każdego kafla (tysiące na klatkę)
+        Mapa m = Mapa;
+        float px = m.ekr0x + m.ekrXx * X + m.ekrYx * Y, py = m.ekr0y + m.ekrXy * X + m.ekrYy * Y + m.ekrZy * Z;
         if (Sprajt.Klatki != null && Sprajt.Klatki.Count > 0)
         {
             // animowany kafel: wspólny licznik mapy wybiera klatkę (0 = sam sprajt)
@@ -124,13 +132,18 @@ public class IsoObiekt
             if (k > 0)
             {
                 IsoKlatka kl = Sprajt.Klatki[k - 1];
-                Gfx.ImagePart(Mapa.Arkusz(kl.Plik), kl.PX, kl.PY, kl.PW, kl.PH, p.x - kl.KotwicaX * s, p.y - kl.KotwicaY * s, s);
+                Gfx.ImagePart(Mapa.Arkusz(kl.Plik), kl.PX, kl.PY, kl.PW, kl.PH, px - kl.KotwicaX * s, py - kl.KotwicaY * s, s);
                 return;
             }
         }
+        if (Sprajt.PW > 0)          // prostokąt wprost: 'out' niżej też tworzy obiekty
+        {
+            Gfx.ImagePart(Arkusz, Sprajt.PX, Sprajt.PY, Sprajt.PW, Sprajt.PH, px - Sprajt.KotwicaX * s, py - Sprajt.KotwicaY * s, s);
+            return;
+        }
         int sx, sy, sw, sh;
         Mapa.Prostokat(this, out sx, out sy, out sw, out sh);
-        Gfx.ImagePart(Arkusz, sx, sy, sw, sh, p.x - Sprajt.KotwicaX * s, p.y - Sprajt.KotwicaY * s, s);
+        Gfx.ImagePart(Arkusz, sx, sy, sw, sh, px - Sprajt.KotwicaX * s, py - Sprajt.KotwicaY * s, s);
     }
 
     public void Przesun(float x, float y, float z)
@@ -153,7 +166,7 @@ public class IsoObiekt
     public string Wlasciwosc(string klucz, string domyslnie = "")
     {
         string v;
-        return Wlasciwosci.TryGetValue(klucz, out v) ? v : domyslnie;
+        return wlasciwosci != null && wlasciwosci.TryGetValue(klucz, out v) ? v : domyslnie;
     }
 }
 
@@ -167,6 +180,7 @@ public class Mapa
     public float Margines = 300;            // o tyle pikseli poza ekranem szuka obiektów (wysokie obrazki)
     public float KlatkiNaSekunde = 10;      // animacje kafli (woda, maź): tempo wspólnego licznika
     public int Licznik;                     // wspólny licznik klatek animacji (liczony w Rysuj)
+    internal float ekr0x, ekr0y, ekrXx, ekrXy, ekrYx, ekrYy, ekrZy;     // rzut na ekran w tej klatce (Przelicz)
     string folder;                          // folder katalogu: tam leżą obrazy
     string katalogPlik;
     Dictionary<string, int> arkusze = new Dictionary<string, int>();
@@ -230,7 +244,7 @@ public class Mapa
             f.Obraz = o.Obraz.Plik; f.Komorka = o.Sprajt.Komorka;
             f.X = o.X; f.Y = o.Y; f.Z = o.Z;
             f.Skrypt = o.Skrypt;
-            f.Wlasciwosci = o.Wlasciwosci.Count > 0 ? o.Wlasciwosci : null;
+            f.Wlasciwosci = o.MaWlasciwosci ? o.Wlasciwosci : null;
             p.Obiekty.Add(f);
         }
         var op = new JsonSerializerOptions();
@@ -281,8 +295,30 @@ public class Mapa
         }
     }
 
+    // kamera i zoom tej klatki: ekran = ekr0 + X * ekrX + Y * ekrY + Z * ekrZ
+    void Przelicz()
+    {
+        Vector2 o = Swiat.ToScreen(0, 0, 0), x = Swiat.ToScreen(1, 0, 0), y = Swiat.ToScreen(0, 1, 0), z = Swiat.ToScreen(0, 0, 1);
+        ekr0x = o.x; ekr0y = o.y;
+        ekrXx = x.x - o.x; ekrXy = x.y - o.y;
+        ekrYx = y.x - o.x; ekrYy = y.y - o.y;
+        ekrZy = z.y - o.y;
+    }
+
+    // wczytuje od razu wszystkie obrazki użyte na mapie (inaczej każdy wczytuje się, gdy pierwszy raz widać jego kafel,
+    // i gra wtedy na chwilę staje)
+    public void WczytajObrazy()
+    {
+        foreach (IsoObiekt o in Obiekty)
+        {
+            int a = o.Arkusz;
+            if (o.Sprajt.Klatki != null) foreach (IsoKlatka k in o.Sprajt.Klatki) a = Arkusz(k.Plik);
+        }
+    }
+
     public void Rysuj()
     {
+        Przelicz();
         Licznik = (int)(Time.Millis() * KlatkiNaSekunde / 1000);
         float m = Margines * Swiat.Zoom;
         ostatnie = Swiat.Sort(-m, -m, Gfx.Width() + 2 * m, Gfx.Height() + 2 * m);

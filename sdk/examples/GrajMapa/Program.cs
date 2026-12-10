@@ -37,6 +37,8 @@ class Program
         mapa = Mapa.Wczytaj(s.Mapa);
         foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
             if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Widoczny = false;
+        mapa.WczytajObrazy();                      // od razu wszystkie, zeby gra nie stawala w trakcie
+        mapa.Swiat.Sort(0, 0, 1, 1);               // kolejnosc rysowania kafli tez liczy sie raz, teraz
         int t1 = Time.Millis();
         mapa.Chodzenie(3);
         Console.WriteLine("mapa " + (t1 - t0) + " ms, chodzenie " + (Time.Millis() - t1) + " ms");
@@ -66,7 +68,11 @@ class Program
         int t = Time.Millis();
         try { gracz = Postac.Nowa(mapa, plik, m); }
         catch (Exception e) { Napisz("Postac: " + e.Message, 10); return; }
-        gracz.Wez("StandWalk");                 // reszta (bieg, drabina) przy pierwszym uzyciu
+        gracz.Wez("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
+        gracz.Wez("StandRun");
+        bool drabiny = false;
+        foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
+        if (drabiny) { gracz.Wez("StandClimbup"); gracz.Wez("StandClimbdown"); }
         Console.WriteLine("postac " + (Time.Millis() - t) + " ms, miejsce " + m.x + " " + m.y + " " + m.z);
     }
 
