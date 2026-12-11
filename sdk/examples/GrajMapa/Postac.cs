@@ -215,10 +215,14 @@ class Postac : IsoObiekt
         return (k + 8) % 8;
     }
 
+    // patrzy w gore ekranu (kierunki 0, 1, 2): wykrywacz jest za postacia
+    public bool PatrzyWGore => !(Tryb3D && m3 != null) && kierunek <= 2;
+
     public override void Rysuj()
     {
         if (!Widac) return;
         if (Tryb3D && m3 != null) { Rysuj3D(); return; }
+        if (PatrzyWGore) Znaleziska.Wachlarz(this);    // wachlarz za plecami: najpierw on, postac na nim
         float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
         odt.Rysuj(Mapa.Swiat, X + m, Y + m, Z, kierunek);
     }

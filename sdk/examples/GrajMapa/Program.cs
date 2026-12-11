@@ -37,6 +37,7 @@ class Program
     static bool piksel;                         // tryb piksela: celownik przy cewce, X = sprawdz / kop, B = wyjdz
     static Vector3 kursor;
     static float zoomPrzed;
+    static bool pomoc = true;                  // sciagawka przyciskow (Start / Enter chowa)
 
     static void Main()
     {
@@ -136,6 +137,41 @@ class Program
                 }
             }
         Napisz("Tam nie dojde", 1.5f);
+    }
+
+    // sciagawka w prawym dolnym rogu: przycisk pada (klawisz PC) i co robi, zalezy od sytuacji
+    static void Sciagawka()
+    {
+        var l = new List<string>();
+        if (piksel)
+        {
+            l.Add("Strzalki / klik   celownik");
+            l.Add("X  (S)   sprawdz i kop");
+            l.Add("B  (Z)   wyjdz");
+        }
+        else
+        {
+            l.Add("Klik             idz tam");
+            l.Add("A  (X)   uzyj");
+            if (gracz != null && gracz.UmieKopac && !Gra.WBazie)
+            {
+                l.Add("X  (S)   wskaz miejsce i kop");
+                l.Add("B  (Z)   celowanie: " + (celujCewka ? "cewka" : "stopy"));
+                l.Add("ZL / ZR  (1 / 2)   obrot");
+            }
+            l.Add("Y  (A)   kamera na postac");
+            l.Add("L / R  (Q / W)   zoom");
+            l.Add("Strzalki   przesun widok");
+        }
+        l.Add("Start  (Enter)   schowaj");
+        float r = 20, wy = l.Count * 26 + 34, sz = 0;
+        foreach (string s in l) sz = Mathf.Max(sz, Gfx.TextWidth(s, 20));
+        float x = Gfx.Width() - sz - 30, y = Gfx.Height() - wy - 90;
+        Gfx.Alpha(0.6f);
+        Gfx.Rect(x - 10, y - 6, sz + 24, wy, Color.Black);
+        Gfx.Alpha(1);
+        Gfx.Text(x, y, "Pad  (klawiatura)", Color.Yellow, 20);
+        for (int i = 0; i < l.Count; i++) Gfx.Text(x, y + 28 + i * 26, l[i], Color.White, r);
     }
 
     // kolko na ziemi (r w polach mapy)
@@ -295,6 +331,7 @@ class Program
         if (celCzas > 0) celCzas -= Time.Delta();
         if (infoCzas > 0) infoCzas -= Time.Delta();
         if (Gra.TekstCzas > 0) Gra.TekstCzas -= Time.Delta();
+        if (Input.Pressed(Btn.Start)) pomoc = !pomoc;
         mapa.UpdateSkryptow();
         if (gracz == null) return;
         gracz.Update();
@@ -370,6 +407,7 @@ class Program
             Gfx.Line(s0.x - 3 * w.Zoom, s0.y, s0.x + 3 * w.Zoom, s0.y, Color.Yellow, 1);
             Gfx.Line(s0.x, s0.y - 1.5f * w.Zoom, s0.x, s0.y + 1.5f * w.Zoom, Color.Yellow, 1);
         }
+        if (pomoc) Sciagawka();
         if (Gra.TekstCzas > 0)
         {
             float tw = Gfx.TextWidth(Gra.Tekst, 28), tx = (Gfx.Width() - tw) / 2, ty = Gfx.Height() - 70;

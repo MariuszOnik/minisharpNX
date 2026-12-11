@@ -151,7 +151,7 @@ static class Znaleziska
         odPisku = 0;
         if (nad == null || (sila < 0.35f && Random.Range(0, 100) < 45)) return;   // na brzegu: slabo i z przerwami
         // nad srodkiem glosno i odrobine wyzej, na brzegu cicho
-        Audio.Tone(nad.Ton * (0.94f + 0.12f * sila), 0.07f, 0.1f + 0.6f * sila);
+        Audio.Tone(nad.Ton * (0.94f + 0.12f * sila), 0.07f, 0.04f + 0.26f * sila);
     }
 
     // koniec kopania: dolek pod cewka (bez zamachu); wyciaga to, co w nim lezy
@@ -198,24 +198,28 @@ static class Znaleziska
         if (Bateria > 0.2f) slaba = false;
     }
 
-    // blysk cewki, wyswietlacz wykrywacza (ID i sila sygnalu) i to, co gracz juz ma
+    // wachlarz jak pole widzenia w Commandos: zasieg zamachu
+    public static void Wachlarz(Postac g)
+    {
+        if (mapa == null || Gra.WBazie || g.Kopie || !g.UmieKopac) return;
+        IsoWorld w = mapa.Swiat;
+        Vector3 h = g.Reka;
+        float teraz = g.Zamach;
+        float a = Postac.PolZamachu, krok = a / 5;
+        for (float t = -a; t < a - 0.01f; t += krok)
+        {
+            bool tu = teraz >= t && teraz < t + krok;
+            Gfx.Alpha(tu ? 0.42f : 0.24f);          // tylko zasieg: gdzie piszczy, trzeba wysluchac
+            Wycinek(w, h, g.CewkaPrzy(t), g.CewkaPrzy(t + krok), Bateria <= 0 ? Gfx.Rgb(120, 120, 120) : tu ? Gfx.Rgb(200, 255, 170) : Gfx.Rgb(90, 230, 90));
+        }
+        Gfx.Alpha(1);
+    }
+
+    // wyswietlacz wykrywacza (ID i bateria) i to, co gracz juz ma
     public static void Rysuj(Postac g)
     {
         IsoWorld w = mapa.Swiat;
-        float zm = w.Zoom;
-        if (!g.Kopie)                                       // wachlarz jak pole widzenia w Commandos: zasieg zamachu
-        {
-            Vector3 h = g.Reka;
-            float teraz = g.Zamach;
-            float a = Postac.PolZamachu, krok = a / 5;
-            for (float t = -a; t < a - 0.01f; t += krok)
-            {
-                bool tu = teraz >= t && teraz < t + krok;
-                Gfx.Alpha(tu ? 0.42f : 0.24f);          // tylko zasieg: gdzie piszczy, trzeba wysluchac
-                Wycinek(w, h, g.CewkaPrzy(t), g.CewkaPrzy(t + krok), Bateria <= 0 ? Gfx.Rgb(120, 120, 120) : tu ? Gfx.Rgb(200, 255, 170) : Gfx.Rgb(90, 230, 90));
-            }
-            Gfx.Alpha(1);
-        }
+        if (!g.PatrzyWGore) Wachlarz(g);    // w gore ekranu rysuje go Postac, przed sprajtem
         float x0 = 16, y0 = 88;
         Gfx.Alpha(0.6f);
         Gfx.Rect(x0 - 6, y0 - 34, 250, 74, Color.Black);
