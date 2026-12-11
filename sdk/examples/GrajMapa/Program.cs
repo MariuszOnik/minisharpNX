@@ -37,7 +37,8 @@ class Program
     {
         Start s = JsonSerializer.Deserialize<Start>(File.ReadAllText("start.json"));
         int t0 = Time.Millis();
-        mapa = Mapa.Wczytaj(s.Mapa, Skrypty.Nowy);
+        Gra.WBazie = s.Mapa.Contains("FT/baza/");   // "Graj" na samej mapie bazy
+        mapa = Mapa.Wczytaj(s.Mapa, Baza.SkryptPustkowia);
         Gra.Mapa = mapa;
         foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
             if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
@@ -46,6 +47,7 @@ class Program
                 if (o.Skrypt != null) continue;    // strefa: niewidzialny kafel ze skryptem (PoWejsciu)
                 mapa.Swiat.Remove(o.Cialo);        // i nie laczy ze soba dachow sasiednich domow
             }
+        if (s.Gracz && !Gra.WBazie && File.Exists(SprajtFT.FolderFT() + Poszukiwacz)) Baza.Wkop(mapa, s.X, s.Y, s.Z);
         mapa.WczytajObrazy();                      // od razu wszystkie, zeby gra nie stawala w trakcie
         mapa.Swiat.Sort(0, 0, 1, 1);               // kolejnosc rysowania kafli tez liczy sie raz, teraz
         int t1 = Time.Millis();
@@ -79,9 +81,12 @@ class Program
         try { gracz = Postac.Nowa(mapa, plik, m); }
         catch (Exception e) { Napisz("Postac: " + e.Message, 10); return; }
         Gra.Gracz = gracz;
+        string m3d = SprajtFT.FolderFT() + "/modele/poszukiwacz.m3d";
+        if (gracz.UmieKopac && File.Exists(m3d)) gracz.Wczytaj3D(m3d);
         gracz.Wczytaj("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
         gracz.Wczytaj("StandRun");
-        if (gracz.UmieKopac) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Idz za pikaniem. X (klawisz S) albo stukniecie w postac = kop", 8); }
+        if (gracz.UmieKopac) Baza.Wczytaj();
+        if (gracz.UmieKopac && !Gra.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Idz za pikaniem. X (klawisz S) = kop" + (gracz.Ma3D ? ", B (klawisz Z) = 3D / sprajt" : ""), 8); }
         bool drabiny = false;
         foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
@@ -96,7 +101,6 @@ class Program
         bool bieg = odStukniecia < 0.4f;
         odStukniecia = 0;
         IsoObiekt ob = mapa.Pod(ex, ey, true);
-        if (gracz != null && gracz.UmieKopac && gracz.Pod(ex, ey)) { gracz.Kop(); return; }
         if (ob != null) ob.Dotkniety();
         if (gracz == null) return;
         sledz = true;
@@ -141,7 +145,7 @@ class Program
                 if (x <= c.X - b || x >= c.X + c.SizeX || y <= c.Y - b || y >= c.Y + c.SizeY) m.Add(new Vector3(x, y, c.Z));
         float gx = gracz.X, gy = gracz.Y;
         m.Sort((p, q) => ((p.x - gx) * (p.x - gx) + (p.y - gy) * (p.y - gy)).CompareTo((q.x - gx) * (q.x - gx) + (q.y - gy) * (q.y - gy)));
-        for (int dz = 0; dz <= 8; dz += 2)              // podloga na wysokosci obiektu albo nizej (dzwignia na scianie)
+        for (int dz = c.SizeZ <= 1 ? -1 : 0; dz <= 8; dz += dz < 0 ? 1 : 2)  // plaski (wlaz): stoi sie nad nim; inaczej podloga na wysokosci obiektu albo nizej (dzwignia na scianie)
             foreach (Vector3 p in m)
             {
                 Vector3 q = new Vector3(p.x, p.y, p.z - dz);
@@ -180,8 +184,32 @@ class Program
         }
     }
 
+    // wlaz i drabina: pustkowie <-> baza, gracz wraca tam, skad przyszedl
+    static Mapa inna;
+    static Vector3 inneMiejsce;
+    static void Przejdz()
+    {
+        Vector3 skad = gracz.Miejsce, dokad = inna != null ? inneMiejsce : Baza.Wejscie();
+        Mapa nowa = inna ?? Baza.Mapa;
+        float zoom = mapa.Swiat.Zoom;
+        inna = mapa; inneMiejsce = skad;
+        mapa = nowa; Gra.Mapa = nowa;
+        Gra.WBazie = nowa == Baza.Mapa;
+        gracz.Przenies(nowa, dokad);
+        IsoWorld w = mapa.Swiat;
+        w.Zoom = zoom;
+        Vector2 p = w.ToScreen(gracz.X + gracz.Bok / 2f, gracz.Y + gracz.Bok / 2f, gracz.Z + 4);
+        w.CameraX += Gfx.Width() / 2 - p.x;
+        w.CameraY += Gfx.Height() / 2 - p.y;
+        sledz = true; doUzycia = null; celCzas = 0; odStukniecia = 9;
+        Gra.Napisz(Gra.WBazie ? "Baza. Stuknij grzadke, zeby sadzic i zbierac" : "Pustkowie", 3);
+        Baza.Zapisz();
+    }
+
     static void Update()
     {
+        if (Baza.Przejscie) { Baza.Przejscie = false; if (gracz != null && Baza.Mapa != null) Przejdz(); else Gra.Napisz("Pustkowie jest, gdy Graj zaczyna sie na nim"); }
+        Baza.Update();
         IsoWorld w = mapa.Swiat;
         Dotyk();
         float v = 12, kx = Input.StickX() * v, ky = Input.StickY() * v;
@@ -191,6 +219,7 @@ class Program
         if (Input.Held(Btn.Up)) ky -= v;
         if (Mathf.Abs(kx) + Mathf.Abs(ky) > 0.5f) { sledz = false; w.CameraX -= kx; w.CameraY -= ky; }
         if (Input.Pressed(Btn.Y)) sledz = true;
+        if (Input.Pressed(Btn.B) && gracz != null && gracz.Ma3D) { gracz.Tryb3D = !gracz.Tryb3D; Gra.Napisz(gracz.Tryb3D ? "Postac 3D" : "Sprajt FT", 1.5f); }
         if (Input.Pressed(Btn.L)) mapa.Zoom(Mathf.Clamp(w.Zoom / 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (celCzas > 0) celCzas -= Time.Delta();
@@ -199,14 +228,14 @@ class Program
         mapa.UpdateSkryptow();
         if (gracz == null) return;
         gracz.Update();
-        if (gracz.UmieKopac) Znaleziska.Update(gracz);
+        if (gracz.UmieKopac && !Gra.WBazie) Znaleziska.Update(gracz);
         mapa.Zdarzenia(gracz.Miejsce, gracz.Bok);
         if (doUzycia != null && !gracz.Idzie)
         {
             if (mapa.Odleglosc(gracz.Miejsce, gracz.Bok, doUzycia) <= 2.6f) Uzyj(doUzycia);
             else doUzycia = null;
         }
-        if (Input.Pressed(Btn.X)) gracz.Kop();
+        if (Input.Pressed(Btn.X)) { if (Gra.WBazie) Gra.Napisz("Tu podloga jest z metalu", 1.5f); else gracz.Kop(); }
         if (Input.Pressed(Btn.A) && !gracz.Idzie)
         {
             IsoObiekt n = mapa.NajblizszySkrypt(gracz.Miejsce, gracz.Bok, 4);
@@ -237,7 +266,8 @@ class Program
             Gfx.Line(p2.x, p2.y, p3.x, p3.y, Color.Yellow, 2);
             Gfx.Line(p3.x, p3.y, p0.x, p0.y, Color.Yellow, 2);
         }
-        if (gracz != null && gracz.UmieKopac) Znaleziska.Rysuj(gracz);
+        if (Gra.WBazie) Baza.Rysuj();
+        else if (gracz != null && gracz.UmieKopac) Znaleziska.Rysuj(gracz);
         if (Gra.TekstCzas > 0)
         {
             float tw = Gfx.TextWidth(Gra.Tekst, 28), tx = (Gfx.Width() - tw) / 2, ty = Gfx.Height() - 70;

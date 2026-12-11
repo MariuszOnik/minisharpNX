@@ -7,26 +7,36 @@ using System.IO;
 
 class Znalezisko
 {
+    public int Odmiana;                 // ktora roslina w kapsule
     public int Rodzaj;                  // 0 kapsula z nasionami, 1 elektronika, 2 zlom
     public string Nazwa;
     public float X, Y, Z;
 }
 
-// slad po kopaniu: ciemna plama na ziemi
+// slad po kopaniu: dziura z walem wykopanej ziemi
 class Dolek : IsoObiekt
 {
-    public override void Rysuj()
+    void Elipsa(float x, float y, float rx, float ry, int kolor)
     {
         IsoWorld w = Mapa.Swiat;
         Vector2 p = w.ToScreen(X, Y, Z);
         float s = w.Zoom;
-        Gfx.Alpha(0.55f);
-        for (int i = -4; i <= 4; i++)
+        int n = (int)ry;
+        for (int i = -n; i <= n; i++)
         {
-            float r = 11 * Mathf.Sqrt(1 - i * i / 20.0f);
-            Gfx.Rect(p.x - r * s, p.y + i * s, 2 * r * s, s, Gfx.Rgb(38, 26, 16));
+            float r = rx * Mathf.Sqrt(1 - i * i / ((ry + 0.5f) * (ry + 0.5f)));
+            Gfx.Rect(p.x + (x - r) * s, p.y + (y + i) * s, 2 * r * s, s + 0.5f, kolor);
         }
-        Gfx.Alpha(1);
+    }
+
+    public override void Rysuj()
+    {
+        Elipsa(0, 1, 15, 7, Gfx.Rgb(74, 56, 38));               // cien walu
+        Elipsa(0, 0, 14, 6, Gfx.Rgb(134, 106, 76));             // wal
+        Elipsa(9, -4, 8, 5, Gfx.Rgb(104, 80, 55));              // kopczyk z tylu
+        Elipsa(8, -6, 6, 3, Gfx.Rgb(150, 120, 88));
+        Elipsa(-1, 0, 10, 4, Gfx.Rgb(70, 50, 33));              // sciana dziury
+        Elipsa(-1, 1, 9, 3, Gfx.Rgb(22, 15, 10));               // dno
     }
 }
 
@@ -54,7 +64,6 @@ static class Znaleziska
     {
         mapa = m;
         ukryte.Clear();
-        for (int i = 0; i < 3; i++) Mam[i] = 0;
         IsoWorld w = m.Swiat;
         int obszar = w.NaviRegion(gracz.Miejsce);
         // co gre inne miejsca: numer gry z pliku (zegar konsoli liczy od startu, wiec losowalby to samo)
@@ -75,7 +84,8 @@ static class Znaleziska
                 if (!wolne) continue;
                 var n = new Znalezisko();
                 n.Rodzaj = ukryte.Count % 3;
-                n.Nazwa = nazwy[n.Rodzaj][Random.Range(0, nazwy[n.Rodzaj].Length)];
+                n.Odmiana = n.Rodzaj == 0 ? ukryte.Count / 3 % 3 : Random.Range(0, nazwy[n.Rodzaj].Length);
+                n.Nazwa = nazwy[n.Rodzaj][n.Odmiana];
                 n.X = x; n.Y = y; n.Z = p.z;
                 ukryte.Add(n);
             }
@@ -128,6 +138,8 @@ static class Znaleziska
         if (!jest) { Gra.Napisz("Nic. Sam piach.", 2.5f); return; }
         ukryte.Remove(z);
         Mam[z.Rodzaj]++;
+        if (z.Rodzaj == 0) Baza.Nasiona[z.Odmiana]++;
+        Baza.Zapisz();
         Audio.Tone(660, 0.12f, 0.3f);
         Gra.Napisz(ukryte.Count > 0 ? z.Nazwa : z.Nazwa + "   To juz wszystko na tej mapie!", 4);
     }

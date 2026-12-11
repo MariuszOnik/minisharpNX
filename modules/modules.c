@@ -3,7 +3,9 @@
 #include "modules.h"
 #include "ms.h"
 #include "iso/iso.h"
+#include "m3d/m3d.h"
 
 void modules_register_all(void) {
     iso_register();             /* using Iso; – isometric worlds (modules/iso) */
+    m3d_register();             /* using M3D; – animated 3D characters drawn into pictures (modules/m3d) */
 }

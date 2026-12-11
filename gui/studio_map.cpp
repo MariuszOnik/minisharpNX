@@ -49,6 +49,7 @@ PLAY_FILE(ms_play_postac, "GrajMapa/Postac.cs")
 PLAY_FILE(ms_play_sprajt, "GrajMapa/SprajtFT.cs")
 PLAY_FILE(ms_play_gra, "GrajMapa/Gra.cs")
 PLAY_FILE(ms_play_znal, "GrajMapa/Znaleziska.cs")
+PLAY_FILE(ms_play_baza, "GrajMapa/Baza.cs")
 PLAY_FILE(ms_play_ftsprite, "SprajtyFT/czytnik/FtSprite.cs")
 
 namespace {
@@ -915,6 +916,7 @@ void play_prepare() {
         play_file(proj + "/SprajtFT.cs", ms_play_sprajt, ms_play_sprajt_end);
         play_file(proj + "/Gra.cs", ms_play_gra, ms_play_gra_end);
         play_file(proj + "/Znaleziska.cs", ms_play_znal, ms_play_znal_end);
+        play_file(proj + "/Baza.cs", ms_play_baza, ms_play_baza_end);
         std::vector<std::string> ms = map_scripts();
         std::string src = "// GrajMapa - plik z edytora map (pisany przy kazdym \"Graj\": nazwa skryptu z mapy -> jego klasa)\n"
                           "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static IsoObiekt Nowy(string nazwa)\n    {\n"

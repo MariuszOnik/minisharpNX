@@ -3,6 +3,8 @@
 // z Mapa.Droga, drabiny, 8 kierunkow. Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
 using Iso;
 using IsoMapa;
+using M3D;
+using System.IO;
 
 // odcinek drogi: dokad, czy po drabinie, w ktora strone patrzy na drabinie
 class Odcinek
@@ -34,16 +36,66 @@ class Postac : IsoObiekt
 
     bool kopie;                         // gra animacje "Kopie" (klekanie i kopanie), rusza sie = przerywa
 
-    public bool Idzie => droga.Count > 0;
-    public bool UmieKopac => odt.Sprajt.Spr.CollectionOf("Kopie") >= 0;
+    // ---------- model 3D (smoke test): te same ruchy co w .spr, rysowane co klatke w dowolnym kacie ----------
+    Model3D m3;
+    public bool Tryb3D;                 // false = sprajt FT
+    byte[] px3;
+    int obraz3 = -1, klip3 = -1, w3, h3;
+    float klatka3, kat3, tempo3 = 15;
+    bool raz3, koniec3;
+    string nazwa3 = "", stan3 = "";
 
-    // czy punkt ekranu jest na postaci
-    public bool Pod(float ex, float ey)
+    public bool Ma3D => m3 != null;
+    public void Wczytaj3D(string plik)
+    {
+        m3 = new Model3D(File.ReadAllBytes(plik));
+        Tryb3D = true;
+        kat3 = kierunek * 45;
+        Graj3D("StandBreathe", false);
+    }
+
+    void Graj3D(string n, bool raz)
+    {
+        if (m3 == null || n == nazwa3) return;
+        string k = n == "StandWalk" || n == "StandRun" ? "szuka" : n == "Kopie" ? "kopie" : "stoi";
+        nazwa3 = n; klip3 = m3.Clip(k); klatka3 = 0; raz3 = raz; koniec3 = false;
+        tempo3 = n == "StandRun" ? 26 : 15;
+    }
+
+    void Update3D(float dt)
+    {
+        if (m3 == null) return;
+        int n = m3.Frames(klip3);
+        klatka3 += dt * tempo3;
+        if (raz3 && klatka3 >= n - 1) { klatka3 = n - 1; koniec3 = true; }
+        float d = kierunek * 45 - kat3;               // plynny obrot w strone, w ktora idzie
+        while (d > 180) d -= 360;
+        while (d < -180) d += 360;
+        kat3 += Mathf.Clamp(d, -540 * dt, 540 * dt);
+    }
+
+    void Rysuj3D()
     {
         IsoWorld w = Mapa.Swiat;
+        float s = 40;                           // rozmiar sprajta FT; na ekranie powiekszony jak reszta mapy
+        int nw = (int)(3.6f * s), nh = (int)(2.9f * s);
+        if (nw != w3 || nh != h3 || px3 == null) { w3 = nw; h3 = nh; px3 = new byte[w3 * h3 * 4]; }
+        float ax = w3 / 2f, ay = h3 * 0.74f;
+        // nowy obrazek tylko po zmianie (pol klatki animacji, kat, zoom): rysowanie kosztuje kilka ms
+        string stan = klip3 + " " + (int)(klatka3 * 2) + " " + (int)kat3;
+        if (stan != stan3 || obraz3 <= 0)
+        {
+            stan3 = stan;
+            m3.Render(px3, w3, h3, ax, ay, klip3, klatka3, kat3, s);
+            if (obraz3 > 0) Gfx.FreeImage(obraz3);
+            obraz3 = Gfx.MakeImage(px3, w3, h3);
+        }
         Vector2 p = w.ToScreen(X + Bok / 2f, Y + Bok / 2f, Z);
-        return Mathf.Abs(ex - p.x) < 14 * w.Zoom && ey < p.y + 4 * w.Zoom && ey > p.y - 66 * w.Zoom;
+        Gfx.ImagePart(obraz3, 0, 0, w3, h3, p.x - ax * w.Zoom, p.y - ay * w.Zoom, w.Zoom);
     }
+
+    public bool Idzie => droga.Count > 0;
+    public bool UmieKopac => odt.Sprajt.Spr.CollectionOf("Kopie") >= 0;
 
     public void Kop()
     {
@@ -51,6 +103,7 @@ class Postac : IsoObiekt
         droga.Clear();
         kopie = true;
         odt.Graj("Kopie", true);
+        Graj3D("Kopie", true);
     }
 
     public bool Kopie => kopie;
@@ -73,18 +126,37 @@ class Postac : IsoObiekt
         o.Skrypt = "Postac";
         o.odt = new OdtwarzaczFT(SprajtFT.Wczytaj(plik));
         o.X = p.x; o.Y = p.y; o.Z = p.z;
-        o.Cialo = mapa.Swiat.Add(0, 0, 0, o.Bok - 0.4f, o.Bok - 0.4f, o.odt.Sprajt.Spr.BoxY, true);
-        o.Cialo.Tag = o;
-        if (o.UmieKopac)
-        {
-            var pod = new Podkladka();
-            pod.Mapa = mapa; pod.Widoczny = false;
-            o.podkladka = mapa.Swiat.Add(0, 0, 0, 7, 7, 0.5f, true);
-            o.podkladka.Tag = pod;
-        }
-        o.Przestaw();
+        o.Wstaw();
         o.Graj("StandBreathe");
         return o;
+    }
+
+    void Wstaw()
+    {
+        Cialo = Mapa.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, odt.Sprajt.Spr.BoxY, true);
+        Cialo.Tag = this;
+        if (UmieKopac)
+        {
+            var pod = new Podkladka();
+            pod.Mapa = Mapa; pod.Widoczny = false;
+            podkladka = Mapa.Swiat.Add(0, 0, 0, 7, 7, 0.5f, true);
+            podkladka.Tag = pod;
+        }
+        Przestaw();
+    }
+
+    // na inna mape (baza i pustkowie)
+    public void Przenies(Mapa m, Vector3 p)
+    {
+        Mapa.Swiat.Remove(Cialo);
+        if (podkladka != null) Mapa.Swiat.Remove(podkladka);
+        droga.Clear();
+        kopie = false; maCel = false;
+        pudX = 0; pudY = 0;
+        Mapa = m;
+        X = p.x; Y = p.y; Z = p.z;
+        Wstaw();
+        Graj("StandBreathe");
     }
 
     // pudelko troche mniejsze i wyzej, zeby nie wchodzilo w schodki i sciany (sortowanie tego nie lubi)
@@ -96,7 +168,7 @@ class Postac : IsoObiekt
         podkladka.MoveTo(X + Bok / 2f - 3.5f + 3.5f * Mathf.Sin(a), Y + Bok / 2f - 3.5f + 3.5f * Mathf.Cos(a), Z + 0.05f);
     }
 
-    public void Graj(string n) { odt.Graj(n); }
+    public void Graj(string n) { odt.Graj(n); Graj3D(n, false); }
     public void Wczytaj(string n) { odt.Sprajt.Wez(n); }       // animacja od razu, zeby gra potem nie stawala
 
     // kierunek sprajta FT: 0 = +Y mapy (w lewo w gore ekranu), dalej co 45 stopni przez +X
@@ -109,6 +181,7 @@ class Postac : IsoObiekt
     public override void Rysuj()
     {
         if (!Widac) return;
+        if (Tryb3D && m3 != null) { Rysuj3D(); return; }
         float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
         odt.Rysuj(Mapa.Swiat, X + m, Y + m, Z, kierunek);
     }
@@ -179,7 +252,8 @@ class Postac : IsoObiekt
         if (droga.Count == 0 && !kopie) Graj("StandBreathe");
         Przestaw();
         odt.Update(dt);
-        if (kopie && odt.Koniec) { kopie = false; Znaleziska.Wykop(this); }
+        Update3D(dt);
+        if (kopie && (Tryb3D && m3 != null ? koniec3 : odt.Koniec)) { kopie = false; Znaleziska.Wykop(this); }
     }
 
     // ruch do konca odcinka; zwraca czas, ktory zostal po dojsciu

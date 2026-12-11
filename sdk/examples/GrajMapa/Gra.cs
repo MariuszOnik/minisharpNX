@@ -7,6 +7,7 @@ using System.IO;
 static class Gra
 {
     public static Mapa Mapa;
+    public static bool WBazie;          // gracz jest w podziemnej bazie (Baza.cs)
     public static Postac Gracz;         // null, gdy nie ma postaci
     public static Dictionary<string, string> Zmienne = new Dictionary<string, string>();    // pamiec wspolna skryptow
     public static string Tekst = "";
