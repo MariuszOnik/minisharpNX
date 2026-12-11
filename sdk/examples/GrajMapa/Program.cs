@@ -37,6 +37,7 @@ class Program
     static bool piksel;                         // tryb piksela: celownik przy cewce, X = sprawdz / kop, B = wyjdz
     static Vector3 kursor;
     static float zoomPrzed;
+    static float kurX, kurY, kurCzas;          // kursor prawej galki (ekran); > 0: widac go, A = stukniecie w nim
     static bool pomoc = true;                  // sciagawka przyciskow (Start / Enter chowa)
 
     static void Main()
@@ -145,13 +146,14 @@ class Program
         var l = new List<string>();
         if (piksel)
         {
-            l.Add("Strzalki / klik   celownik");
+            l.Add("Strzalki / prawa galka / klik   celownik");
             l.Add("X  (S)   sprawdz i kop");
             l.Add("B  (Z)   wyjdz");
         }
         else
         {
             l.Add("Klik             idz tam");
+            l.Add("Prawa galka + A   kursor: idz / uzyj tam");
             l.Add("A  (X)   uzyj");
             if (gracz != null && gracz.UmieKopac && !Gra.WBazie)
             {
@@ -319,6 +321,18 @@ class Program
         if (Input.Held(Btn.Left)) kx -= v;
         if (Input.Held(Btn.Down)) ky += v;
         if (Input.Held(Btn.Up)) ky -= v;
+        float rx = Input.RightStickX(), ry = Input.RightStickY();
+        bool galka = Mathf.Abs(rx) + Mathf.Abs(ry) > 0.25f;
+        if (piksel && galka) { kx += rx * v; ky += ry * v; }   // w trybie piksela prawa galka tez prowadzi celownik
+        else if (galka && gracz != null)        // kursor: zaczyna przy postaci, potem plynie za galka
+        {
+            if (kurCzas <= 0) { Vector2 p = w.ToScreen(gracz.X + gracz.Bok / 2f, gracz.Y + gracz.Bok / 2f, gracz.Z); kurX = p.x; kurY = p.y; }
+            float pr = 700 * Time.Delta();
+            kurX = Mathf.Clamp(kurX + rx * pr, 0, Gfx.Width() - 1);
+            kurY = Mathf.Clamp(kurY + ry * pr, 0, Gfx.Height() - 1);
+            kurCzas = 4;
+        }
+        else if (kurCzas > 0) kurCzas -= Time.Delta();
         if (piksel && gracz != null)            // strzalki przesuwaja celownik (ekran w prawo = +X -Y, w dol = -X -Y)
         {
             float k = 0.04f;
@@ -353,7 +367,8 @@ class Program
             else if (piksel) Sprawdz();
             else if (gracz.UmieKopac && !gracz.Idzie && !gracz.Kopie) Piksel(true);
         }
-        if (Input.Pressed(Btn.A) && !gracz.Idzie)
+        if (!piksel && kurCzas > 0 && (Input.Pressed(Btn.A) || Input.Pressed(Btn.RightStick))) { kurCzas = 4; Stukniecie(kurX, kurY); }
+        else if (Input.Pressed(Btn.A) && !gracz.Idzie)
         {
             IsoObiekt n = mapa.NajblizszySkrypt(gracz.Miejsce, gracz.Bok, 4);
             if (n != null) Uzyj(n);
@@ -406,6 +421,13 @@ class Program
             Vector2 s0 = w.ToScreen(kursor.x, kursor.y, kursor.z);
             Gfx.Line(s0.x - 3 * w.Zoom, s0.y, s0.x + 3 * w.Zoom, s0.y, Color.Yellow, 1);
             Gfx.Line(s0.x, s0.y - 1.5f * w.Zoom, s0.x, s0.y + 1.5f * w.Zoom, Color.Yellow, 1);
+        }
+        if (kurCzas > 0 && !piksel)             // kursor prawej galki
+        {
+            Gfx.Line(kurX - 14, kurY, kurX - 4, kurY, Color.White, 3); Gfx.Line(kurX + 4, kurY, kurX + 14, kurY, Color.White, 3);
+            Gfx.Line(kurX, kurY - 14, kurX, kurY - 4, Color.White, 3); Gfx.Line(kurX, kurY + 4, kurX, kurY + 14, Color.White, 3);
+            Gfx.Line(kurX - 13, kurY, kurX - 5, kurY, Color.Black, 1); Gfx.Line(kurX + 5, kurY, kurX + 13, kurY, Color.Black, 1);
+            Gfx.Line(kurX, kurY - 13, kurX, kurY - 5, Color.Black, 1); Gfx.Line(kurX, kurY + 5, kurX, kurY + 13, Color.Black, 1);
         }
         if (pomoc) Sciagawka();
         if (Gra.TekstCzas > 0)
