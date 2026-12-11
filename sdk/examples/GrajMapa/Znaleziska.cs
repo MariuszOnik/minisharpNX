@@ -2,7 +2,7 @@
 // Szukanie wykrywaczem metalu jak na plazy: wykrywacz milczy, az cewka (zamiatajaca w rytm krokow) przejdzie nad
 // metalem - wtedy buczy. Ton i numer ID mowia, co to za metal (zelazo nisko, kapsula wysoko). Gdzie dokladnie lezy,
 // trzeba wysluchac: nad sama rzecza piszczy najglosniej, na brzegu cicho i z przerwami (przejdz na krzyz).
-// Kopanie (Postac.Kop) wyciaga tylko to, co jest tuz pod cewka. Wykrywacz zjada baterie, laduje ja panel w bazie.
+// Kopanie (Postac.Kop) wyciaga tylko to, co jest tuz pod cewka; dolek sie zasypuje (nie zostaje slad). Wykrywacz zjada baterie, laduje ja panel w bazie.
 using Iso;
 using IsoMapa;
 using System.IO;
@@ -16,33 +16,6 @@ class Znalezisko
     public float Glebokosc;             // 0 tuz pod ziemia, 1 gleboko
     public int Id;                      // numer metalu na wyswietlaczu (jak w prawdziwych wykrywaczach)
     public float Ton;                   // Hz
-}
-
-// slad po kopaniu: dziura z walem wykopanej ziemi
-class Dolek : IsoObiekt
-{
-    void Elipsa(float x, float y, float rx, float ry, int kolor)
-    {
-        IsoWorld w = Mapa.Swiat;
-        Vector2 p = w.ToScreen(X, Y, Z);
-        float s = w.Zoom;
-        int n = (int)ry;
-        for (int i = -n; i <= n; i++)
-        {
-            float r = rx * Mathf.Sqrt(1 - i * i / ((ry + 0.5f) * (ry + 0.5f)));
-            Gfx.Rect(p.x + (x - r) * s, p.y + (y + i) * s, 2 * r * s, s + 0.5f, kolor);
-        }
-    }
-
-    public override void Rysuj()
-    {
-        Elipsa(0, 1, 15, 7, Gfx.Rgb(74, 56, 38));               // cien walu
-        Elipsa(0, 0, 14, 6, Gfx.Rgb(134, 106, 76));             // wal
-        Elipsa(9, -4, 8, 5, Gfx.Rgb(104, 80, 55));              // kopczyk z tylu
-        Elipsa(8, -6, 6, 3, Gfx.Rgb(150, 120, 88));
-        Elipsa(-1, 0, 10, 4, Gfx.Rgb(70, 50, 33));              // sciana dziury
-        Elipsa(-1, 1, 9, 3, Gfx.Rgb(22, 15, 10));               // dno
-    }
 }
 
 static class Znaleziska
@@ -178,7 +151,7 @@ static class Znaleziska
         odPisku = 0;
         if (nad == null || (sila < 0.35f && Random.Range(0, 100) < 45)) return;   // na brzegu: slabo i z przerwami
         // nad srodkiem glosno i odrobine wyzej, na brzegu cicho
-        Audio.Tone(nad.Ton * (0.94f + 0.12f * sila), 0.07f, 0.2f + 1.4f * sila);
+        Audio.Tone(nad.Ton * (0.94f + 0.12f * sila), 0.07f, 0.1f + 0.6f * sila);
     }
 
     // koniec kopania: dolek pod cewka (bez zamachu); wyciaga to, co w nim lezy
@@ -188,7 +161,6 @@ static class Znaleziska
         MaPunkt = false;
         Znalezisko z = Tu(new Vector3(c.x, c.y, g.Z));
         if (z == null) { Gra.Napisz("Nic. Sam piach.", 2.5f); return; }
-        Slad(c.x, c.y, g.Z);
         ukryte.Remove(z);
         Mam[z.Rodzaj]++;
         if (z.Rodzaj == 0) Baza.Nasiona[z.Odmiana]++;
@@ -209,14 +181,6 @@ static class Znaleziska
         return w.ToScreen(h.x + (c.x - h.x) * k, h.y + (c.y - h.y) * k, c.z);
     }
 
-    static void Slad(float x, float y, float z)
-    {
-        var o = new Dolek();
-        o.Mapa = mapa;
-        o.X = x; o.Y = y; o.Z = z;
-        o.Cialo = mapa.Swiat.Add(x - 1, y - 1, z + 0.01f, 2, 2, 0.03f, true);
-        o.Cialo.Tag = o;
-    }
 
     // pasek baterii: 10 kresek
     public static void RysujBaterie(float x0, float y0)

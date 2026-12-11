@@ -33,7 +33,7 @@ static class Dzwiek
 {
     static Dictionary<string, List<int>> grupy = new Dictionary<string, List<int>>();
 
-    // nazwa bez numeru: "standnormalleathgravel" wczytuje standnormalleathgravel1..4.wav
+    // nazwa bez numeru: "standnormalleathgravel" wczytuje standnormalleathgravel1..4.wav (do 9)
     static List<int> Grupa(string n)
     {
         List<int> l;
@@ -44,7 +44,7 @@ static class Dzwiek
         if (f == null) return l;
         f += "/dzwieki/game/";
         if (File.Exists(f + n + ".wav")) l.Add(Audio.Load(f + n + ".wav"));
-        for (int i = 1; i <= 4; i++) if (File.Exists(f + n + i + ".wav")) l.Add(Audio.Load(f + n + i + ".wav"));
+        for (int i = 1; i <= 9; i++) if (File.Exists(f + n + i + ".wav")) l.Add(Audio.Load(f + n + i + ".wav"));
         return l;
     }
 

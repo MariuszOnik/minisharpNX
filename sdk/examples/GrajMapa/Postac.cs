@@ -102,7 +102,7 @@ class Postac : IsoObiekt
         if (kopie || !UmieKopac || (droga.Count > 0 && droga[0].Stala)) return;
         droga.Clear();
         kopie = true;
-        Dzwiek.Graj("rustle_dirtrustle", 0.9f);
+        czasKopania = 0;
         odt.Graj("Kopie", true);
         Graj3D("Kopie", true);
     }
@@ -133,6 +133,7 @@ class Postac : IsoObiekt
 
     // stopnie od kierunku marszu, dodatnie = w lewo
     float czasChodu;
+    float przeszedl, bylX, bylY, bylZ, czasKopania;    // dzwieki krokow i lopaty
     // (sprajt ma z niej 24 klatki, wiec tam zamach jest szybszy)
     // w grze zamach obejmuje 360 / 8 = 45 stopni: wachlarze z 8 kierunkow skladaja sie w pelne kolo
     public const float PolZamachu = 22.5f, DoCewki = 5.7f;
@@ -292,10 +293,26 @@ class Postac : IsoObiekt
         odt.Update(dt);
         if (Idzie)
         {
-            int krok = (int)(czasChodu * 15 / 12);          // dwa kroki na zamach wykrywacza (24 klatki)
             czasChodu += dt * (Biegnie ? 26f / 15 : 1);
-            if ((int)(czasChodu * 15 / 12) != krok)
-                Dzwiek.Graj(droga[0].Drabina ? "standnormalleathladder" : Gra.WBazie ? "standnormalleathmetal" : "standnormalleathgravel", 0.45f);
+            // kroki co kawalek drogi: chod co 5 pol (ok. 1 m), bieg co 6, drabina co 2 szczeble
+            bool drab = droga[0].Drabina;
+            przeszedl += Mathf.Abs(X - bylX) + Mathf.Abs(Y - bylY) + Mathf.Abs(Z - bylZ);
+            if (przeszedl >= (drab ? 2 : Biegnie ? 6 : 5))
+            {
+                przeszedl = 0;
+                Dzwiek.Graj(drab ? "standnormalleathladder" : Gra.WBazie ? "standnormalleathmetal" : "standnormalleathgravel", 0.45f);
+            }
+        }
+        bylX = X; bylY = Y; bylZ = Z;
+        if (kopie)                              // lopata wchodzi w ziemie w 3. klatce kazdego z 3 sztychow (po 14 klatek, 15 na s)
+        {
+            float przed = czasKopania;
+            czasKopania += dt;
+            for (int i = 0; i < 3; i++)
+            {
+                float t = (14 * i + 2.8f) / 15;
+                if (przed < t && czasKopania >= t) Dzwiek.Graj("lopata", 0.8f);
+            }
         }
         Update3D(dt);
         if (kopie && (Tryb3D && m3 != null ? koniec3 : odt.Koniec)) { kopie = false; Znaleziska.Wykop(this); }
