@@ -81,7 +81,7 @@ class Program
         Gra.Gracz = gracz;
         gracz.Wczytaj("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
         gracz.Wczytaj("StandRun");
-        if (gracz.UmieKopac) { gracz.Wczytaj("Kopie"); Napisz("X (klawisz S) albo stukniecie w postac = kop", 8); }
+        if (gracz.UmieKopac) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Idz za pikaniem. X (klawisz S) albo stukniecie w postac = kop", 8); }
         bool drabiny = false;
         foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
@@ -199,6 +199,7 @@ class Program
         mapa.UpdateSkryptow();
         if (gracz == null) return;
         gracz.Update();
+        if (gracz.UmieKopac) Znaleziska.Update(gracz);
         mapa.Zdarzenia(gracz.Miejsce, gracz.Bok);
         if (doUzycia != null && !gracz.Idzie)
         {
@@ -236,6 +237,7 @@ class Program
             Gfx.Line(p2.x, p2.y, p3.x, p3.y, Color.Yellow, 2);
             Gfx.Line(p3.x, p3.y, p0.x, p0.y, Color.Yellow, 2);
         }
+        if (gracz != null && gracz.UmieKopac) Znaleziska.Rysuj(gracz);
         if (Gra.TekstCzas > 0)
         {
             float tw = Gfx.TextWidth(Gra.Tekst, 28), tx = (Gfx.Width() - tw) / 2, ty = Gfx.Height() - 70;

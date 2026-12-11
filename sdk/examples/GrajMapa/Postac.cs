@@ -53,13 +53,16 @@ class Postac : IsoObiekt
         odt.Graj("Kopie", true);
     }
 
-    static string[] Znaleziska = new string[] { "Nic. Sam piach.", "Nic. Sam piach.", "Zardzewiala puszka", "Kapsel Nuka-Coli!",
-        "Luska po naboju", "Niesmiertelnik zolnierza", "Srebrna lyzka", "Sprawny zegarek!", "Moneta sprzed wojny!" };
+    public bool Kopie => kopie;
 
-    void Wykopane()
+    // gdzie na ziemi jest cewka wykrywacza (5 pol przed postacia)
+    public Vector3 Cewka
     {
-        kopie = false;
-        Gra.Napisz(Znaleziska[Random.Range(0, Znaleziska.Length)], 4);
+        get
+        {
+            float a = kierunek * Mathf.PI / 4;
+            return new Vector3(X + Bok / 2f + 5 * Mathf.Sin(a), Y + Bok / 2f + 5 * Mathf.Cos(a), Z);
+        }
     }
     public Vector3 Miejsce => new Vector3(X, Y, Z);
 
@@ -176,7 +179,7 @@ class Postac : IsoObiekt
         if (droga.Count == 0 && !kopie) Graj("StandBreathe");
         Przestaw();
         odt.Update(dt);
-        if (kopie && odt.Koniec) Wykopane();
+        if (kopie && odt.Koniec) { kopie = false; Znaleziska.Wykop(this); }
     }
 
     // ruch do konca odcinka; zwraca czas, ktory zostal po dojsciu
