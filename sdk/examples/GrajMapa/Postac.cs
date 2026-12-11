@@ -102,6 +102,7 @@ class Postac : IsoObiekt
         if (kopie || !UmieKopac || (droga.Count > 0 && droga[0].Stala)) return;
         droga.Clear();
         kopie = true;
+        Dzwiek.Graj("rustle_dirtrustle", 0.9f);
         odt.Graj("Kopie", true);
         Graj3D("Kopie", true);
     }
@@ -114,6 +115,20 @@ class Postac : IsoObiekt
     {
         if (kopie || droga.Count > 0) return;
         kierunek = (kierunek - strona + 8) % 8;
+    }
+
+    // celowanie cewka: staje tak, zeby cewka (bez zamachu) wypadla w punkcie (x, y), i patrzy w jego strone
+    int patrzNaKoncu = -1;
+    public bool CelujCewka(float x, float y, float z, bool bieg)
+    {
+        float sx = X + Bok / 2f, sy = Y + Bok / 2f;
+        int k = Mathf.Abs(x - sx) + Mathf.Abs(y - sy) < 0.5f ? kierunek : Strona(x - sx, y - sy);
+        float a = k * Mathf.PI / 4;
+        var cel = new Vector3(x - DoCewki * Mathf.Sin(a) - Bok / 2f, y - DoCewki * Mathf.Cos(a) - Bok / 2f, z);
+        if (Mathf.Abs(cel.x - X) + Mathf.Abs(cel.y - Y) < 0.3f) { Stoj(); kierunek = k; return true; }   // juz stoi dobrze
+        if (!Idz(cel, bieg)) return false;
+        patrzNaKoncu = k;
+        return true;
     }
 
     // stopnie od kierunku marszu, dodatnie = w lewo
@@ -221,6 +236,7 @@ class Postac : IsoObiekt
             nowyCel = cel; maCel = true; Biegnie = bieg;
             return true;
         }
+        patrzNaKoncu = -1;
         List<Vector3> p = Mapa.Droga(Miejsce, cel);
         if (p.Count == 0) return false;
         Biegnie = bieg;
@@ -270,10 +286,17 @@ class Postac : IsoObiekt
         float zostalo = dt;
         for (int straz = 0; straz < 8 && zostalo > 0 && droga.Count > 0; straz++) zostalo = Krok(droga[0], zostalo);
         if (droga.Count > 0) kopie = false;
+        if (droga.Count == 0 && patrzNaKoncu >= 0) { kierunek = patrzNaKoncu; patrzNaKoncu = -1; }
         if (droga.Count == 0 && !kopie) Graj("StandBreathe");
         Przestaw();
         odt.Update(dt);
-        if (Idzie) czasChodu += dt * (Biegnie ? 26f / 15 : 1);
+        if (Idzie)
+        {
+            int krok = (int)(czasChodu * 15 / 12);          // dwa kroki na zamach wykrywacza (24 klatki)
+            czasChodu += dt * (Biegnie ? 26f / 15 : 1);
+            if ((int)(czasChodu * 15 / 12) != krok)
+                Dzwiek.Graj(droga[0].Drabina ? "standnormalleathladder" : Gra.WBazie ? "standnormalleathmetal" : "standnormalleathgravel", 0.45f);
+        }
         Update3D(dt);
         if (kopie && (Tryb3D && m3 != null ? koniec3 : odt.Koniec)) { kopie = false; Znaleziska.Wykop(this); }
     }

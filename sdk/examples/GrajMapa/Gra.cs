@@ -28,6 +28,35 @@ static class Gra
     public static void PrzeliczDroge() { Mapa.Chodzenie(Gracz != null ? Gracz.Bok : 3); }
 }
 
+// dzwieki z plikow FT (folder FT/dzwieki/game na dysku albo karcie); bez nich gra jest po prostu cicha
+static class Dzwiek
+{
+    static Dictionary<string, List<int>> grupy = new Dictionary<string, List<int>>();
+
+    // nazwa bez numeru: "standnormalleathgravel" wczytuje standnormalleathgravel1..4.wav
+    static List<int> Grupa(string n)
+    {
+        List<int> l;
+        if (grupy.TryGetValue(n, out l)) return l;
+        l = new List<int>();
+        grupy[n] = l;
+        string f = SprajtFT.FolderFT();
+        if (f == null) return l;
+        f += "/dzwieki/game/";
+        if (File.Exists(f + n + ".wav")) l.Add(Audio.Load(f + n + ".wav"));
+        for (int i = 1; i <= 4; i++) if (File.Exists(f + n + i + ".wav")) l.Add(Audio.Load(f + n + i + ".wav"));
+        return l;
+    }
+
+    // jeden z wariantow, troche inna wysokosc za kazdym razem (nie brzmi jak tasma)
+    public static void Graj(string n, float glosnosc = 1)
+    {
+        List<int> l = Grupa(n);
+        if (l.Count == 0) return;
+        Audio.Play(l[Random.Range(0, l.Count)], glosnosc, 0.94f + Random.Range(0, 13) / 100f);
+    }
+}
+
 // Gotowy skrypt: drzwi. Kafel z kategorii "Drzwi" otwiera sie animacja, kazdy inny po prostu znika i wraca.
 class Drzwi : IsoObiekt
 {

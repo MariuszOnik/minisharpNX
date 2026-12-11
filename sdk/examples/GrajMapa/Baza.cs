@@ -9,7 +9,7 @@ using System.IO;
 class Wlaz : IsoObiekt
 {
     public override void PoPodejsciu() { Gra.Napisz(Gra.WBazie ? "Drabina: wyjscie na pustkowie" : "Wlaz do bazy (stuknij albo A)", 2); }
-    public override void PoUzyciu() { Baza.Przejscie = true; }
+    public override void PoUzyciu() { Baza.Przejscie = true; Dzwiek.Graj("trapdooropen", 0.8f); }
 
     public override void Rysuj()
     {
@@ -150,13 +150,18 @@ static class Baza
         return new Vector3(20, 4, 1);
     }
 
-    public static void Update() { for (int i = 0; i < Grzadek; i++) if (Roslina[i] >= 0 && Wiek[i] < Rosnie) Wiek[i] += Time.Delta(); }
+    public static void Update()
+    {
+        for (int i = 0; i < Grzadek; i++) if (Roslina[i] >= 0 && Wiek[i] < Rosnie) Wiek[i] += Time.Delta();
+        if (Gra.WBazie) Znaleziska.Laduj(Time.Delta());     // panel sloneczny nad wlazem laduje baterie wykrywacza
+    }
 
     public static void Zapisz()
     {
         string t = "";
         for (int i = 0; i < 3; i++) t += Nasiona[i] + " " + Plony[i] + " " + Znaleziska.Mam[i] + " ";
         for (int i = 0; i < Grzadek; i++) t += Roslina[i] + " " + (int)Wiek[i] + " ";
+        t += (int)(Znaleziska.Bateria * 100);
         File.WriteAllText(Plik, t);
     }
 
@@ -164,11 +169,12 @@ static class Baza
     {
         if (!File.Exists(Plik)) return;
         string[] t = File.ReadAllText(Plik).Trim().Split(' ');
-        if (t.Length != 9 + 2 * Grzadek) return;
+        if (t.Length != 9 + 2 * Grzadek && t.Length != 10 + 2 * Grzadek) return;   // stary zapis: bez baterii
         var l = new int[t.Length];
         for (int i = 0; i < t.Length; i++) { int v; if (!int.TryParse(t[i], out v)) return; l[i] = v; }
         for (int i = 0; i < 3; i++) { Nasiona[i] = l[3 * i]; Plony[i] = l[3 * i + 1]; Znaleziska.Mam[i] = l[3 * i + 2]; }
         for (int i = 0; i < Grzadek; i++) { Roslina[i] = l[9 + 2 * i]; Wiek[i] = l[10 + 2 * i]; }
+        if (t.Length == 10 + 2 * Grzadek) Znaleziska.Bateria = Mathf.Clamp(l[9 + 2 * Grzadek] / 100f, 0, 1);
     }
 
     // pasek u gory ekranu w bazie
@@ -181,5 +187,9 @@ static class Baza
         Gfx.Rect(8, 8, tw + 20, 38, Color.Black);
         Gfx.Alpha(1);
         Gfx.Text(18, 13, t, Color.White, 24);
+        Gfx.Alpha(0.6f);
+        Gfx.Rect(10, 54, 250, 40, Color.Black);
+        Gfx.Alpha(1);
+        Znaleziska.RysujBaterie(16, 60);
     }
 }

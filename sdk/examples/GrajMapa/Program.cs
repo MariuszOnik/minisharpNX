@@ -32,6 +32,11 @@ class Program
     static IsoObiekt doUzycia;                  // gracz idzie do tego obiektu
     static Vector3 cel;
     static float celCzas;
+    static bool celujCewka, celCewki;      // wariant: stukniecie = tu ma byc cewka (B, klawisz Z)
+    static Vector3 punktCewki;
+    static bool piksel;                         // tryb piksela: celownik przy cewce, X = sprawdz / kop, B = wyjdz
+    static Vector3 kursor;
+    static float zoomPrzed;
 
     static void Main()
     {
@@ -88,7 +93,7 @@ class Program
         gracz.Wczytaj("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
         gracz.Wczytaj("StandRun");
         if (gracz.UmieKopac) Baza.Wczytaj();
-        if (gracz.UmieKopac && !Gra.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Chodz i sluchaj: buczy, gdy cewka jest nad metalem (nisko = zelazo, wysoko = cos cennego). X (S) = kop, ZL / ZR (1 / 2) = obrot", 8); }
+        if (gracz.UmieKopac && !Gra.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Chodz i sluchaj: buczy, gdy cewka jest nad metalem (nisko = zelazo, wysoko = cos cennego). X (S) = wskaz miejsce i kop, ZL / ZR (1 / 2) = obrot, B (Z) = celowanie cewka", 8); }
         bool drabiny = false;
         foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
@@ -102,6 +107,7 @@ class Program
     {
         bool bieg = odStukniecia < 0.4f;
         odStukniecia = 0;
+        if (piksel) { if (gracz != null) UstawKursor(mapa.Swiat.FromScreen(ex, ey, gracz.Z)); return; }
         IsoObiekt ob = mapa.Pod(ex, ey, true);
         if (ob != null) ob.Dotkniety();
         if (gracz == null) return;
@@ -124,12 +130,70 @@ class Program
                 {
                     Vector3 q = w.FromScreen(x, y, z);
                     if (w.NaviRegion(q) != obszar || Mathf.Abs(w.NaviHeight(q) - z) > 0.5f) continue;
-                    if (!gracz.Idz(q, bieg)) continue;
+                    if (!IdzTam(q, bieg)) continue;
                     cel = q; celCzas = 1;
                     return;
                 }
             }
         Napisz("Tam nie dojde", 1.5f);
+    }
+
+    // kolko na ziemi (r w polach mapy)
+    static void Kolko(IsoWorld w, Vector3 c, float r, int kolor, float grubosc)
+    {
+        for (int i = 0; i < 24; i++)
+        {
+            float a0 = i * Mathf.PI / 12, a1 = (i + 1) * Mathf.PI / 12;
+            Vector2 q0 = w.ToScreen(c.x + r * Mathf.Cos(a0), c.y + r * Mathf.Sin(a0), c.z);
+            Vector2 q1 = w.ToScreen(c.x + r * Mathf.Cos(a1), c.y + r * Mathf.Sin(a1), c.z);
+            Gfx.Line(q0.x, q0.y, q1.x, q1.y, kolor, grubosc);
+        }
+    }
+
+    // tryb piksela: przyblizenie i celownik w miejscu cewki
+    static void Piksel(bool wl)
+    {
+        IsoWorld w = mapa.Swiat;
+        if (wl == piksel) return;
+        piksel = wl;
+        if (wl)
+        {
+            kursor = gracz.CewkaPrzy(0);
+            zoomPrzed = w.Zoom;
+            Vector2 s = w.ToScreen(kursor.x, kursor.y, kursor.z);
+            mapa.Zoom(Mathf.Min(6, zoomPrzed * 1.8f), s.x, s.y);
+            Gra.Napisz("Wskaz miejsce (strzalki albo palec), X = sprawdz, B = wyjdz", 4);
+        }
+        else mapa.Zoom(zoomPrzed, Gfx.Width() / 2, Gfx.Height() / 2);
+    }
+
+    // celownik nie dalej niz Znaleziska.Wskazywanie od cewki
+    static void UstawKursor(Vector3 p)
+    {
+        Vector3 c = gracz.CewkaPrzy(0);
+        float dx = p.x - c.x, dy = p.y - c.y, d = Mathf.Sqrt(dx * dx + dy * dy), r = Znaleziska.Wskazywanie;
+        if (d > r) { dx *= r / d; dy *= r / d; }
+        kursor = new Vector3(c.x + dx, c.y + dy, c.z);
+    }
+
+    static void Sprawdz()
+    {
+        if (Znaleziska.Bateria <= 0) { Gra.Napisz("Bateria pusta", 2); return; }
+        if (Znaleziska.Tu(kursor) == null) { Znaleziska.Pudlo(); return; }
+        Znaleziska.MaPunkt = true; Znaleziska.Punkt = kursor;
+        Piksel(false);
+        gracz.Kop();
+    }
+
+    // zwykle: srodek postaci w stuknietym miejscu; z celowaniem cewka: cewka tam, a postac przed nia
+    static bool IdzTam(Vector3 q, bool bieg)
+    {
+        celCewki = false;
+        if (!celujCewka || Gra.WBazie || !gracz.UmieKopac) return gracz.Idz(q, bieg);
+        float b = gracz.Bok / 2f;
+        punktCewki = new Vector3(q.x + b, q.y + b, q.z);
+        if (gracz.CelujCewka(punktCewki.x, punktCewki.y, q.z, bieg)) { celCewki = true; return true; }
+        return gracz.Idz(q, bieg);
     }
 
     // idzie do obiektu ze skryptem, a na miejscu go uzywa (PoUzyciu)
@@ -219,9 +283,13 @@ class Program
         if (Input.Held(Btn.Left)) kx -= v;
         if (Input.Held(Btn.Down)) ky += v;
         if (Input.Held(Btn.Up)) ky -= v;
-        if (Mathf.Abs(kx) + Mathf.Abs(ky) > 0.5f) { sledz = false; w.CameraX -= kx; w.CameraY -= ky; }
+        if (piksel && gracz != null)            // strzalki przesuwaja celownik (ekran w prawo = +X -Y, w dol = -X -Y)
+        {
+            float k = 0.04f;
+            if (Mathf.Abs(kx) + Mathf.Abs(ky) > 0.5f) UstawKursor(new Vector3(kursor.x + (kx / 12 - ky / 6) * k * 2, kursor.y + (-kx / 12 - ky / 6) * k * 2, kursor.z));
+        }
+        else if (Mathf.Abs(kx) + Mathf.Abs(ky) > 0.5f) { sledz = false; w.CameraX -= kx; w.CameraY -= ky; }
         if (Input.Pressed(Btn.Y)) sledz = true;
-        if (Input.Pressed(Btn.B) && gracz != null && gracz.Ma3D) { gracz.Tryb3D = !gracz.Tryb3D; Gra.Napisz(gracz.Tryb3D ? "Postac 3D" : "Sprajt FT", 1.5f); }
         if (Input.Pressed(Btn.L)) mapa.Zoom(Mathf.Clamp(w.Zoom / 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (celCzas > 0) celCzas -= Time.Delta();
@@ -237,9 +305,17 @@ class Program
             if (mapa.Odleglosc(gracz.Miejsce, gracz.Bok, doUzycia) <= 2.6f) Uzyj(doUzycia);
             else doUzycia = null;
         }
+        if (piksel && (gracz.Idzie || gracz.Kopie)) Piksel(false);
+        if (piksel && Input.Pressed(Btn.B)) Piksel(false);
+        else if (Input.Pressed(Btn.B)) { celujCewka = !celujCewka; Gra.Napisz(celujCewka ? "Stukniecie: tu stanie cewka" : "Stukniecie: tu stanie postac", 2); }
         if (Input.Pressed(Btn.ZL)) gracz.Obroc(1);       // obrot w miejscu o 45 stopni (klawisze 1 / 2)
         if (Input.Pressed(Btn.ZR)) gracz.Obroc(-1);
-        if (Input.Pressed(Btn.X)) { if (Gra.WBazie) Gra.Napisz("Tu podloga jest z metalu", 1.5f); else gracz.Kop(); }
+        if (Input.Pressed(Btn.X))
+        {
+            if (Gra.WBazie) Gra.Napisz("Tu podloga jest z metalu", 1.5f);
+            else if (piksel) Sprawdz();
+            else if (gracz.UmieKopac && !gracz.Idzie && !gracz.Kopie) Piksel(true);
+        }
         if (Input.Pressed(Btn.A) && !gracz.Idzie)
         {
             IsoObiekt n = mapa.NajblizszySkrypt(gracz.Miejsce, gracz.Bok, 4);
@@ -260,7 +336,20 @@ class Program
         Gfx.Clear(Color.Black);
         mapa.Rysuj();
         IsoWorld w = mapa.Swiat;
-        if (celCzas > 0 && gracz != null)       // gdzie idzie: romb na podlodze
+        if (celCzas > 0 && gracz != null && celCewki)   // gdzie stanie cewka: kolko z krzyzykiem
+        {
+            Vector2 s0 = w.ToScreen(punktCewki.x, punktCewki.y, punktCewki.z);
+            for (int i = 0; i < 16; i++)
+            {
+                float a0 = i * Mathf.PI / 8, a1 = (i + 1) * Mathf.PI / 8;
+                Vector2 q0 = w.ToScreen(punktCewki.x + 1.4f * Mathf.Cos(a0), punktCewki.y + 1.4f * Mathf.Sin(a0), punktCewki.z);
+                Vector2 q1 = w.ToScreen(punktCewki.x + 1.4f * Mathf.Cos(a1), punktCewki.y + 1.4f * Mathf.Sin(a1), punktCewki.z);
+                Gfx.Line(q0.x, q0.y, q1.x, q1.y, Color.Yellow, 2);
+            }
+            Gfx.Line(s0.x - 4 * w.Zoom, s0.y, s0.x + 4 * w.Zoom, s0.y, Color.Yellow, 2);
+            Gfx.Line(s0.x, s0.y - 2 * w.Zoom, s0.x, s0.y + 2 * w.Zoom, Color.Yellow, 2);
+        }
+        else if (celCzas > 0 && gracz != null)  // gdzie idzie: romb na podlodze
         {
             float b = gracz.Bok;
             Vector2 p0 = w.ToScreen(cel.x, cel.y, cel.z), p1 = w.ToScreen(cel.x + b, cel.y, cel.z);
@@ -272,6 +361,15 @@ class Program
         }
         if (Gra.WBazie) Baza.Rysuj();
         else if (gracz != null && gracz.UmieKopac) Znaleziska.Rysuj(gracz);
+        if (piksel && gracz != null)            // obszar, w ktorym mozna wskazac, i celownik
+        {
+            Vector3 c = gracz.CewkaPrzy(0);
+            Kolko(w, c, Znaleziska.Wskazywanie, Gfx.Rgb(255, 255, 255), 1);
+            Kolko(w, kursor, 0.8f, Color.Yellow, 2);
+            Vector2 s0 = w.ToScreen(kursor.x, kursor.y, kursor.z);
+            Gfx.Line(s0.x - 3 * w.Zoom, s0.y, s0.x + 3 * w.Zoom, s0.y, Color.Yellow, 1);
+            Gfx.Line(s0.x, s0.y - 1.5f * w.Zoom, s0.x, s0.y + 1.5f * w.Zoom, Color.Yellow, 1);
+        }
         if (Gra.TekstCzas > 0)
         {
             float tw = Gfx.TextWidth(Gra.Tekst, 28), tx = (Gfx.Width() - tw) / 2, ty = Gfx.Height() - 70;
