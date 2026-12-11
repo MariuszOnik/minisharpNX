@@ -12,8 +12,16 @@ class Odcinek
     public int Kierunek;
 }
 
+// Niewidzialna plaska podkladka pod tym, co wystaje poza pudelko postaci (wykrywacz metalu): dzieki niej podloga
+// przed postacia rysuje sie wczesniej niz postac (silnik porownuje tylko pudelka, ktore nachodza na siebie na ekranie).
+class Podkladka : IsoObiekt
+{
+    public override void Rysuj() { }
+}
+
 class Postac : IsoObiekt
 {
+    IsoObject podkladka;                // null = postac nie ma nic wystajacego
     public int Bok = 3;                 // pol na bok (FT: czlowiek 3)
     public float Chod = 10, Bieg = 25, Wspinanie = 6;   // pol na sekunde (chod i bieg jak we FreeFT)
     public bool Biegnie;
@@ -24,7 +32,35 @@ class Postac : IsoObiekt
     bool maCel;                         // nowy cel podany na drabinie: rusza po zejsciu z niej
     Vector3 nowyCel;
 
+    bool kopie;                         // gra animacje "Kopie" (klekanie i kopanie), rusza sie = przerywa
+
     public bool Idzie => droga.Count > 0;
+    public bool UmieKopac => odt.Sprajt.Spr.CollectionOf("Kopie") >= 0;
+
+    // czy punkt ekranu jest na postaci
+    public bool Pod(float ex, float ey)
+    {
+        IsoWorld w = Mapa.Swiat;
+        Vector2 p = w.ToScreen(X + Bok / 2f, Y + Bok / 2f, Z);
+        return Mathf.Abs(ex - p.x) < 14 * w.Zoom && ey < p.y + 4 * w.Zoom && ey > p.y - 66 * w.Zoom;
+    }
+
+    public void Kop()
+    {
+        if (kopie || !UmieKopac || (droga.Count > 0 && droga[0].Stala)) return;
+        droga.Clear();
+        kopie = true;
+        odt.Graj("Kopie", true);
+    }
+
+    static string[] Znaleziska = new string[] { "Nic. Sam piach.", "Nic. Sam piach.", "Zardzewiala puszka", "Kapsel Nuka-Coli!",
+        "Luska po naboju", "Niesmiertelnik zolnierza", "Srebrna lyzka", "Sprawny zegarek!", "Moneta sprzed wojny!" };
+
+    void Wykopane()
+    {
+        kopie = false;
+        Gra.Napisz(Znaleziska[Random.Range(0, Znaleziska.Length)], 4);
+    }
     public Vector3 Miejsce => new Vector3(X, Y, Z);
 
     public static Postac Nowa(Mapa mapa, string plik, Vector3 p)
@@ -36,13 +72,26 @@ class Postac : IsoObiekt
         o.X = p.x; o.Y = p.y; o.Z = p.z;
         o.Cialo = mapa.Swiat.Add(0, 0, 0, o.Bok - 0.4f, o.Bok - 0.4f, o.odt.Sprajt.Spr.BoxY, true);
         o.Cialo.Tag = o;
+        if (o.UmieKopac)
+        {
+            var pod = new Podkladka();
+            pod.Mapa = mapa; pod.Widoczny = false;
+            o.podkladka = mapa.Swiat.Add(0, 0, 0, 7, 7, 0.5f, true);
+            o.podkladka.Tag = pod;
+        }
         o.Przestaw();
         o.Graj("StandBreathe");
         return o;
     }
 
     // pudelko troche mniejsze i wyzej, zeby nie wchodzilo w schodki i sciany (sortowanie tego nie lubi)
-    void Przestaw() { Cialo.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f); }
+    void Przestaw()
+    {
+        Cialo.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f);
+        if (podkladka == null) return;          // w strone, w ktora patrzy (tam siega wykrywacz)
+        float a = kierunek * Mathf.PI / 4;
+        podkladka.MoveTo(X + Bok / 2f - 3.5f + 3.5f * Mathf.Sin(a), Y + Bok / 2f - 3.5f + 3.5f * Mathf.Cos(a), Z + 0.05f);
+    }
 
     public void Graj(string n) { odt.Graj(n); }
     public void Wczytaj(string n) { odt.Sprajt.Wez(n); }       // animacja od razu, zeby gra potem nie stawala
@@ -123,9 +172,11 @@ class Postac : IsoObiekt
         if (maCel && (droga.Count == 0 || !droga[0].Stala)) { maCel = false; Idz(nowyCel, Biegnie); }
         float zostalo = dt;
         for (int straz = 0; straz < 8 && zostalo > 0 && droga.Count > 0; straz++) zostalo = Krok(droga[0], zostalo);
-        if (droga.Count == 0) Graj("StandBreathe");
+        if (droga.Count > 0) kopie = false;
+        if (droga.Count == 0 && !kopie) Graj("StandBreathe");
         Przestaw();
         odt.Update(dt);
+        if (kopie && odt.Koniec) Wykopane();
     }
 
     // ruch do konca odcinka; zwraca czas, ktory zostal po dojsciu

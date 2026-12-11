@@ -19,7 +19,8 @@ class Start
 
 class Program
 {
-    const string PostacPlik = "/sprajty/characters/leathermale.spr";
+    static string PostacPlik = "/sprajty/characters/leathermale.spr";
+    const string Poszukiwacz = "/sprajty/characters/poszukiwacz.spr";   // z wykrywaczem metalu, gdy jest w FT
     static Mapa mapa;
     static Postac gracz;
     static bool sledz = true;
@@ -61,6 +62,7 @@ class Program
     // gracz w miejscu do stania najblizej srodka widoku
     static void Gracz(Start s)
     {
+        if (File.Exists(SprajtFT.FolderFT() + Poszukiwacz)) PostacPlik = Poszukiwacz;
         string plik = SprajtFT.FolderFT() + PostacPlik;
         if (!File.Exists(plik)) { Napisz("Nie ma postaci " + PostacPlik + " - tylko podglad mapy", 10); return; }
         Vector3 m = new Vector3(0, 0, 0);
@@ -79,6 +81,7 @@ class Program
         Gra.Gracz = gracz;
         gracz.Wczytaj("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
         gracz.Wczytaj("StandRun");
+        if (gracz.UmieKopac) { gracz.Wczytaj("Kopie"); Napisz("X (klawisz S) albo stukniecie w postac = kop", 8); }
         bool drabiny = false;
         foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
@@ -93,6 +96,7 @@ class Program
         bool bieg = odStukniecia < 0.4f;
         odStukniecia = 0;
         IsoObiekt ob = mapa.Pod(ex, ey, true);
+        if (gracz != null && gracz.UmieKopac && gracz.Pod(ex, ey)) { gracz.Kop(); return; }
         if (ob != null) ob.Dotkniety();
         if (gracz == null) return;
         sledz = true;
@@ -201,6 +205,7 @@ class Program
             if (mapa.Odleglosc(gracz.Miejsce, gracz.Bok, doUzycia) <= 2.6f) Uzyj(doUzycia);
             else doUzycia = null;
         }
+        if (Input.Pressed(Btn.X)) gracz.Kop();
         if (Input.Pressed(Btn.A) && !gracz.Idzie)
         {
             IsoObiekt n = mapa.NajblizszySkrypt(gracz.Miejsce, gracz.Bok, 4);
