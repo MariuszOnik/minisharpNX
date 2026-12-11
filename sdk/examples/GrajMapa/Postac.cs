@@ -108,14 +108,35 @@ class Postac : IsoObiekt
 
     public bool Kopie => kopie;
 
-    // gdzie na ziemi jest cewka wykrywacza (5 pol przed postacia)
-    public Vector3 Cewka
+    // zamach wykrywacza jak w animacji "szuka" (64 klatki po 15 na sekunde, jeden zamach w lewo i w prawo):
+    // obrot w miejscu o 45 stopni: +1 w lewo, -1 w prawo (kierunki FT ida zgodnie z zegarem: 0 = +Y, 2 = +X)
+    public void Obroc(int strona)
     {
-        get
-        {
-            float a = kierunek * Mathf.PI / 4;
-            return new Vector3(X + Bok / 2f + 5 * Mathf.Sin(a), Y + Bok / 2f + 5 * Mathf.Cos(a), Z);
-        }
+        if (kopie || droga.Count > 0) return;
+        kierunek = (kierunek - strona + 8) % 8;
+    }
+
+    // stopnie od kierunku marszu, dodatnie = w lewo
+    float czasChodu;
+    // (sprajt ma z niej 24 klatki, wiec tam zamach jest szybszy)
+    // w grze zamach obejmuje 360 / 8 = 45 stopni: wachlarze z 8 kierunkow skladaja sie w pelne kolo
+    public const float PolZamachu = 22.5f, DoCewki = 5.7f;
+    public float Zamach => Idzie ? PolZamachu * Mathf.Sin(2 * Mathf.PI * czasChodu * 15 / (Tryb3D && m3 != null ? 64 : 24)) : 0;
+
+    // gdzie na ziemi jest cewka wykrywacza: reka z prawej (0,21 m), wysiegnik 0,98 m, 1 pole = 0,2121 m
+    public Vector3 Cewka => CewkaPrzy(Zamach);
+    public Vector3 CewkaPrzy(float zamach)
+    {
+        float t = zamach * Mathf.PI / 180;
+        return PrzedPostacia(DoCewki * Mathf.Sin(t), DoCewki * Mathf.Cos(t));
+    }
+    // srodek zamachu: srodek postaci
+    public Vector3 Reka => PrzedPostacia(0, 0);
+    // punkt na ziemi: tyle pol w lewo i do przodu od srodka postaci
+    public Vector3 PrzedPostacia(float lewo, float przod)
+    {
+        float a = (Tryb3D && m3 != null ? kat3 : kierunek * 45) * Mathf.PI / 180;
+        return new Vector3(X + Bok / 2f + przod * Mathf.Sin(a) - lewo * Mathf.Cos(a), Y + Bok / 2f + przod * Mathf.Cos(a) + lewo * Mathf.Sin(a), Z);
     }
     public Vector3 Miejsce => new Vector3(X, Y, Z);
 
@@ -168,7 +189,7 @@ class Postac : IsoObiekt
         podkladka.MoveTo(X + Bok / 2f - 3.5f + 3.5f * Mathf.Sin(a), Y + Bok / 2f - 3.5f + 3.5f * Mathf.Cos(a), Z + 0.05f);
     }
 
-    public void Graj(string n) { odt.Graj(n); Graj3D(n, false); }
+    public void Graj(string n) { if (n != odt.Nazwa) czasChodu = 0; odt.Graj(n); Graj3D(n, false); }
     public void Wczytaj(string n) { odt.Sprajt.Wez(n); }       // animacja od razu, zeby gra potem nie stawala
 
     // kierunek sprajta FT: 0 = +Y mapy (w lewo w gore ekranu), dalej co 45 stopni przez +X
@@ -252,6 +273,7 @@ class Postac : IsoObiekt
         if (droga.Count == 0 && !kopie) Graj("StandBreathe");
         Przestaw();
         odt.Update(dt);
+        if (Idzie) czasChodu += dt * (Biegnie ? 26f / 15 : 1);
         Update3D(dt);
         if (kopie && (Tryb3D && m3 != null ? koniec3 : odt.Koniec)) { kopie = false; Znaleziska.Wykop(this); }
     }

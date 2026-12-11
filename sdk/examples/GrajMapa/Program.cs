@@ -82,11 +82,13 @@ class Program
         catch (Exception e) { Napisz("Postac: " + e.Message, 10); return; }
         Gra.Gracz = gracz;
         string m3d = SprajtFT.FolderFT() + "/modele/poszukiwacz.m3d";
-        if (gracz.UmieKopac && File.Exists(m3d)) gracz.Wczytaj3D(m3d);
+        // postac 3D (modul M3D, smoke test 2026-12-11) na razie wylaczona: true = wczytaj, B przelacza 3D / sprajt
+        bool z3D = false;
+        if (z3D && gracz.UmieKopac && File.Exists(m3d)) gracz.Wczytaj3D(m3d);
         gracz.Wczytaj("StandWalk");                 // od razu, zeby gra nie stawala przy pierwszym uzyciu
         gracz.Wczytaj("StandRun");
         if (gracz.UmieKopac) Baza.Wczytaj();
-        if (gracz.UmieKopac && !Gra.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Idz za pikaniem. X (klawisz S) = kop" + (gracz.Ma3D ? ", B (klawisz Z) = 3D / sprajt" : ""), 8); }
+        if (gracz.UmieKopac && !Gra.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Gra.Napisz("Chodz i sluchaj: buczy, gdy cewka jest nad metalem (nisko = zelazo, wysoko = cos cennego). X (S) = kop, ZL / ZR (1 / 2) = obrot", 8); }
         bool drabiny = false;
         foreach (IsoObiekt o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
@@ -235,6 +237,8 @@ class Program
             if (mapa.Odleglosc(gracz.Miejsce, gracz.Bok, doUzycia) <= 2.6f) Uzyj(doUzycia);
             else doUzycia = null;
         }
+        if (Input.Pressed(Btn.ZL)) gracz.Obroc(1);       // obrot w miejscu o 45 stopni (klawisze 1 / 2)
+        if (Input.Pressed(Btn.ZR)) gracz.Obroc(-1);
         if (Input.Pressed(Btn.X)) { if (Gra.WBazie) Gra.Napisz("Tu podloga jest z metalu", 1.5f); else gracz.Kop(); }
         if (Input.Pressed(Btn.A) && !gracz.Idzie)
         {
