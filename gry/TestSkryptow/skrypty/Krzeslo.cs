@@ -1,4 +1,4 @@
-// Krzeslo: wlasny opis, ktory sie zmienia (ile razy na nim siedziano)
+// Krzeslo: pierwsze uzycie daje klucz do wlazu (zmienna gry "klucz" + zdarzenie "klucz"); opis zmienia sie ze stanem
 using IsoMapa;
 
 class Krzeslo : MapObject
@@ -7,9 +7,17 @@ class Krzeslo : MapObject
 
     public override void OnUse()
     {
+        if (Game.Get("klucz") != "tak")
+        {
+            Game.Set("klucz", "tak");
+            Game.Say("Pod krzeslem lezy klucz! Bierzesz go.");
+            Events.Emit("klucz", this);
+            return;
+        }
         ile++;
         Game.Say("Siadasz na chwile");
     }
 
     public override string Description() { return ile == 0 ? "Krzeslo" : "Krzeslo (siedziales " + ile + " x)"; }
+    public override string CursorIcon() { return "use"; }
 }

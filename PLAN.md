@@ -292,12 +292,12 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   `Skrypt` w MapObject, generowany `Skrypty.Nowy/Globalne`, kod Wykrywacza – następny krok przemianowania (zapytać).
 - **Zdarzenia (emiter) w IsoMapa:** `Events.On(nazwa, d => …)` (numer) / `Events.Off(numer)` / `Events.Emit(nazwa, dane)`
   (ilu słuchało) / `Events.Count`; w skrypcie obiektu `On(nazwa, …)` – wypisuje się sam przy `Mapa.Usun`. Silnik nadaje
-  `Ev.Use, Touch, Enter, Exit, MapChanged, HoverIn, HoverOut` (Near/Far usunięte – szum; zostają OnNear/OnFar w obiekcie) (dane = obiekt / mapa); gra woła `o.Use()` /
+  `Ev.Use, Touch, Enter, Exit, MapChanged` (Near/Far i HoverIn/Out usunięte – szum; w obiekcie zostają OnNear/OnFar, OnHoverIn/OnHoverOut) (dane = obiekt / mapa); gra woła `o.Use()` /
   `o.Touch()` zamiast `OnUse/OnTouch`. Własne zdarzenie bez słuchaczy = ostrzeżenie (raz, „literówka?”), wyjątek
   w słuchaczu = ostrzeżenie, reszta słuchaczy słyszy. `Events.Warn` (gra → `Game.Warn`), `Events.Log` (podgląd).
   Test: `tests/projects/isomapa`. Uwaga: słuchacze obiektów z map w pamięci (nieaktywnych) dalej słyszą.
 - **Kursor (prośba użytkownika: opisy obiektów pod kursorem):** silnik `Input.HasMouse/MouseX/MouseY` (Studio na PC,
-  na konsoli false); IsoMapa `Mapa.Cursor(x, y, on)` → `Mapa.Hovered` + `Ev.HoverIn/HoverOut`;
+  na konsoli false); IsoMapa `Mapa.Cursor(x, y, on)` → `Mapa.Hovered` + `o.OnHoverIn/OnHoverOut()`; obiekt mówi CO (`Description()`, `CursorIcon()` = właściwość "kursor"), JAK rysuje gra (TestSkryptow `Kursor.cs`: ikony use/look/talk/door/locked/go, B = styl ikona+napis / ikona / napis); TestSkryptow: Wlaz zamknięty na klucz spod Krzesła;
   `MapObject.Description()` (domyślnie właściwość `"opis"`, skrypt może nadpisać).
 - **`gry/TestSkryptow`** (junction `build/studio_home/TestSkryptow`): odchudzona kopia Wykrywacza (Postac bez kopania/3D,
   Game, Sound, Drzwi), mapa `mapy/sala` (z bazy; png prywatne), skrypty: Alarm (terminal → `Emit("alarm")`), Lampka

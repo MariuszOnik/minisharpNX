@@ -1,7 +1,7 @@
 // TestSkryptow (projekt gry): poligon API skryptow (zdarzenia, kursor, opisy...). Edytor map tego pliku nie nadpisuje.
 // Mapa z edytora w grze: start.json (pisze go edytor) mowi, ktora mapa i gdzie zaczyna gracz. Stop = powrot do edytora.
 // Stukniecie = idz tam, dwa szybkie = biegnij; stukniecie w obiekt ze skryptem = podejdz i uzyj, A = uzyj najblizszego.
-// Kursor: mysz (PC) albo prawa galka (konsola); pod kursorem opis obiektu. X = dziennik zdarzen.
+// Kursor: mysz (PC) albo prawa galka (konsola); pod kursorem ikona i opis obiektu (Kursor.cs). X = dziennik zdarzen, B = styl kursora.
 using Iso;
 using IsoMapa;
 using System.IO;
@@ -237,7 +237,7 @@ class Program
     }
 
     // kursor: prawa galka (zaczyna przy postaci, potem plynie za galka), inaczej mysz; obiekt pod nim -> mapa.Hovered
-    static void Kursor()
+    static void RuchKursora()
     {
         float rx = Input.RightStickX(), ry = Input.RightStickY();
         if (Mathf.Abs(rx) + Mathf.Abs(ry) > 0.25f)
@@ -276,12 +276,13 @@ class Program
         if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (Input.Pressed(Btn.Start)) pomoc = !pomoc;
         if (Input.Pressed(Btn.X)) dziennik = !dziennik;
+        if (Input.Pressed(Btn.B)) { Kursor.Styl = (Kursor.Styl + 1) % 3; Game.Say("Kursor: " + Kursor.Style[Kursor.Styl], 2); }
         if (celCzas > 0) celCzas -= Time.Delta();
         if (Game.TextTime > 0) Game.TextTime -= Time.Delta();
         if (Game.WarningTime > 0) Game.WarningTime -= Time.Delta();
         foreach (GameScript g in Game.Scripts) g.Update();
         mapa.UpdateSkryptow();
-        Kursor();
+        RuchKursora();
         if (gracz == null) return;
         gracz.Update();
         mapa.CheckPlayer(gracz.Miejsce, gracz.Bok);
@@ -321,6 +322,7 @@ class Program
         l.Add("Prawa galka + A   kursor: idz / uzyj tam");
         l.Add("A  (X)   uzyj najblizszego");
         l.Add("X  (S)   dziennik zdarzen");
+        l.Add("B  (Z)   styl kursora");
         l.Add("Y  (A)   kamera na postac");
         l.Add("L / R  (Q / W)   zoom");
         l.Add("Strzalki   przesun widok");
@@ -343,7 +345,7 @@ class Program
         for (int i = 0; i < Game.Dziennik.Count; i++) Gfx.Text(x + 8, y + 28 + i * 24, Game.Dziennik[i], Color.White, 18);
     }
 
-    // kursor galki i opis obiektu pod kursorem
+    // krzyzyk galki; opis i ikona obiektu pod kursorem: Kursor.cs
     static void RysujKursor()
     {
         if (kurCzas > 0 && !Input.HasMouse())       // krzyzyk galki (mysz ma swoj kursor)
@@ -351,13 +353,7 @@ class Program
             Gfx.Line(kurX - 14, kurY, kurX - 4, kurY, Color.White, 3); Gfx.Line(kurX + 4, kurY, kurX + 14, kurY, Color.White, 3);
             Gfx.Line(kurX, kurY - 14, kurX, kurY - 4, Color.White, 3); Gfx.Line(kurX, kurY + 4, kurX, kurY + 14, Color.White, 3);
         }
-        MapObject o = mapa.Hovered;
-        if (o == null) return;
-        string opis = o.Description();
-        if (opis == null || opis == "") opis = o.Skrypt;    // bez opisu: chociaz nazwa skryptu
-        float sz = Gfx.TextWidth(opis, 22) + 20, x = Mathf.Min(kurX + 18, Gfx.Width() - sz - 4), y = Mathf.Max(kurY - 44, 4);
-        Ramka(x, y, sz, 34, Color.Black, 0.75f);
-        Gfx.Text(x + 10, y + 5, opis, Color.White, 22);
+        Kursor.Rysuj(mapa.Hovered, kurX, kurY);     // co pokazac, mowi obiekt; jak, decyduje Kursor.cs
     }
 
     static void Napis(string t, float y, int tlo)

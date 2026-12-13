@@ -12,6 +12,7 @@ static class Skrypty
             case "Krzeslo": return new Krzeslo();
             case "Lampka": return new Lampka();
             case "Strefa": return new Strefa();
+            case "Wlaz": return new Wlaz();
         }
         return null;
     }

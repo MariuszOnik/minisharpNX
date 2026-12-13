@@ -109,12 +109,10 @@ public static class Ev
     public const string Enter = "enter";            // gracz wszedł w pudełko obiektu, np. strefę (MapObject)
     public const string Exit = "exit";              // gracz z niego wyszedł (MapObject)
     public const string MapChanged = "mapchanged";  // gracz jest na nowej mapie (Mapa)
-    public const string HoverIn = "hoverin";        // kursor najechal na obiekt ze skryptem (MapObject)
-    public const string HoverOut = "hoverout";      // kursor z niego zjechal (MapObject)
 
     public static bool Silnika(string nazwa)
     {
-        return nazwa == Use || nazwa == Touch || nazwa == Enter || nazwa == Exit || nazwa == MapChanged || nazwa == HoverIn || nazwa == HoverOut;
+        return nazwa == Use || nazwa == Touch || nazwa == Enter || nazwa == Exit || nazwa == MapChanged;
     }
 }
 
@@ -252,6 +250,13 @@ public class MapObject
     // opis pod kursorem; domyślnie właściwość "opis" z mapy ("" = bez opisu). Skrypt może dać własny:
     //   public override string Description() { return Otwarte ? "Drzwi (otwarte)" : "Drzwi"; }
     public virtual string Description() { return Prop("opis"); }
+    // ikona kursora nad obiektem: nazwa ("use", "look", "talk", "door", "locked"...), rysunek wybiera gra (jej kursor).
+    // Domyślnie właściwość "kursor" z mapy ("" = bez ikony). Skrypt może ją zmieniać ze stanem:
+    //   public override string CursorIcon() { return Zamkniete ? "locked" : "door"; }
+    public virtual string CursorIcon() { return Prop("kursor"); }
+    // kursor najechał na ten obiekt / zjechał z niego (tylko dla tego obiektu, np. podświetlenie)
+    public virtual void OnHoverIn() { }
+    public virtual void OnHoverOut() { }
     // słuchaj zdarzenia, dopóki ten obiekt jest na mapie: On("alarm", d => Visible = !Visible);
     public int On(string name, Action<object> action) { return Events.On(name, action, this); }
     public float Range = 6;                // dla OnNear / OnFar
@@ -608,15 +613,15 @@ public class Mapa
     public MapObject Hovered;               // obiekt ze skryptem pod kursorem (null = nic)
 
     // wołać co klatkę (po Rysuj) z punktem kursora na ekranie; on = false: kursora nie ma (nic pod nim).
-    // Zmiana obiektu pod kursorem = zdarzenia Ev.HoverOut (stary) i Ev.HoverIn (nowy).
+    // Zmiana obiektu pod kursorem: stary.OnHoverOut(), nowy.OnHoverIn() (bez zdarzeń dla wszystkich: to sprawa kursora).
     public void Cursor(float x, float y, bool on = true)
     {
         MapObject o = on ? Pod(x, y, true) : null;
         if (o == Hovered) return;
         MapObject stary = Hovered;
         Hovered = o;
-        if (stary != null) Events.Emit(Ev.HoverOut, stary);
-        if (o != null) Events.Emit(Ev.HoverIn, o);
+        if (stary != null) stary.OnHoverOut();
+        if (o != null) o.OnHoverIn();
     }
 
     // ---------- dach nad głową ----------
