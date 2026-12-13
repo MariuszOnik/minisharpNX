@@ -137,7 +137,7 @@ class Postac : IsoObiekt
     // (sprajt ma z niej 24 klatki, wiec tam zamach jest szybszy)
     // w grze zamach obejmuje 360 / 8 = 45 stopni: wachlarze z 8 kierunkow skladaja sie w pelne kolo
     public const float PolZamachu = 22.5f, DoCewki = 5.7f;
-    public float Zamach => Idzie ? PolZamachu * Mathf.Sin(2 * Mathf.PI * czasChodu * 15 / (Tryb3D && m3 != null ? 64 : 24)) : 0;
+    public float Zamach => !kopie ? PolZamachu * Mathf.Sin(2 * Mathf.PI * czasChodu * 15 / (Tryb3D && m3 != null ? 64 : 24)) : 0;
 
     // gdzie na ziemi jest cewka wykrywacza: reka z prawej (0,21 m), wysiegnik 0,98 m, 1 pole = 0,2121 m
     public Vector3 Cewka => CewkaPrzy(Zamach);
@@ -307,6 +307,7 @@ class Postac : IsoObiekt
                 Dzwiek.Graj(drab ? "standnormalleathladder" : Gra.WBazie ? "standnormalleathmetal" : "standnormalleathgravel", 0.45f);
             }
         }
+        else if (!kopie) czasChodu += dt;      // na postoju cewka dalej zamiata lewo-prawo (pasek w wachlarzu jezdzi)
         bylX = X; bylY = Y; bylZ = Z;
         if (kopie)                              // lopata wchodzi w ziemie w 3. klatce kazdego z 3 sztychow (po 14 klatek, 15 na s)
         {

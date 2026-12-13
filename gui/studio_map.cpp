@@ -905,11 +905,38 @@ std::string g_playReq;                  /* the game's Program.cs for Studio to r
 void play_file(const std::string& path, const char* data, const char* end) {
     if (FILE* f = fopen(path.c_str(), "wb")) { fwrite(data, 1, (size_t)(end - data), f); fclose(f); }
 }
+/* the game project a map belongs to: <project>/mapy/<map> with <project>/Program.cs; "" = a map outside projects */
+std::string map_project(const std::string& mapDir) {
+    size_t s = mapDir.find_last_of('/');
+    if (s == std::string::npos || s < 5 || mapDir.compare(s - 5, 5, "/mapy") != 0) return "";
+    std::string p = mapDir.substr(0, s - 5);
+    return exists(p + "/Program.cs") ? p : "";
+}
+/* a project's game: only Skrypty.cs (name -> class) and uses.txt are written; the game's own code is never touched */
+void play_scripts(const std::string& proj, const std::string& header) {
+    std::vector<std::string> ms = map_scripts();
+    std::string src = header +
+                      "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static IsoObiekt Nowy(string nazwa)\n    {\n"
+                      "        switch (nazwa)\n        {\n";
+    for (const char* n : READY_SCRIPTS) src += std::string("            case \"") + n + "\": return new " + n + "();\n";
+    for (const std::string& n : ms) src += "            case \"" + n + "\": return new " + n + "();\n";
+    src += "        }\n        return null;\n    }\n}\n";
+    play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());
+    std::string dir = g_dir;
+    if (dir.compare(0, proj.size() + 1, proj + "/") == 0) dir = dir.substr(proj.size() + 1);
+    else if (dir.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) dir = "../" + dir.substr(g_appDir.size() + 1);
+    std::string uses = "# skrypty mapy (pisze edytor map)\n";
+    if (!ms.empty()) uses += dir + "/skrypty/\n";
+    play_file(proj + "/uses.txt", uses.data(), uses.data() + uses.size());
+}
 void play_prepare() {
-    std::string proj = g_appDir + "/GrajMapa";
+    std::string proj = map_project(g_dir);
+    bool own = !proj.empty();
+    if (!own) proj = g_appDir + "/GrajMapa";
     MKDIR(proj.c_str());
     std::string prog = proj + "/Program.cs", old = read_all(prog);
-    if (old.empty() || old.compare(0, strlen(PLAY_MARK), PLAY_MARK) == 0) {
+    if (own) play_scripts(proj, "// Plik pisze edytor map przy kazdym \"Graj\" (nazwa skryptu z mapy -> jego klasa); nie zmieniaj go recznie\n");
+    else if (old.empty() || old.compare(0, strlen(PLAY_MARK), PLAY_MARK) == 0) {
         play_file(prog, ms_play_prog, ms_play_prog_end);
         play_file(proj + "/Postac.cs", ms_play_postac, ms_play_postac_end);
         play_file(proj + "/FtSprite.cs", ms_play_ftsprite, ms_play_ftsprite_end);
@@ -917,23 +944,12 @@ void play_prepare() {
         play_file(proj + "/Gra.cs", ms_play_gra, ms_play_gra_end);
         play_file(proj + "/Znaleziska.cs", ms_play_znal, ms_play_znal_end);
         play_file(proj + "/Baza.cs", ms_play_baza, ms_play_baza_end);
-        std::vector<std::string> ms = map_scripts();
-        std::string src = "// GrajMapa - plik z edytora map (pisany przy kazdym \"Graj\": nazwa skryptu z mapy -> jego klasa)\n"
-                          "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static IsoObiekt Nowy(string nazwa)\n    {\n"
-                          "        switch (nazwa)\n        {\n";
-        for (const char* n : READY_SCRIPTS) src += std::string("            case \"") + n + "\": return new " + n + "();\n";
-        for (const std::string& n : ms) src += "            case \"" + n + "\": return new " + n + "();\n";
-        src += "        }\n        return null;\n    }\n}\n";
-        play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());
-        std::string dir = g_dir;
-        if (dir.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) dir = "../" + dir.substr(g_appDir.size() + 1);
-        std::string uses = "# skrypty mapy (pisze edytor map)\n";
-        if (!ms.empty()) uses += dir + "/skrypty/\n";
-        play_file(proj + "/uses.txt", uses.data(), uses.data() + uses.size());
+        play_scripts(proj, "// GrajMapa - plik z edytora map (pisany przy kazdym \"Graj\": nazwa skryptu z mapy -> jego klasa)\n");
     }
     /* the map's path from the project's folder (Studio runs the game there) */
     std::string mp = g_dir + "/mapa.json";
-    if (mp.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) mp = "../" + mp.substr(g_appDir.size() + 1);
+    if (mp.compare(0, proj.size() + 1, proj + "/") == 0) mp = mp.substr(proj.size() + 1);
+    else if (mp.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) mp = "../" + mp.substr(g_appDir.size() + 1);
     float x = 0, y = 0;
     iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
     float sz = g_base;

@@ -1,0 +1,10 @@
+# Prywatne: leżą w projekcie, ale nie trafiają do repo (grafika i dźwięki FT, modele, zapisy gry)
+mapy/*/*.png
+modele/
+sprajty/
+dzwieki/
+zapis/
+*.bak
+# pisze edytor map przy każdym „Graj”
+start.json
+uses.txt

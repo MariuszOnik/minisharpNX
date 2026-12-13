@@ -82,6 +82,9 @@ $(BUILD)/obj/gui/%.o: gui/%.cpp $(wildcard gui/*.h) gui/third_party/textedit/Tex
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DEX_DIR=sdk/examples -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
 
+# the game "Graj" is built into the map editor (.incbin): rebuild it when the game's code changes
+$(BUILD)/obj/gui/studio_map.o: $(wildcard sdk/examples/GrajMapa/*.cs) sdk/examples/SprajtyFT/czytnik/FtSprite.cs
+
 $(BUILD)/obj/platform/pc_studio/main_studio.o: platform/pc_studio/main_studio.c gui/studio.h $(HDR) | $(TMPDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Igui -c -o $@ $<
