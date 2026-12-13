@@ -201,6 +201,10 @@ public class Mapa
     List<IsoObject> ostatnie = new List<IsoObject>();
     Dictionary<int, IsoObiekt> poId = new Dictionary<int, IsoObiekt>();
     Func<string, IsoObiekt> skrypty;
+    string plik = "";                       // skąd wczytana (do komunikatów)
+    // skrypty z mapy, których gra nie zna (literówka, brak pliku w skrypty/, mapa bez nich w grze):
+    // obiekt zostaje zwykłym kaflem, a nazwa trafia tu i do konsoli; gra może je pokazać na ekranie
+    public List<string> NieznaneSkrypty = new List<string>();
 
     // pusta mapa z katalogiem sprajtów (ścieżka iso.json)
     public static Mapa Nowa(string katalog, Func<string, IsoObiekt> skrypty = null)
@@ -233,6 +237,7 @@ public class Mapa
         MapaPlik p = JsonSerializer.Deserialize<MapaPlik>(File.ReadAllText(sciezka));
         string dir = Folder(sciezka);
         Mapa m = Nowa(dir + (p.Katalog ?? "iso.json"), skrypty);
+        m.plik = sciezka;
         if (p.Obiekty != null)
             foreach (ObiektPlik o in p.Obiekty)
             {
@@ -270,7 +275,15 @@ public class Mapa
         IsoSprajt s = Znajdz(im, komorka);
         if (s == null) throw new ArgumentException("no sprite " + komorka + " in " + obraz);
         IsoObiekt o = null;
-        if (skrypt != null && skrypt != "" && skrypty != null) o = skrypty(skrypt);
+        if (skrypt != null && skrypt != "" && skrypty != null)
+        {
+            o = skrypty(skrypt);
+            if (o == null && !NieznaneSkrypty.Contains(skrypt))
+            {
+                NieznaneSkrypty.Add(skrypt);
+                Console.WriteLine("Mapa " + plik + ": nieznany skrypt " + skrypt + " (obiekt bez skryptu)");
+            }
+        }
         if (o == null) o = new IsoObiekt();
         o.Mapa = this; o.Obraz = im; o.Sprajt = s;
         o.Skrypt = skrypt == "" ? null : skrypt;

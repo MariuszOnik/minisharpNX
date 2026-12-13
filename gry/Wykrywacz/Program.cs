@@ -66,6 +66,10 @@ class Program
         w.CameraX += Gfx.Width() / 2 - p.x;
         w.CameraY += Gfx.Height() / 2 - p.y;
         Gracz(s);
+        // skrypty z map, ktorych gra nie zna: od razu na ekranie (inaczej obiekt cicho zostaje zwyklym kaflem)
+        var nieznane = new List<string>(mapa.NieznaneSkrypty);
+        if (Baza.Mapa != null) foreach (string n in Baza.Mapa.NieznaneSkrypty) if (!nieznane.Contains(n)) nieznane.Add(n);
+        if (nieznane.Count > 0) Gra.Ostrzez("Nieznany skrypt: " + string.Join(", ", nieznane) + " (brak w skrypty/?)");
     }
 
     // gracz w miejscu do stania najblizej srodka widoku
@@ -344,6 +348,7 @@ class Program
         if (celCzas > 0) celCzas -= Time.Delta();
         if (infoCzas > 0) infoCzas -= Time.Delta();
         if (Gra.TekstCzas > 0) Gra.TekstCzas -= Time.Delta();
+        if (Gra.OstrzezenieCzas > 0) Gra.OstrzezenieCzas -= Time.Delta();
         if (Input.Pressed(Btn.Start)) pomoc = !pomoc;
         mapa.UpdateSkryptow();
         if (gracz == null) return;
@@ -436,6 +441,14 @@ class Program
             Gfx.Rect(tx - 16, ty - 8, tw + 32, 46, Color.Black);
             Gfx.Alpha(1);
             Gfx.Text(tx, ty, Gra.Tekst, Color.White, 28);
+        }
+        if (Gra.OstrzezenieCzas > 0)
+        {
+            float tw = Gfx.TextWidth(Gra.Ostrzezenie, 28), tx = (Gfx.Width() - tw) / 2, ty = Gfx.Height() - 130;
+            Gfx.Alpha(0.8f);
+            Gfx.Rect(tx - 16, ty - 8, tw + 32, 46, Gfx.Rgb(110, 0, 0));
+            Gfx.Alpha(1);
+            Gfx.Text(tx, ty, Gra.Ostrzezenie, Color.White, 28);
         }
         if (infoCzas > 0) Gfx.Text(12, 12, info, Color.Orange, 24);
     }

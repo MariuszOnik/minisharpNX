@@ -16,6 +16,11 @@ static class Gra
     // napis na dole ekranu
     public static void Napisz(string t, float sekund = 3) { Tekst = t; TekstCzas = sekund; Console.WriteLine(t); }
 
+    // ostrzezenie (np. blad w mapie): osobna czerwona linia nad napisem, zwykle napisy jej nie zakrywaja
+    public static string Ostrzezenie = "";
+    public static float OstrzezenieCzas;
+    public static void Ostrzez(string t, float sekund = 10) { Ostrzezenie = t; OstrzezenieCzas = sekund; Console.WriteLine("UWAGA: " + t); }
+
     // Gra.Ustaw("klucz", "mam"); ... if (Gra.Zmienna("klucz") == "mam")
     public static void Ustaw(string nazwa, string wartosc) { Zmienne[nazwa] = wartosc; }
     public static string Zmienna(string nazwa, string domyslnie = "")
