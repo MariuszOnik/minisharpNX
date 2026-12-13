@@ -1,27 +1,15 @@
-// Skrypt Test: obiekt mapy z takim skryptem to obiekt tej klasy.
-// Gra.Napisz("tekst") - napis na ekranie; Gra.Gracz - postac gracza; Widoczny, X, Y, Z - ten obiekt.
-// Niepotrzebne metody mozesz usunac. Sa tez: Start(), Update() (co klatke), PoOdejsciu(), PoWyjsciu().
-using IsoMapa;
-
 class Test : IsoObiekt
 {
+    float zegar;                       // pole: każdy obiekt ma swój
 
-	bool isVisible  = true; 
-    // gracz stuknal obiekt, podszedl i uzyl go (albo A)
-    public override void PoUzyciu()
+    public override void Start()
     {
-        Gra.Napisz("Test: uzyto");
-        //
-        Widoczny = !isVisible;
+        Gra.Napisz("Test gotowy");
     }
 
-    // gracz podszedl na 6 pol (Zasieg)
-    public override void PoPodejsciu()
+    public override void Update()
     {
-    }
-
-    // gracz wszedl na ten obiekt (strefa: kafel "Invisible Tile" z tym skryptem)
-    public override void PoWejsciu()
-    {
+        zegar += Time.Delta();
+        if (zegar > 0.5f) { zegar = 0; Widoczny = !Widoczny; }
     }
 }

@@ -99,7 +99,7 @@ static class Baza
         {
             case "Wlaz": return new Wlaz();
             case "Grzadka": return new Grzadka();
-            default: return null;
+            default: return Skrypty.Nowy(nazwa);    // skrypty z edytora (skrypty/ projektu)
         }
     }
 
