@@ -6,7 +6,7 @@ class Alarm : MapObject
     public override void OnUse()
     {
         Game.Say("Alarm!");
-        Events.Emit("alarm", this);
+        Events.Emit(Zd.Alarm, this);
     }
 
     public override string Description() { return "Terminal alarmowy (uzyj)"; }

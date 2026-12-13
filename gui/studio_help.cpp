@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <dirent.h>
 
 namespace {
@@ -103,10 +104,26 @@ void show(const Chapter& c, const std::function<void(const std::string&)>& tryIt
         }
         if (l.compare(0, 2, "# ") == 0) { flush(); ImGui::SetWindowFontScale(1.3f); ImGui::TextWrapped("%s", plain(l.substr(2)).c_str()); ImGui::SetWindowFontScale(1); ImGui::Separator(); continue; }
         if (l.compare(0, 3, "## ") == 0) { flush(); ImGui::Spacing(); ImGui::SetWindowFontScale(1.15f); ImGui::TextColored(ImVec4(1, 0.85f, 0.5f, 1), "%s", plain(l.substr(3)).c_str()); ImGui::SetWindowFontScale(1); continue; }
-        if (l.compare(0, 2, "- ") == 0) { flush(); ImGui::Bullet(); ImGui::SameLine(); ImGui::TextWrapped("%s", plain(l.substr(2)).c_str()); continue; }
+        if (l.compare(0, 4, "### ") == 0) { flush(); ImGui::Spacing(); ImGui::TextColored(ImVec4(0.75f, 0.9f, 1, 1), "%s", plain(l.substr(4)).c_str()); continue; }
+        /* list items: "- text" or "1. text"; the next lines indented by spaces belong to the same item */
+        size_t num = 0;
+        while (num < l.size() && l[num] >= '0' && l[num] <= '9') num++;
+        bool numbered = num > 0 && num < 4 && l.compare(num, 2, ". ") == 0;
+        if (l.compare(0, 2, "- ") == 0 || numbered) {
+            flush();
+            std::string item = numbered ? l.substr(num + 2) : l.substr(2);
+            while (i + 1 < lines.size() && lines[i + 1].compare(0, 2, "  ") == 0 && lines[i + 1].find_first_not_of(' ') != std::string::npos) {
+                i++;
+                item += ' ' + lines[i].substr(lines[i].find_first_not_of(' '));
+            }
+            if (numbered) ImGui::TextUnformatted(l.substr(0, num + 1).c_str()); else ImGui::Bullet();
+            ImGui::SameLine();
+            ImGui::TextWrapped("%s", plain(item).c_str());
+            continue;
+        }
         if (l.empty()) { flush(); continue; }
         if (!para.empty()) para += ' ';
-        para += l;
+        para += para.compare(0, 2, "> ") == 0 && l.compare(0, 2, "> ") == 0 ? l.substr(2) : l;   /* a tip on many lines */
     }
     flush();
 }
@@ -138,6 +155,12 @@ void help_ui(const std::string& dir, const std::function<void(const std::string&
 void chapters_ui(const std::string& dir, const std::function<void(const std::string&)>& tryIt) {
     if (!g_scanned) scan(dir);
     if (g_ch.empty()) { ImGui::TextWrapped("Brak rozdzialow pomocy w %s.", dir.c_str()); return; }
+    static bool envDone;                /* MS_STUDIO_HELP=35: that chapter open (screenshots) */
+    if (!envDone) {
+        envDone = true;
+        if (const char* e = getenv("MS_STUDIO_HELP"))
+            for (size_t i = 0; i < g_ch.size(); i++) if (g_ch[i].file.find(std::string("/") + e) != std::string::npos) g_sel = (int)i;
+    }
     if (g_sel < 0 || g_sel >= (int)g_ch.size()) g_sel = 0;
     float listW = ImGui::GetFontSize() * 13;
     ImVec2 avail = ImGui::GetContentRegionAvail();

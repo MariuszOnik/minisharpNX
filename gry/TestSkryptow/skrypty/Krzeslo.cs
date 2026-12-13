@@ -7,11 +7,11 @@ class Krzeslo : MapObject
 
     public override void OnUse()
     {
-        if (Game.Get("klucz") != "tak")
+        if (Game.Get(Zm.Klucz) != "tak")
         {
-            Game.Set("klucz", "tak");
+            Game.Set(Zm.Klucz, "tak");
             Game.Say("Pod krzeslem lezy klucz! Bierzesz go.");
-            Events.Emit("klucz", this);
+            Events.Emit(Zd.Klucz, this);
             return;
         }
         ile++;

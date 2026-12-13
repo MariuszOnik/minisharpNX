@@ -7,7 +7,7 @@ class Wlaz : MapObject
     bool otwarty;
     bool podKursorem;
 
-    bool MamKlucz => Game.Get("klucz") == "tak";
+    bool MamKlucz => Game.Get(Zm.Klucz) == "tak";
 
     public override void OnUse()
     {

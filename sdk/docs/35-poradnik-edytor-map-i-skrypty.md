@@ -14,6 +14,7 @@ Gra z mapą to **projekt**, czyli folder z kilkoma rzeczami:
 - `mapy/<nazwa>/mapa.json` – mapa: co stoi gdzie, jaki ma skrypt i jakie właściwości.
 - `mapy/<nazwa>/iso.json` i obrazki `arkusz_*.png` – kafle użyte na tej mapie (edytor robi je sam przy zapisie).
 - `skrypty/*.cs` – skrypty obiektów, po jednej klasie w pliku. Tworzysz je z edytora map.
+- `zdarzenia.json`, `zmienne.json` i `skrypty/Nazwy.cs` – nazwy zdarzeń i zmiennych gry (przykład 10 w części 8a).
 - `Skrypty.cs` – lista skryptów (nazwa → klasa). **Pisze go edytor przy każdym „Graj”**, nie zmieniaj go ręcznie.
 - `start.json` – gdzie zaczyna gracz. Też pisze go edytor.
 
@@ -523,23 +524,44 @@ class Pulapka : GameScript
 
 W edytorze: dwie strefy ze skryptem `Wyzwalacz`, jedna z `zdarzenie` = `pulapka_korytarz`, druga z `zdarzenie` = `muzyka_sala`.
 
-### Przykład 10: nazwy w jednym miejscu
+### Przykład 10: nazwy zdarzeń i zmiennych z edytora (Zd. i Zm.)
 
-Gdy zdarzeń jest dużo, zbierz ich nazwy w jednej klasie. Edytor kodu podpowie je po kropce, a literówka będzie
-błędem kompilacji, nie niespodzianką w grze.
+Gdy zdarzeń jest dużo, łatwo o literówkę: `"alram"` zamiast `"alarm"`. Dlatego edytor map trzyma listę nazw całego
+projektu w jednym miejscu i robi z niej stałe dla kodu.
+
+1. W edytorze map odznacz wszystko i stuknij **Zdarzenia i zmienne ▼**.
+2. **+ zdarzenie** → nazwa `alarm`, opis „terminal włączył alarm”. **+ zmienna** → nazwa `klucz`, opis „tak = gracz ma klucz”.
+3. Edytor zapisuje listy w plikach projektu `zdarzenia.json` i `zmienne.json` i od razu pisze z nich `skrypty/Nazwy.cs`:
 
 ```
 static class Zd
 {
-    public const string Alarm = "alarm";
-    public const string Cola = "cola";
-    public const string ZadanieWykonane = "zadanie_wykonane";
+    public const string Alarm = "alarm";        // terminal włączył alarm
 }
+static class Zm
+{
+    public const string Klucz = "klucz";        // tak = gracz ma klucz
+}
+```
 
-// potem wszędzie:
+4. W skryptach piszesz stałe zamiast tekstu. Edytor kodu podpowie je po `Zd.` i `Zm.`, a literówka nie skompiluje się
+   i od razu ją zobaczysz:
+
+```
 Events.Emit(Zd.Alarm, this);
 On(Zd.Alarm, d => miga = 3);
+Game.Set(Zm.Klucz, "tak");
+if (Game.Get(Zm.Klucz) == "tak") Game.Say("Masz klucz");
 ```
+
+Nazwa `strefa_koniec` staje się w kodzie `Zd.StrefaKoniec`: podkreślenia znikają, a każde słowo zaczyna się wielką literą.
+
+> Listy przydają się też w panelu właściwości. Właściwość, której klucz zawiera słowo **zdarzenie** albo **zmienna**
+> (na przykład `zdarzenie`, `zdarzenie_wyjscia`, `zmienna`), dostaje podpowiedzi z listy. Nazwę spoza listy panel pokaże
+> na żółto z przyciskiem **+ dodaj do listy**. Przykład 9 (Wyzwalacz) z właściwością `zdarzenie` działa tak od razu.
+
+> `Nazwy.cs` pisze edytor: przy zmianie listy i przy każdym **▶ Graj**. Nie poprawiaj go ręcznie. Listy zmieniasz
+> w edytorze albo w plikach json.
 
 > Kolejność: najpierw ktoś musi słuchać, potem można ogłaszać. Słuchaczy zapisuj w `Start()`. Ogłaszaj w `OnUse`,
 > `OnEnter` albo w `Update`, ale tylko przy zmianie.
@@ -714,7 +736,7 @@ class Nazwa : MapObject
     Name Script Map Sprite Body  Prop("klucz")  SetSprite(k)  DrawSprite()
     On("zdarzenie", d => ...)
 
-Events.Emit("x", dane)   Events.On("x", d => ...)   Events.Off(nr)
+Events.Emit("x", dane)   Events.On("x", d => ...)   Events.Off(nr)   Zd.Nazwa  Zm.Nazwa (lista w edytorze)
 Ev.Use Ev.Touch Ev.Enter Ev.Exit Ev.MapChanged
 Map.Find("nazwa")   Map.FindAll("Skrypt")
 Game.Say  Game.Warn  Game.Player  Game.Set/Get  Game.ChangeMap  Game.RecalcPaths  Sound.Play

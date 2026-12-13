@@ -1,0 +1,6 @@
+{"Zdarzenia": [
+  {"Nazwa": "alarm", "Opis": "terminal wlaczyl alarm (slucha Lampka, Licznik)"},
+  {"Nazwa": "strefa", "Opis": "gracz wszedl w strefe"},
+  {"Nazwa": "strefa_koniec", "Opis": "gracz wyszedl ze strefy"},
+  {"Nazwa": "klucz", "Opis": "gracz znalazl klucz pod krzeslem"}
+]}

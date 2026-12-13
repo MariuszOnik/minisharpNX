@@ -7,7 +7,7 @@ class Lampka : MapObject
 
     public override void Start()
     {
-        On("alarm", d => miga = 3);     // On w obiekcie: przestaje sluchac, gdy obiekt zniknie z mapy
+        On(Zd.Alarm, d => miga = 3);     // On w obiekcie: przestaje sluchac, gdy obiekt zniknie z mapy
     }
 
     public override void Update()

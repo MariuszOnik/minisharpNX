@@ -923,7 +923,7 @@ std::vector<std::string> map_scripts() {
     if (DIR* d = opendir(scripts_dir().c_str())) {
         while (struct dirent* e = readdir(d)) {
             std::string n = e->d_name;
-            if (n.size() > 3 && lower(n.substr(n.size() - 3)) == ".cs") r.push_back(n.substr(0, n.size() - 3));
+            if (n.size() > 3 && lower(n.substr(n.size() - 3)) == ".cs" && lower(n) != "nazwy.cs") r.push_back(n.substr(0, n.size() - 3));   /* Nazwy.cs: the editor's constants */
         }
         closedir(d);
     }
@@ -955,7 +955,7 @@ bool script_new(std::string n) {
     for (char c : n) if (!(std::isalnum((unsigned char)c) || c == '_')) good = false;
     if (!good) { g_scriptErr = "nazwa: litery (bez polskich), cyfry i _, na poczatku litera"; return false; }
     n[0] = (char)std::toupper((unsigned char)n[0]);
-    static const char* taken[] = { "Program", "Start", "Game", "Sound", "Events", "Ev", "MapObject", "GameScript", "Gra", "Postac", "Odcinek", "Skrypty", "Mapa", "Drzwi", "AnimFT", "SprajtFT", "OdtwarzaczFT",
+    static const char* taken[] = { "Program", "Start", "Game", "Sound", "Events", "Ev", "MapObject", "GameScript", "Gra", "Postac", "Odcinek", "Skrypty", "Mapa", "Drzwi", "Nazwy", "Zd", "Zm", "AnimFT", "SprajtFT", "OdtwarzaczFT",
                                    "FtSprite", "FtImage", "FtFrame", "FtAnimation", "FtCollection" };
     for (const char* t : taken) if (lower(t) == lower(n)) { g_scriptErr = n + ": ta nazwa jest zajeta przez gre"; return false; }
     std::string p = script_path(n);
@@ -973,7 +973,7 @@ bool script_new(std::string n) {
                "    public override void OnUse()\n    {\n        Game.Say(\"%s: uzyto\");\n    }\n\n"
                "    // gracz podszedl na 6 pol (Range)\n"
                "    public override void OnNear()\n    {\n    }\n\n"
-               "    // gracz wszedl na ten obiekt (strefa: kafel \"Invisible Tile\" z tym skryptem)\n"
+               "    // gracz wszedl w pudelko obiektu (strefa: + Nowa strefa w edytorze, z tym skryptem)\n"
                "    public override void OnEnter()\n    {\n    }\n}\n", n.c_str(), n.c_str(), n.c_str());
     fclose(f);
     g_scriptErr.clear();
@@ -1002,6 +1002,7 @@ std::string map_project(const std::string& mapDir) {
     std::string p = mapDir.substr(0, s - 5);
     return exists(p + "/Program.cs") ? p : "";
 }
+void names_refresh_cs();
 /* a project's game: only Skrypty.cs (name -> class) and uses.txt are written; the game's own code is never touched */
 void play_scripts(const std::string& proj, const std::string& header) {
     std::vector<std::string> ms = map_scripts();
@@ -1019,6 +1020,7 @@ void play_scripts(const std::string& proj, const std::string& header) {
     for (const std::string& n : gl) src += "        l.Add(new " + n + "());\n";
     src += "        return l;\n    }\n}\n";
     play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());
+    names_refresh_cs();
     if (proj == map_project(g_dir)) { write_uses(proj); return; }      /* the project's own skrypty/ */
     std::string dir = g_dir;
     if (dir.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) dir = "../" + dir.substr(g_appDir.size() + 1);
@@ -1312,6 +1314,135 @@ void ghost_put() {
     }
 }
 
+/* ---------- the project's events and variables: zdarzenia.json, zmienne.json -> skrypty/Nazwy.cs ----------
+   Lists of names kept by the editor (one place, like Ryan Hipple's event assets); Nazwy.cs has them as constants
+   (Zd.Alarm = "alarm", Zm.Klucz = "klucz"), so the code editor suggests them and a typo does not compile */
+struct NameDef { std::string name, desc; };
+std::vector<NameDef> g_nameList[2];     /* 0 events, 1 variables */
+std::string g_namesHome;                /* the folder they were read from (project, or the map outside a project) */
+const char* NAME_FILE[2] = { "zdarzenia.json", "zmienne.json" };
+const char* NAME_KEY[2] = { "Zdarzenia", "Zmienne" };
+std::string names_home() { std::string p = map_project(g_dir); return p.empty() ? g_dir : p; }
+void names_load() {
+    std::string h = names_home();
+    if (h == g_namesHome) return;
+    g_namesHome = h;
+    for (int k = 0; k < 2; k++) {
+        g_nameList[k].clear();
+        JVal j;
+        if (!json_parse(read_all(h + "/" + NAME_FILE[k]), j)) continue;
+        if (const JVal* a = j.get(NAME_KEY[k])) for (const JVal& e : a->a) if (e.t == 4 && !e.str("Nazwa").empty()) g_nameList[k].push_back({ e.str("Nazwa"), e.str("Opis") });
+    }
+}
+bool name_known(int k, const std::string& n) { names_load(); for (const NameDef& d : g_nameList[k]) if (d.name == n) return true; return false; }
+/* "zadanie_wykonane" -> ZadanieWykonane */
+std::string cs_ident(const std::string& n) {
+    std::string o; bool up = true;
+    for (char c : n) { if (c == '_') { up = true; continue; } o += up ? (char)std::toupper((unsigned char)c) : c; up = false; }
+    if (o.empty() || std::isdigit((unsigned char)o[0])) o = "_" + o;
+    return o;
+}
+void names_write_cs() {
+    names_load();
+    std::string src = "// Plik pisze edytor map z zdarzenia.json i zmienne.json (panel \"Zdarzenia i zmienne\"); nie zmieniaj go recznie.\n"
+                      "//   Events.Emit(Zd.Alarm, this);   On(Zd.Alarm, d => ...);   Game.Set(Zm.Klucz, \"tak\");   Game.Get(Zm.Klucz)\n";
+    const char* cls[2] = { "Zd", "Zm" };
+    const char* what[2] = { "nazwy zdarzen (Events.Emit / On)", "nazwy zmiennych gry (Game.Set / Game.Get)" };
+    for (int k = 0; k < 2; k++) {
+        src += std::string("\n// ") + what[k] + "\nstatic class " + cls[k] + "\n{\n";
+        for (const NameDef& d : g_nameList[k]) {
+            std::string c = d.desc; for (char& ch : c) if (ch == '\n' || ch == '\r') ch = ' ';
+            src += "    public const string " + cs_ident(d.name) + " = " + json_quote(d.name) + ";" + (c.empty() ? "" : "    // " + c) + "\n";
+        }
+        src += "}\n";
+    }
+    MKDIR(scripts_dir().c_str());
+    if (!map_project(g_dir).empty()) write_uses(map_project(g_dir));
+    if (FILE* f = fopen((scripts_dir() + "/Nazwy.cs").c_str(), "wb")) { fputs(src.c_str(), f); fclose(f); }
+}
+/* at "Graj": Nazwy.cs again (also when the lists were changed outside the editor) */
+void names_refresh_cs() {
+    g_namesHome.clear();
+    names_load();
+    if (!g_nameList[0].empty() || !g_nameList[1].empty() || exists(scripts_dir() + "/Nazwy.cs")) names_write_cs();
+}
+void names_save(int k) {
+    std::string out = std::string("{\"") + NAME_KEY[k] + "\": [\n";
+    for (size_t i = 0; i < g_nameList[k].size(); i++)
+        out += "  {\"Nazwa\": " + json_quote(g_nameList[k][i].name) + ", \"Opis\": " + json_quote(g_nameList[k][i].desc) + "}" + (i + 1 < g_nameList[k].size() ? ",\n" : "\n");
+    out += "]}\n";
+    if (FILE* f = fopen((g_namesHome + "/" + NAME_FILE[k]).c_str(), "wb")) { fputs(out.c_str(), f); fclose(f); }
+    names_write_cs();
+}
+/* a new name: small letters, digits and _, a letter first; "" = fine, else why not */
+std::string name_add(int k, std::string n, const std::string& desc) {
+    names_load();
+    while (!n.empty() && n.back() == ' ') n.pop_back();
+    while (!n.empty() && n[0] == ' ') n.erase(0, 1);
+    n = lower(n);
+    for (char& c : n) if (c == ' ' || c == '-') c = '_';
+    bool good = !n.empty() && std::isalpha((unsigned char)n[0]);
+    for (char c : n) if (!(std::isalnum((unsigned char)c) || c == '_')) good = false;
+    if (!good) return "nazwa: male litery (bez polskich), cyfry i _, na poczatku litera";
+    if (name_known(k, n)) return "jest juz " + n;
+    g_nameList[k].push_back({ n, desc });
+    names_save(k);
+    return "";
+}
+bool g_namesOpen; int g_nameNew = -1;   /* the list shown; typing a new one into list 0/1 (PC) */
+char g_nameBuf[64], g_descBuf[160];
+std::string g_nameErr;
+void names_ui(float big, float w2) {
+    names_load();
+    if (map_project(g_dir).empty() && !exists(g_dir + "/mapa.json")) return;
+    if (g_namesOpen) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+    bool tog = ImGui::Button((std::string("Zdarzenia i zmienne") + (g_namesOpen ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), ImVec2(-1, big));
+    if (g_namesOpen) ImGui::PopStyleColor();
+    if (tog) { g_namesOpen = !g_namesOpen; g_nameNew = -1; g_nameErr.clear(); }
+    if (!g_namesOpen) return;
+    float xw = ImGui::GetFrameHeight() * 1.6f;
+    const char* head[2] = { "Zdarzenia (Zd.)", "Zmienne gry (Zm.)" };
+    const char* add[2] = { "+ zdarzenie", "+ zmienna" };
+    for (int k = 0; k < 2; k++) {
+        ImGui::PushID(k);
+        ImGui::SeparatorText(head[k]);
+        for (size_t i = 0; i < g_nameList[k].size(); i++) {
+            ImGui::PushID((int)i);
+            const NameDef& d = g_nameList[k][i];
+            if (ImGui::Button("x", ImVec2(xw, 0))) { g_nameList[k].erase(g_nameList[k].begin() + i); names_save(k); ImGui::PopID(); break; }
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            ImGui::TextUnformatted((d.name + "   " + (k == 0 ? "Zd." : "Zm.") + cs_ident(d.name)).c_str());
+            if (!d.desc.empty()) { ImGui::PushTextWrapPos(); ImGui::TextDisabled("%s", d.desc.c_str()); ImGui::PopTextWrapPos(); }
+            ImGui::EndGroup();
+            ImGui::PopID();
+        }
+        if (g_nameNew == k) {
+            ImGui::TextUnformatted("Nazwa:");
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputText("##n", g_nameBuf, sizeof g_nameBuf);
+            ImGui::TextUnformatted("Opis (dla Ciebie):");
+            ImGui::SetNextItemWidth(-1);
+            bool enter = ImGui::InputText("##o", g_descBuf, sizeof g_descBuf, ImGuiInputTextFlags_EnterReturnsTrue);
+            if (enter || ImGui::Button("Dodaj", ImVec2(w2, big))) { g_nameErr = name_add(k, g_nameBuf, g_descBuf); if (g_nameErr.empty()) g_nameNew = -1; }
+            ImGui::SameLine();
+            if (ImGui::Button("Anuluj", ImVec2(w2, big))) { g_nameNew = -1; g_nameErr.clear(); }
+        } else if (ImGui::Button(add[k], ImVec2(-1, big))) {
+            g_nameErr.clear();
+            if (g_askText) {
+                char n[64] = "", d[160] = "";
+                if (g_askText(k == 0 ? "Nazwa zdarzenia" : "Nazwa zmiennej", n, sizeof n) && n[0]) {
+                    g_askText("Opis (moze byc pusty)", d, sizeof d);
+                    g_nameErr = name_add(k, n, d);
+                }
+            } else { g_nameNew = k; g_nameBuf[0] = g_descBuf[0] = 0; }
+        }
+        ImGui::PopID();
+    }
+    if (!g_nameErr.empty()) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "%s", g_nameErr.c_str());
+    ImGui::TextDisabled("w kodzie: Zd.Nazwa, Zm.Nazwa (plik skrypty/Nazwy.cs)");
+}
+
 /* ---------- the object's properties ("Wlasciwosci": what the script reads with Prop("klucz")) ---------- */
 std::string prop_of(const Obj& o, const std::string& k) { for (auto& q : o.props) if (q.first == k) return q.second; return ""; }
 void prop_set(Obj& o, const std::string& k, const std::string& v) {
@@ -1363,6 +1494,21 @@ void props_ui(float big, float w2) {
         if (k == "nazwa" && name_count(v) > 1) ImGui::TextWrapped("ta nazwa jest juz u innego obiektu: Find ostrzeze");
         if (k == "cel" && !v.empty() && !name_count(v)) ImGui::TextWrapped("nie ma obiektu o nazwie \"%s\"", v.c_str());
         ImGui::PopStyleColor();
+        int list = k.find("zdarzenie") != std::string::npos ? 0 : k.find("zmienna") != std::string::npos ? 1 : -1;
+        if (list >= 0) {                /* a key with "zdarzenie" / "zmienna": the names from the project's lists */
+            bool known = name_known(list, v);
+            if (!v.empty() && !known) {
+                ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "\"%s\" nie ma na liscie %s", v.c_str(), list == 0 ? "zdarzen" : "zmiennych");
+                if (ImGui::Button("+ dodaj do listy", ImVec2(-1, big))) name_add(list, v, "");
+            }
+            if (g_propEdit == (int)q || v.empty() || !known) {
+                ImGui::Indent(12);
+                if (g_nameList[list].empty()) ImGui::TextWrapped("(lista pusta: odznacz obiekt, \"Zdarzenia i zmienne\")");
+                for (const NameDef& d : g_nameList[list])
+                    if (ImGui::Button(("-> " + d.name).c_str(), ImVec2(-1, big))) { prop_set(o, k, d.name); g_propEdit = -1; }
+                ImGui::Unindent(12);
+            }
+        }
         if (k == "kursor" || (k == "cel" && (g_propEdit == (int)q || v.empty() || !name_count(v)))) {
             ImGui::Indent(12);
             if (k == "kursor") {
@@ -2384,6 +2530,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
     if (const char* v = getenv("MS_STUDIO_MAP_LAYER")) { g_allLayers = false; g_layer = atoi(v); }
     if (const char* v = getenv("MS_STUDIO_MAP_ZOOM")) g_zoom = (float)atof(v);
     if (getenv("MS_STUDIO_MAP_SCRIPTS")) g_pickScript = true;   /* the list of scripts open */
+    if (getenv("MS_STUDIO_MAP_NAMES")) g_namesOpen = true;      /* the events and variables open */
     if (getenv("MS_STUDIO_MAP_SEL")) {
         int best = -1; float bd = 1e30f;
         for (size_t i = 0; i < g_objs.size(); i++) {
@@ -2654,6 +2801,7 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     } else {
         ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc, albo kafel w palecie. Przeciagnij = przesun widok.");
         if (ImGui::Button("+ Nowa strefa", ImVec2(-1, big))) zone_new();
+        names_ui(big, w2);
         ImGui::Separator();
     }
     if (!g_status.empty()) {

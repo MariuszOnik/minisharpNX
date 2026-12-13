@@ -3,6 +3,6 @@ using IsoMapa;
 
 class Strefa : MapObject
 {
-    public override void OnEnter() { Events.Emit("strefa", this); }
-    public override void OnExit() { Events.Emit("strefa_koniec", this); }
+    public override void OnEnter() { Events.Emit(Zd.Strefa, this); }
+    public override void OnExit() { Events.Emit(Zd.StrefaKoniec, this); }
 }

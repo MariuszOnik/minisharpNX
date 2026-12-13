@@ -9,10 +9,10 @@ class Licznik : GameScript
     public override void Start()
     {
         Events.On(Ev.Use, d => uzycia++);
-        Events.On("alarm", d => alarmy++);
-        Events.On("strefa", d => { wStrefie = true; Game.Say("Jestes w strefie"); });
-        Events.On("strefa_koniec", d => wStrefie = false);
-        Events.On("klucz", d => klucz = true);
+        Events.On(Zd.Alarm, d => alarmy++);
+        Events.On(Zd.Strefa, d => { wStrefie = true; Game.Say("Jestes w strefie"); });
+        Events.On(Zd.StrefaKoniec, d => wStrefie = false);
+        Events.On(Zd.Klucz, d => klucz = true);
     }
 
     public override void Draw()
