@@ -68,7 +68,7 @@ class Program
         Mapa m = Mapa.Wczytaj(sciezka, Skrypty.Nowy);
         mapy[Sciezka(sciezka)] = m;
         foreach (MapObject o in m.Obiekty)
-            if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile"))
+            if (o.Sprite != null && o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile"))
             {
                 o.IsVisible = false;
                 if (o.Script != null) continue;    // strefa: niewidzialny kafel ze skryptem (OnEnter)

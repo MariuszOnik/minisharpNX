@@ -1,4 +1,4 @@
-// Strefa: plyta podlogi; wejscie i wyjscie oglaszaja zdarzenia "strefa" i "strefa_koniec"
+// Strefa: pusta strefa z edytora (fioletowe pudelko); wejscie i wyjscie oglaszaja zdarzenia "strefa" i "strefa_koniec"
 using IsoMapa;
 
 class Strefa : MapObject

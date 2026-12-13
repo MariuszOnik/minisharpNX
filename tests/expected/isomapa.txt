@@ -15,3 +15,11 @@ ostrzezenie: nikt nie slucha zdarzenia "alram" (literowka?)
 dotkniety: Nieznany
 ostrzezenie: zdarzenie "touch": blad w sluchaczu
 trzeci sluchacz tez slyszy
+strefa: True, w sortowaniu: 1, przejdzie: True
+brama: wejscie
+brama: wyjscie
+Find: True, FindAll: 1, odleglosc: 5
+ostrzezenie: Find: nie ma obiektu o nazwie "brma"
+po Z = 2 pudelko z: 2
+{"Katalog":"iso.json","Obiekty":[{"Komorka":0,"X":5,"Y":5,"Z":2,"Skrypt":"Brama","Wlasciwosci":{"nazwa":"brama"},"Pudlo":{"X":4,"Y":4,"Z":3}},{"Obraz":"miasto.png","Komorka":5,"X":0,"Y":0,"Z":0}]}
+wczytana strefa: True 4x4x3 True brama

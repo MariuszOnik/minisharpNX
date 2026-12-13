@@ -48,7 +48,7 @@ class Program
         mapa = Mapa.Wczytaj(s.Mapa, Baza.SkryptPustkowia);
         Game.Map = mapa;
         foreach (MapObject o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
-            if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile"))
+            if (o.Sprite != null && o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile"))
             {
                 o.IsVisible = false;
                 if (o.Script != null) continue;    // strefa: niewidzialny kafel ze skryptem (OnEnter)
@@ -97,7 +97,7 @@ class Program
         if (gracz.UmieKopac) Baza.Wczytaj();
         if (gracz.UmieKopac && !Game.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Game.Say("Chodz i sluchaj: buczy, gdy cewka jest nad metalem (nisko = zelazo, wysoko = cos cennego). X (S) = wskaz miejsce i kop, ZL / ZR (1 / 2) = obrot, B (Z) = celowanie cewka", 8); }
         bool drabiny = false;
-        foreach (MapObject o in mapa.Obiekty) if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Ladder")) drabiny = true;
+        foreach (MapObject o in mapa.Obiekty) if (o.Sprite != null && o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
         Console.WriteLine("postac " + (Time.Millis() - t) + " ms, miejsce " + m.x + " " + m.y + " " + m.z);
     }

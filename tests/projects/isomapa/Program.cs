@@ -10,9 +10,15 @@ class Licznik : MapObject
     public override void OnTouch() { SetSprite(8); }
 }
 
+class Brama : MapObject
+{
+    public override void OnEnter() { Console.WriteLine("brama: wejscie"); }
+    public override void OnExit() { Console.WriteLine("brama: wyjscie"); }
+}
+
 class Program
 {
-    static MapObject Nowy(string n) { return n == "Licznik" ? new Licznik() : null; }
+    static MapObject Nowy(string n) { return n == "Licznik" ? new Licznik() : n == "Brama" ? new Brama() : null; }
 
     static void Main()
     {
@@ -54,5 +60,24 @@ class Program
         Events.On(Ev.Touch, d => { throw new Exception("blad w sluchaczu"); });
         Events.On(Ev.Touch, d => Console.WriteLine("trzeci sluchacz tez slyszy"));
         w.Obiekty[2].Touch();                       // obiekt z nieznanym skryptem (zwykly MapObject)
+
+        // strefy (samo pudelko), Find / FindAll, DistanceTo
+        Mapa z = Mapa.Nowa("iso.json", Nowy);
+        MapObject b = z.DodajStrefe(5, 5, 0, 4, 4, 3, "Brama");
+        b.Props["nazwa"] = "brama";
+        z.Dodaj("miasto.png", 5, 0, 0, 0);
+        z.Update();
+        Console.WriteLine("strefa: " + b.IsZone + ", w sortowaniu: " + z.Swiat.Count + ", przejdzie: " + b.IsWalkable);
+        z.CheckPlayer(new Vector3(6, 6, 0), 1);
+        z.CheckPlayer(new Vector3(0, 0, 0), 1);
+        Console.WriteLine("Find: " + (z.Find("brama") == b) + ", FindAll: " + z.FindAll("Brama").Count + ", odleglosc: " + b.DistanceTo(new Vector3(0, 5, 0)));
+        z.Find("brma");
+        b.Z = 2; z.Update();
+        Console.WriteLine("po Z = 2 pudelko z: " + b.Body.Z);
+        z.Zapisz("strefa.json");
+        Console.WriteLine(File.ReadAllText("strefa.json"));
+        Mapa z2 = Mapa.Wczytaj("strefa.json", Nowy);
+        File.Delete("strefa.json");
+        Console.WriteLine("wczytana strefa: " + z2.Obiekty[0].IsZone + " " + z2.Obiekty[0].Size.x + "x" + z2.Obiekty[0].Size.y + "x" + z2.Obiekty[0].Size.z + " " + (z2.Obiekty[0] is Brama) + " " + z2.Obiekty[0].Name);
     }
 }

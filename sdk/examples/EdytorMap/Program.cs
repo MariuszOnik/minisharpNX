@@ -162,6 +162,7 @@ class Program
 
     static void Usun(MapObject o)
     {
+        if (o.IsZone) return;              // strefy usuwa edytor map w Studio
         var h = new Zmiana(); h.Typ = 1; h.O = o;
         h.Obraz = o.Obraz.Plik; h.Komorka = o.Sprite.Komorka; h.Skrypt = o.Script;
         h.X = o.X; h.Y = o.Y; h.Z = o.Z; h.Props = o.Props;
@@ -473,7 +474,7 @@ class Program
     static void PanelObiektu()
     {
         MapObject o = zaznaczony;
-        Gui.Napis("Obiekt: " + (o.Sprite.Nazwa ?? ("komórka " + o.Sprite.Komorka)));
+        Gui.Napis("Obiekt: " + (o.IsZone ? "strefa" : o.Sprite.Nazwa ?? ("komórka " + o.Sprite.Komorka)));
         Gui.Napis("pole " + o.X + ", " + o.Y + ", wysokość " + o.Z);
         if (Gui.Przycisk("Z -")) Przesun(o, o.X, o.Y, o.Z - 1, true);
         Gui.Obok();

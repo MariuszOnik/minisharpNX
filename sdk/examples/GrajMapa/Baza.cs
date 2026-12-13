@@ -122,7 +122,7 @@ static class Baza
         foreach (MapObject o in m.Obiekty)
         {
             IsoSprajt s = o.Sprite;
-            if (o.Script != null || s.SX != 6 || s.SY != 6 || s.SZ > 1 || Mathf.Abs(o.Z + s.Z + s.SZ - z) > 0.5f) continue;
+            if (o.Script != null || s == null || s.SX != 6 || s.SY != 6 || s.SZ > 1 || Mathf.Abs(o.Z + s.Z + s.SZ - z) > 0.5f) continue;
             float d = Mathf.Abs(o.X + s.DX - x + 9) + Mathf.Abs(o.Y + s.DY - y);
             if (d < odl) { odl = d; n = o; }
         }

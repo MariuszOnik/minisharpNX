@@ -61,6 +61,7 @@ struct Spr {
     float ax = 0, ay = 0, dx = 0, dy = 0, z = 0, sx = 1, sy = 1, sz = 1;
     int cell = 0, px = 0, py = 0, pw = 0, ph = 0;
     bool invisible = false;             /* FT "Invisible Tile": the editor's blockers */
+    bool zone = false;                  /* a zone ("Pudlo" in mapa.json): an empty box, no picture; each has its own Spr (own size) */
     int var = -1, rot = -1;             /* its groups of variants (g_vars): all numbers / the same number turned, -1 none */
 };
 struct Img {
@@ -243,6 +244,18 @@ void mlog(const char* fmt, ...) {
 int g_noTex, g_logFrames;               /* g_logFrames: frames after a load still written to the diary */                            /* sprites the last frame could not draw: their sheet has no texture */
 
 const Spr& spr_of(const Obj& o) { return g_imgs[o.img].spr[o.spr]; }
+/* zones: empty boxes with a script (triggers). They live in one image of their own without a picture ("#strefy"),
+   one Spr each (its size); they block nothing (other tiles go through them) and are not floors */
+int g_zoneImg = -1;
+bool is_zone(const Obj& o) { return o.img >= 0 && o.img == g_zoneImg; }
+int zone_spr(float sx, float sy, float sz) {
+    if (g_zoneImg < 0) { Img im; im.file = "#strefy"; g_imgs.push_back(im); g_zoneImg = (int)g_imgs.size() - 1; }
+    Spr sp; sp.name = "Strefa"; sp.zone = true; sp.sx = sx; sp.sy = sy; sp.sz = sz;
+    g_imgs[g_zoneImg].spr.push_back(sp);
+    return (int)g_imgs[g_zoneImg].spr.size() - 1;
+}
+/* not in the way of others: a zone, or an invisible tile while those are hidden */
+bool not_solid(const Obj& o) { return is_zone(o) || (!g_showInvisible && spr_of(o).invisible); }
 void box_of(const Obj& o, float b[6]) {
     const Spr& s = spr_of(o);
     b[0] = o.x + s.dx; b[1] = o.y + s.dy; b[2] = o.z + s.z; b[3] = s.sx; b[4] = s.sy; b[5] = s.sz;
@@ -303,6 +316,7 @@ void free_all() {
     g_gh.on = false;
     for (Img& i : g_imgs) if (i.tex) SDL_DestroyTexture(i.tex);
     g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
+    g_zoneImg = -1;
     for (Cat& c : g_cats) { c.loaded = false; c.img0 = -1; c.nimg = 0; }   /* its sheets were in g_imgs */
     g_byName.clear(); g_pal.clear(); g_stash.clear(); g_vars.clear();
     for (TEntry& e : g_te) { e.img = -2; e.spr = -1; }      /* their sheets were in g_imgs */
@@ -541,6 +555,13 @@ void load(const std::string& dir) {
             const JVal& j = a->a[k];
             Obj o; o.json = (int)k; o.script = j.str("Skrypt");
             std::string file = j.str("Obraz"), tile = j.str("Kafel");
+            if (const JVal* pb = j.get("Pudlo")) if (pb->t == 4) {     /* a zone: only its box */
+                o.spr = zone_spr((float)pb->num("X", 6), (float)pb->num("Y", 6), (float)pb->num("Z", 4));
+                o.img = g_zoneImg;
+                o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
+                g_objs.push_back(o);
+                continue;
+            }
             if (!tile.empty()) {                /* a tile of the catalogue, by its name */
                 if (find_tile(tile, &o.img, &o.spr)) {
                     o.x = (float)j.num("X", 0); o.y = (float)j.num("Y", 0); o.z = (float)j.num("Z", 0);
@@ -772,7 +793,8 @@ void save() {
                 j.t = 4;
                 const Img& im = g_imgs[o.img];
                 JVal v; v.t = 2;
-                if (im.cat) { v.s = im.spr[o.spr].name; j.o.push_back({ "Kafel", v }); }
+                if (is_zone(o)) { }             /* "Pudlo" below */
+                else if (im.cat) { v.s = im.spr[o.spr].name; j.o.push_back({ "Kafel", v }); }
                 else {
                     v.s = im.file; j.o.push_back({ "Obraz", v });
                     JVal c; c.t = 1; c.n = im.spr[o.spr].cell; j.o.push_back({ "Komorka", c });
@@ -783,6 +805,11 @@ void save() {
         }
         JVal& j = a->a[o.json];
         set_num(j, "X", o.x); set_num(j, "Y", o.y); set_num(j, "Z", o.z);
+        if (is_zone(o)) {
+            const Spr& zs = spr_of(o);
+            JVal pb; pb.t = 4; set_num(pb, "X", zs.sx); set_num(pb, "Y", zs.sy); set_num(pb, "Z", zs.sz);
+            jset(j, "Pudlo", pb);
+        }
         if (!o.script.empty()) jset(j, "Skrypt", jstr(o.script));
         else for (size_t q = 0; q < j.o.size(); q++) if (j.o[q].first == "Skrypt") { j.o.erase(j.o.begin() + q); break; }
         auto sh = sheetOf.find({ o.img, o.spr });  /* a catalogue tile: also where the game finds it */
@@ -1040,11 +1067,11 @@ float try_move(int i, int axis, float d) {
     if (d < 0) path[axis] += d;
     path[axis + 3] += std::fabs(d);
     for (size_t k = 0; k < g_objs.size(); k++) {
-        if ((int)k == i || g_objs[k].del || (!g_showInvisible && spr_of(g_objs[k]).invisible)) continue;   /* hidden layers still block */
+        if ((int)k == i || g_objs[k].del || not_solid(g_objs[k])) continue;   /* hidden layers still block */
         float c[6]; box_of(g_objs[k], c);
         if (overlap(path, c) && !overlap(b0, c)) near.push_back((int)k);
     }
-    if (!g_collide || g_freeMove) near.clear();     /* free: checked when it is let go (settle_sel) */
+    if (!g_collide || g_freeMove || is_zone(o)) near.clear();     /* free: checked when it is let go (settle_sel); a zone goes through walls */
     g_blocker = -1;
     float done = 0, sgn = d < 0 ? -1.0f : 1.0f, left = std::fabs(d);
     while (left > 0.0001f) {
@@ -1070,7 +1097,7 @@ float try_move(int i, int axis, float d) {
 /* free moving: the object let go where it collides goes back (and its steps leave the undo list) */
 void settle_sel() {
     Obj& o = g_objs[g_sel];
-    if (!g_freeMove || o.del || (o.x == g_fromX && o.y == g_fromY && o.z == g_fromZ)) return;
+    if (!g_freeMove || o.del || is_zone(o) || (o.x == g_fromX && o.y == g_fromY && o.z == g_fromZ)) return;
     float b[6]; box_of(o, b);
     int k = collides(b, g_sel);
     if (k < 0) return;
@@ -1104,7 +1131,7 @@ float rest_z(const float b[6], int skip, float climb = CLIMB) {
     float best = -1e30f;
     for (size_t k = 0; k < g_objs.size(); k++) {
         const Obj& o = g_objs[k];
-        if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;
+        if ((int)k == skip || o.del || not_solid(o)) continue;
         float c[6]; box_of(o, c);
         if (!(b[0] < c[0] + c[3] - 0.001f && c[0] < b[0] + b[3] - 0.001f && b[1] < c[1] + c[4] - 0.001f && c[1] < b[1] + b[4] - 0.001f)) continue;
         float top = c[2] + c[5];
@@ -1118,7 +1145,7 @@ bool anything_under(const float b[6], int skip) {
     if (g_groundFloor && b[2] >= g_base - 0.001f) return true;
     for (size_t k = 0; k < g_objs.size(); k++) {
         const Obj& o = g_objs[k];
-        if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;
+        if ((int)k == skip || o.del || not_solid(o)) continue;
         float c[6]; box_of(o, c);
         if (b[0] < c[0] + c[3] - 0.001f && c[0] < b[0] + b[3] - 0.001f && b[1] < c[1] + c[4] - 0.001f && c[1] < b[1] + b[4] - 0.001f &&
             c[2] + c[5] <= b[2] + 0.001f) return true;
@@ -1199,7 +1226,7 @@ int collides(const float b[6], int skip) {
     if (!g_collide) return -1;
     for (size_t k = 0; k < g_objs.size(); k++) {
         const Obj& o = g_objs[k];
-        if ((int)k == skip || o.del || (!g_showInvisible && spr_of(o).invisible)) continue;
+        if ((int)k == skip || o.del || not_solid(o)) continue;
         float c[6]; box_of(o, c);
         if (overlap(b, c)) return (int)k;
     }
@@ -1275,6 +1302,33 @@ void ghost_put() {
         ghost_box(b);
         g_gh.z = std::round((g_gh.z + rest_z(b, -1, std::max(CLIMB, b[5])) - b[2]) * 100) / 100;
     }
+}
+
+/* ---------- zones ---------- */
+/* a new zone 6 x 6 x 4 on the floor in the middle of the view, selected (resize it with the panel's buttons) */
+void zone_new() {
+    float x, y;
+    iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
+    Obj o; o.spr = zone_spr(6, 6, 4); o.img = g_zoneImg;
+    o.x = std::round((x - 3) / GRID) * GRID; o.y = std::round((y - 3) / GRID) * GRID; o.z = g_base;
+    float b[6]; box_of(o, b);
+    o.z = rest_z(b, -1, 1000);
+    g_objs.push_back(o);
+    int i = (int)g_objs.size() - 1;
+    put_in_sorter(i, false);
+    g_undo.push_back({ i, o.x, o.y, o.z, U_ADD });
+    g_dirty = true;
+    select(i);
+    g_status = "nowa strefa: wybierz jej skrypt (np. OnEnter), rozmiar przyciskami";
+}
+/* the selected zone's size along axis (0 x, 1 y, 2 z) by d, at least 1 */
+void zone_size(int axis, float d) {
+    if (g_sel < 0 || !is_zone(g_objs[g_sel])) return;
+    Spr& sp = g_imgs[g_zoneImg].spr[g_objs[g_sel].spr];
+    float* v = axis == 0 ? &sp.sx : axis == 1 ? &sp.sy : &sp.sz;
+    *v = std::max(1.0f, *v + d);
+    put_in_sorter(g_sel, true);
+    g_dirty = true;
 }
 
 /* ---------- the rectangle ---------- */
@@ -1548,7 +1602,7 @@ void navi_update() {
     navi_free(g_navi); g_navi = nullptr; g_naviKey = k2;
     std::vector<NaviBox> bs;
     for (const Obj& o : g_objs) {
-        if (o.del || o.img < 0) continue;
+        if (o.del || o.img < 0 || is_zone(o)) continue;
         const Spr& sp = spr_of(o);
         int ladder, kind = navi_kind(sp.name.c_str(), &ladder);
         if (kind < 0) continue;
@@ -1810,6 +1864,7 @@ void canvas(ImVec2 size) {
         const Obj& o = g_objs[i];
         bool dim = !g_allLayers && layer_of(o) < g_layer;
         float b[6]; box_of(o, b);
+        if (is_zone(o)) { draw_box(dl, c, b, IM_COL32(170, 80, 255, dim ? 25 : 60), true, 0); draw_box(dl, c, b, IM_COL32(200, 130, 255, 230), false, 2); continue; }
         if (g_view != V_BOXES) draw_sprite(dl, c, o, dim ? IM_COL32(95, 95, 105, 255) : IM_COL32_WHITE);
         if (g_view == V_BOXES) draw_box(dl, c, b, dim ? IM_COL32(120, 120, 120, 255) : spr_of(o).invisible ? IM_COL32(220, 90, 220, 255) : IM_COL32(215, 215, 215, 255), true, 1);
     }
@@ -1824,7 +1879,7 @@ void canvas(ImVec2 size) {
         const Obj& o = g_objs[i];
         if (o.script.empty()) continue;
         float b[6]; box_of(o, b);
-        draw_box(dl, c, b, IM_COL32(255, 70, 60, 255), false, 2);
+        if (!is_zone(o)) draw_box(dl, c, b, IM_COL32(255, 70, 60, 255), false, 2);
         ImVec2 t = P(c, b[0], b[1], b[2]);
         float fs = ImGui::GetFontSize() * 0.7f, tw = ImGui::CalcTextSize(o.script.c_str()).x * 0.7f;
         dl->AddRectFilled(ImVec2(t.x - tw / 2 - 4, t.y + 2), ImVec2(t.x + tw / 2 + 4, t.y + fs + 5), IM_COL32(120, 20, 20, 220), 3);
@@ -2407,6 +2462,18 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         ImGui::PopTextWrapPos();
         ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
         ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
+        if (is_zone(o)) {                   /* the size: width (X), depth (Y), height (Z) */
+            const char* nm[3] = { "Szer. X", "Dl. Y", "Wys. Z" };
+            for (int ax = 0; ax < 3; ax++) {   /* step: the "Krok" setting (Sprajt: 6 sideways, 1 up) */
+                float st = g_step != S_SPRITE ? STEPS[g_stepIdx] : ax == 2 ? 1 : GRID;
+                ImGui::PushID(ax);
+                ImGui::Text("%s %g  (krok %g)", nm[ax], ax == 0 ? s.sx : ax == 1 ? s.sy : s.sz, st);
+                if (ImGui::Button("-", ImVec2(w2, big))) zone_size(ax, -st);
+                ImGui::SameLine();
+                if (ImGui::Button("+", ImVec2(w2, big))) zone_size(ax, st);
+                ImGui::PopID();
+            }
+        }
         /* the object's script */
         if (Sel(((o.script.empty() ? std::string("Skrypt: brak") : "Skrypt: " + o.script) + (g_pickScript ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickScript, -1)) {
             g_pickScript = !g_pickScript; g_newScript = false; g_scriptErr.clear();
@@ -2463,6 +2530,7 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
         ImGui::Separator();
     } else {
         ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc, albo kafel w palecie. Przeciagnij = przesun widok.");
+        if (ImGui::Button("+ Nowa strefa", ImVec2(-1, big))) zone_new();
         ImGui::Separator();
     }
     if (!g_status.empty()) {

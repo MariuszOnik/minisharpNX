@@ -81,6 +81,7 @@ public class ObiektPlik
     public float Z { get; set; }
     public string Skrypt { get; set; }
     public Dictionary<string, string> Wlasciwosci { get; set; }
+    public PunktPlik Pudlo { get; set; }    // strefa: samo pudełko X x Y x Z, bez obrazka (wtedy Obraz i Komorka puste)
 }
 
 public class MapaPlik
@@ -222,6 +223,8 @@ public class MapObject
     public IsoSprajt Sprite;
     public string Script;                   // nazwa skryptu z mapy (null = zwykły obiekt)
     public bool IsStatic => Script == null;
+    internal bool _zone;
+    public bool IsZone => _zone;            // strefa z edytora: samo pudełko (Body), bez obrazka
     // nazwa nadana w edytorze (właściwość "nazwa"), po niej inne skrypty znajdują ten obiekt: Map.Find("drzwi_wschod")
     public string Name => Prop("nazwa");     // zwykły kafel bez skryptu: silnik sortuje go raz, nie rusza się
     Dictionary<string, string> _props;     // powstaje dopiero, gdy potrzebny (mapa ma tysiące zwykłych kafli)
@@ -264,8 +267,9 @@ public class MapObject
     // skrypt zmienił X / Y / Z wprost: pudełko idzie za kotwicą (Mapa woła po Update skryptów)
     internal void Dogon()
     {
-        if (Sprite == null || Body == null) return;
-        float x = X + Sprite.DX, y = Y + Sprite.DY, z = Z + Sprite.Z;
+        if ((Sprite == null && !_zone) || Body == null) return;
+        float x = X, y = Y, z = Z;
+        if (Sprite != null) { x += Sprite.DX; y += Sprite.DY; z += Sprite.Z; }
         if (Body.X != x || Body.Y != y || Body.Z != z) Body.MoveTo(x, y, z);
     }
     internal int _sheet = -1;               // Gfx.LoadImage obrazu, wczytany przy pierwszym rysowaniu
@@ -337,7 +341,8 @@ public class MapObject
     public void MoveTo(float x, float y, float z)
     {
         X = x; Y = y; Z = z;
-        Body.MoveTo(x + Sprite.DX, y + Sprite.DY, z + Sprite.Z);
+        if (Sprite == null) Body.MoveTo(x, y, z);       // strefa
+        else Body.MoveTo(x + Sprite.DX, y + Sprite.DY, z + Sprite.Z);
     }
     public void MoveBy(float dx, float dy, float dz) { MoveTo(X + dx, Y + dy, Z + dz); }
 
@@ -422,7 +427,8 @@ public class Mapa
         if (p.Obiekty != null)
             foreach (ObiektPlik o in p.Obiekty)
             {
-                MapObject ob = m.Dodaj(o.Obraz, o.Komorka, o.X, o.Y, o.Z, o.Skrypt);
+                MapObject ob = o.Pudlo != null ? m.DodajStrefe(o.X, o.Y, o.Z, o.Pudlo.X, o.Pudlo.Y, o.Pudlo.Z, o.Skrypt)
+                                               : m.Dodaj(o.Obraz, o.Komorka, o.X, o.Y, o.Z, o.Skrypt);
                 if (o.Wlasciwosci != null) ob.Props = o.Wlasciwosci;
             }
         m.Wysrodkuj();
@@ -438,7 +444,8 @@ public class Mapa
         foreach (MapObject o in Obiekty)
         {
             var f = new ObiektPlik();
-            f.Obraz = o.Obraz.Plik; f.Komorka = o.Sprite.Komorka;
+            if (o.IsZone) { f.Pudlo = new PunktPlik(); f.Pudlo.X = o.Body.SizeX; f.Pudlo.Y = o.Body.SizeY; f.Pudlo.Z = o.Body.SizeZ; }
+            else { f.Obraz = o.Obraz.Plik; f.Komorka = o.Sprite.Komorka; }
             f.X = o.X; f.Y = o.Y; f.Z = o.Z;
             f.Skrypt = o.Script;
             f.Wlasciwosci = o.HasProps ? o.Props : null;
@@ -477,9 +484,34 @@ public class Mapa
         return o;
     }
 
+    // strefa: samo pudełko (wyzwalacz OnEnter / OnExit), niewidoczna, nie blokuje drogi, kursor jej nie łapie
+    public MapObject DodajStrefe(float x, float y, float z, float sx, float sy, float sz, string skrypt = null)
+    {
+        MapObject o = null;
+        if (skrypt != null && skrypt != "" && skrypty != null) o = skrypty(skrypt);
+        if (o == null)
+        {
+            if (skrypt != null && skrypt != "" && !NieznaneSkrypty.Contains(skrypt))
+            {
+                NieznaneSkrypty.Add(skrypt);
+                Console.WriteLine("Mapa " + plik + ": nieznany skrypt " + skrypt + " (strefa bez skryptu)");
+            }
+            o = new MapObject();
+        }
+        o.Map = this; o._zone = true;
+        o.Script = skrypt == "" ? null : skrypt;
+        o.X = x; o.Y = y; o.Z = z;
+        o.IsWalkable = true;
+        o.Body = new IsoObject(Swiat, -1, x, y, z, sx, sy, sz, 0);     // poza sortowaniem: nic nie rysuje
+        o.Body.Tag = o;
+        Obiekty.Add(o);
+        if (o.Script != null) skryptowe.Add(o);
+        return o;
+    }
+
     public void Usun(MapObject o)
     {
-        Swiat.Remove(o.Body);
+        if (!o.IsZone) Swiat.Remove(o.Body);
         Obiekty.Remove(o);
         skryptowe.Remove(o);
         Events.OffAll(o);              // obiekt, którego nie ma, niczego już nie słyszy
@@ -591,6 +623,7 @@ public class Mapa
     {
         foreach (MapObject o in Obiekty)
         {
+            if (o.Sprite == null || o.Obraz == null) continue;     // strefa, postać
             int a = o.Arkusz;
             if (o.Sprite.Klatki != null) foreach (IsoKlatka k in o.Sprite.Klatki) a = Arkusz(k.Plik);
         }

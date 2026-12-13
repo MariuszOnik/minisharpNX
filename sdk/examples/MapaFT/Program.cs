@@ -52,7 +52,7 @@ class Program
     {
         niewidzialne = widac;
         foreach (MapObject o in mapa.Obiekty)
-            if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile")) o.IsVisible = widac;
+            if (o.Sprite != null && o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile")) o.IsVisible = widac;
     }
 
     static void Update()
