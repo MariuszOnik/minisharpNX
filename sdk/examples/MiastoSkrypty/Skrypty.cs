@@ -20,7 +20,7 @@ class Dom : MapObject
 {
     public override void OnTouch()
     {
-        int k = Sprajt.Komorka + 1;
+        int k = Sprite.Komorka + 1;
         if (k > 20) k = 7;
         SetSprite(k);
         Console.WriteLine(Prop("nazwa", "dom") + ": wygląd " + k);
@@ -37,7 +37,7 @@ class Auto : MapObject
     {
         od = float.Parse(Prop("od", "0"));
         doX = float.Parse(Prop("do", "8"));
-        typ = (Sprajt.Komorka - 42) / 4;        // komórki 42..53: taksówka, karetka, policja po 4 kierunki
+        typ = (Sprite.Komorka - 42) / 4;        // komórki 42..53: taksówka, karetka, policja po 4 kierunki
     }
 
     public override void Update()

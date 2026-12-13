@@ -29,10 +29,10 @@ class Program
         Console.WriteLine("obiektow: " + w.Obiekty.Count);
         Licznik k = (Licznik)w.Obiekty[3];
         w.Update(); w.Update();
-        Console.WriteLine("update: " + k.Ile + ", x = " + k.X + ", cialo x = " + k.Cialo.X);
+        Console.WriteLine("update: " + k.Ile + ", x = " + k.X + ", cialo x = " + k.Body.X);
         k.Touch();
-        Console.WriteLine("sprajt: " + k.Sprajt.Komorka + ", pudelko z: " + k.Cialo.SizeZ);
-        Console.WriteLine("nieznany skrypt: " + w.Obiekty[4].Skrypt + " " + (w.Obiekty[4] is Licznik));
+        Console.WriteLine("sprajt: " + k.Sprite.Komorka + ", pudelko z: " + k.Body.SizeZ);
+        Console.WriteLine("nieznany skrypt: " + w.Obiekty[4].Script + " " + (w.Obiekty[4] is Licznik));
         Vector3 p = w.Pole(w.Swiat.CameraX, w.Swiat.CameraY);
         Console.WriteLine("pole pod kamera: " + p.x + ", " + p.y);
         w.Usun(w.Obiekty[0]);
@@ -50,7 +50,7 @@ class Program
         Events.Emit("alram");
         Events.Emit("alram");                       // ostrzezenie tylko raz
         Events.Emit(Ev.Use, null);                  // zdarzenie silnika bez sluchaczy: cisza
-        Events.On(Ev.Touch, d => Console.WriteLine("dotkniety: " + ((MapObject)d).Skrypt));
+        Events.On(Ev.Touch, d => Console.WriteLine("dotkniety: " + ((MapObject)d).Script));
         Events.On(Ev.Touch, d => { throw new Exception("blad w sluchaczu"); });
         Events.On(Ev.Touch, d => Console.WriteLine("trzeci sluchacz tez slyszy"));
         w.Obiekty[2].Touch();                       // obiekt z nieznanym skryptem (zwykly MapObject)

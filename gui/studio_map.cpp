@@ -930,7 +930,7 @@ bool script_new(std::string n) {
     FILE* f = fopen(p.c_str(), "wb");
     if (!f) { g_scriptErr = "nie umiem zapisac " + p; return false; }
     fprintf(f, "// Skrypt %s: obiekt mapy z takim skryptem to obiekt tej klasy.\n"
-               "// Game.Say(\"tekst\") - napis na ekranie; Game.Player - postac gracza; Visible, X, Y, Z - ten obiekt.\n"
+               "// Game.Say(\"tekst\") - napis na ekranie; Game.Player - postac gracza; IsVisible, Position (X, Y, Z), DistanceTo(...) - ten obiekt.\n"
                "// Niepotrzebne metody mozesz usunac. Sa tez: Start(), Update() (co klatke), OnFar(), OnExit().\n"
                "using IsoMapa;\n\n"
                "class %s : MapObject\n{\n"

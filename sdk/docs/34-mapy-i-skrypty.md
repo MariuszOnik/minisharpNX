@@ -47,12 +47,12 @@ class Dom : MapObject
 {
     public override void Start() { }                    // raz, przed pierwszym Update
     public override void Update() { }                   // 60 razy na sekundę
-    public override void OnTouch() { SetSprite(Sprajt.Komorka + 1); }
+    public override void OnTouch() { SetSprite(Sprite.Komorka + 1); }
 }
 ```
 
 W skrypcie masz: `X, Y, Z`, `MoveTo(x, y, z)`, `MoveBy(dx, dy, dz)`, `SetSprite(komorka)` (inny sprajt z tego
-samego obrazka, pudełko idzie za nim), `Prop("klucz", "domyślnie")`, `Visible`, `Mapa` (cała mapa).
+samego obrazka, pudełko idzie za nim), `Prop("klucz", "domyślnie")`, `IsVisible`, `Mapa` (cała mapa).
 
 Mapa zna skrypty tylko po nazwie, więc gra daje jej funkcję, która z nazwy robi obiekt – zwykły `switch`:
 

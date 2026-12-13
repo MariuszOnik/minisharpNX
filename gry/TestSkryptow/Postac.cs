@@ -1,6 +1,6 @@
 // TestSkryptow (projekt gry): postac gracza, odchudzona kopia z Wykrywacza (bez wykrywacza, kopania i 3D).
 // Postac z Fallout Tactics na mapie: animacje z pliku .spr (rozpakowywane dopiero, gdy potrzebne), chodzenie po drodze
-// z Mapa.Droga, drabiny, 8 kierunkow. Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
+// z Map.Droga, drabiny, 8 kierunkow. Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
 using Iso;
 using IsoMapa;
 using System.IO;
@@ -32,8 +32,8 @@ class Postac : MapObject
     public static Postac Nowa(Mapa mapa, string plik, Vector3 p)
     {
         var o = new Postac();
-        o.Mapa = mapa;
-        o.Skrypt = "Postac";
+        o.Map = mapa;
+        o.Script = "Postac";
         o.odt = new OdtwarzaczFT(SprajtFT.Wczytaj(plik));
         o.X = p.x; o.Y = p.y; o.Z = p.z;
         o.Wstaw();
@@ -43,26 +43,26 @@ class Postac : MapObject
 
     void Wstaw()
     {
-        Cialo = Mapa.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, odt.Sprajt.Spr.BoxY, true);
-        Cialo.Tag = this;
+        Body = Map.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, odt.Sprajt.Spr.BoxY, true);
+        Body.Tag = this;
         Przestaw();
     }
 
     // na inna mape
     public void Przenies(Mapa m, Vector3 p)
     {
-        Mapa.Swiat.Remove(Cialo);
+        Map.Swiat.Remove(Body);
         droga.Clear();
         maCel = false;
         pudX = 0; pudY = 0;
-        Mapa = m;
+        Map = m;
         X = p.x; Y = p.y; Z = p.z;
         Wstaw();
         Graj("StandBreathe");
     }
 
     // pudelko troche mniejsze i wyzej, zeby nie wchodzilo w schodki i sciany (sortowanie tego nie lubi)
-    void Przestaw() { Cialo.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f); }
+    void Przestaw() { Body.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f); }
 
     public void Graj(string n) { odt.Graj(n); }
     public void Wczytaj(string n) { odt.Sprajt.Wez(n); }       // animacja od razu, zeby gra potem nie stawala
@@ -76,9 +76,9 @@ class Postac : MapObject
 
     public override void Draw()
     {
-        if (!Shown) return;
+        if (!IsShown) return;
         float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
-        odt.Rysuj(Mapa.Swiat, X + m, Y + m, Z, kierunek);
+        odt.Rysuj(Map.Swiat, X + m, Y + m, Z, kierunek);
     }
 
     // odwraca sie w strone punktu mapy
@@ -95,7 +95,7 @@ class Postac : MapObject
             nowyCel = cel; maCel = true; Biegnie = bieg;
             return true;
         }
-        List<Vector3> p = Mapa.Droga(Miejsce, cel);
+        List<Vector3> p = Map.Droga(Miejsce, cel);
         if (p.Count == 0) return false;
         Biegnie = bieg;
         droga.Clear();
@@ -186,7 +186,7 @@ class Postac : MapObject
         }
         Graj(v == Bieg ? "StandRun" : "StandWalk");
         X += dx / d * v * dt; Y += dy / d * v * dt;
-        float h = o.Stala ? o.Cel.z : Mapa.Swiat.NaviHeight(Miejsce);
+        float h = o.Stala ? o.Cel.z : Map.Swiat.NaviHeight(Miejsce);
         Z = Mathf.MoveTowards(Z, h, v * dt);            // plynnie po schodkach
         return 0;
     }

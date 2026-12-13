@@ -10,6 +10,6 @@ class Test : MapObject
     public override void Update()
     {
         zegar += Time.Delta();
-        if (zegar > 0.5f) { zegar = 0; Visible = !Visible; }
+        if (zegar > 0.5f) { zegar = 0; IsVisible = !IsVisible; }
     }
 }

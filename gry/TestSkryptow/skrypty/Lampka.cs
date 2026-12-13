@@ -14,6 +14,6 @@ class Lampka : MapObject
     {
         if (miga <= 0) return;
         miga -= Time.Delta();
-        Visible = miga <= 0 || (int)(miga * 6) % 2 == 0;
+        IsVisible = miga <= 0 || (int)(miga * 6) % 2 == 0;
     }
 }

@@ -48,11 +48,11 @@ class Program
         mapa = Mapa.Wczytaj(s.Mapa, Baza.SkryptPustkowia);
         Game.Map = mapa;
         foreach (MapObject o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
-            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
+            if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile"))
             {
-                o.Visible = false;
-                if (o.Skrypt != null) continue;    // strefa: niewidzialny kafel ze skryptem (OnEnter)
-                mapa.Swiat.Remove(o.Cialo);        // i nie laczy ze soba dachow sasiednich domow
+                o.IsVisible = false;
+                if (o.Script != null) continue;    // strefa: niewidzialny kafel ze skryptem (OnEnter)
+                mapa.Swiat.Remove(o.Body);        // i nie laczy ze soba dachow sasiednich domow
             }
         if (s.Gracz && !Game.WBazie && File.Exists(SprajtFT.FolderFT() + Poszukiwacz)) Baza.Wkop(mapa, s.X, s.Y, s.Z);
         mapa.WczytajObrazy();                      // od razu wszystkie, zeby gra nie stawala w trakcie
@@ -97,7 +97,7 @@ class Program
         if (gracz.UmieKopac) Baza.Wczytaj();
         if (gracz.UmieKopac && !Game.WBazie) { gracz.Wczytaj("Kopie"); Znaleziska.Ukryj(mapa, gracz); Game.Say("Chodz i sluchaj: buczy, gdy cewka jest nad metalem (nisko = zelazo, wysoko = cos cennego). X (S) = wskaz miejsce i kop, ZL / ZR (1 / 2) = obrot, B (Z) = celowanie cewka", 8); }
         bool drabiny = false;
-        foreach (MapObject o in mapa.Obiekty) if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Ladder")) drabiny = true;
+        foreach (MapObject o in mapa.Obiekty) if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Ladder")) drabiny = true;
         if (drabiny) { gracz.Wczytaj("StandClimbup"); gracz.Wczytaj("StandClimbdown"); }
         Console.WriteLine("postac " + (Time.Millis() - t) + " ms, miejsce " + m.x + " " + m.y + " " + m.z);
     }
@@ -238,7 +238,7 @@ class Program
     static void Podejdz(MapObject o, bool bieg)
     {
         IsoWorld w = mapa.Swiat;
-        IsoObject c = o.Cialo;
+        IsoObject c = o.Body;
         int b = gracz.Bok, obszar = w.NaviRegion(gracz.Miejsce);
         doUzycia = o;
         if (mapa.Odleglosc(gracz.Miejsce, b, o) <= 2.5f) { gracz.Stoj(); return; }
@@ -265,7 +265,7 @@ class Program
     static void Uzyj(MapObject o)
     {
         doUzycia = null;
-        gracz.PatrzNa(o.Cialo.X + o.Cialo.SizeX / 2, o.Cialo.Y + o.Cialo.SizeY / 2);
+        gracz.PatrzNa(o.Body.X + o.Body.SizeX / 2, o.Body.Y + o.Body.SizeY / 2);
         o.Use();
     }
 

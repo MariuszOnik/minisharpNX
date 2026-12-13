@@ -14,7 +14,7 @@ static class Kursor
         if (o == null) return;
         string ikona = o.CursorIcon() ?? "";
         string opis = o.Description();
-        if (opis == null || opis == "") opis = o.Skrypt;    // bez opisu: chociaz nazwa skryptu
+        if (opis == null || opis == "") opis = o.Script;    // bez opisu: chociaz nazwa skryptu
         bool zIkona = ikona != "" && Styl != 2;
         bool zNapisem = Styl != 1 || ikona == "";          // bez ikony zawsze napis, inaczej nic by nie bylo widac
         float cx = x + 30, cy = y + 30;                     // ikona po prawej, pod czubkiem myszy

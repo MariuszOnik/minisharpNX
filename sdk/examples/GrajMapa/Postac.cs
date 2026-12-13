@@ -1,6 +1,6 @@
 // GrajMapa - plik z edytora map (nadpisywany przy "Graj", dopoki Program.cs ma swoja pierwsza linie)
 // Postac z Fallout Tactics na mapie: animacje z pliku .spr (rozpakowywane dopiero, gdy potrzebne), chodzenie po drodze
-// z Mapa.Droga, drabiny, 8 kierunkow. Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
+// z Map.Droga, drabiny, 8 kierunkow. Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
 using Iso;
 using IsoMapa;
 using M3D;
@@ -76,7 +76,7 @@ class Postac : MapObject
 
     void Rysuj3D()
     {
-        IsoWorld w = Mapa.Swiat;
+        IsoWorld w = Map.Swiat;
         float s = 40;                           // rozmiar sprajta FT; na ekranie powiekszony jak reszta mapy
         int nw = (int)(3.6f * s), nh = (int)(2.9f * s);
         if (nw != w3 || nh != h3 || px3 == null) { w3 = nw; h3 = nh; px3 = new byte[w3 * h3 * 4]; }
@@ -159,8 +159,8 @@ class Postac : MapObject
     public static Postac Nowa(Mapa mapa, string plik, Vector3 p)
     {
         var o = new Postac();
-        o.Mapa = mapa;
-        o.Skrypt = "Postac";
+        o.Map = mapa;
+        o.Script = "Postac";
         o.odt = new OdtwarzaczFT(SprajtFT.Wczytaj(plik));
         o.X = p.x; o.Y = p.y; o.Z = p.z;
         o.Wstaw();
@@ -170,13 +170,13 @@ class Postac : MapObject
 
     void Wstaw()
     {
-        Cialo = Mapa.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, odt.Sprajt.Spr.BoxY, true);
-        Cialo.Tag = this;
+        Body = Map.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, odt.Sprajt.Spr.BoxY, true);
+        Body.Tag = this;
         if (UmieKopac)
         {
             var pod = new Podkladka();
-            pod.Mapa = Mapa; pod.Visible = false;
-            podkladka = Mapa.Swiat.Add(0, 0, 0, 7, 7, 0.5f, true);
+            pod.Map = Map; pod.IsVisible = false;
+            podkladka = Map.Swiat.Add(0, 0, 0, 7, 7, 0.5f, true);
             podkladka.Tag = pod;
         }
         Przestaw();
@@ -185,12 +185,12 @@ class Postac : MapObject
     // na inna mape (baza i pustkowie)
     public void Przenies(Mapa m, Vector3 p)
     {
-        Mapa.Swiat.Remove(Cialo);
-        if (podkladka != null) Mapa.Swiat.Remove(podkladka);
+        Map.Swiat.Remove(Body);
+        if (podkladka != null) Map.Swiat.Remove(podkladka);
         droga.Clear();
         kopie = false; maCel = false;
         pudX = 0; pudY = 0;
-        Mapa = m;
+        Map = m;
         X = p.x; Y = p.y; Z = p.z;
         Wstaw();
         Graj("StandBreathe");
@@ -199,7 +199,7 @@ class Postac : MapObject
     // pudelko troche mniejsze i wyzej, zeby nie wchodzilo w schodki i sciany (sortowanie tego nie lubi)
     void Przestaw()
     {
-        Cialo.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f);
+        Body.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f);
         if (podkladka == null) return;          // w strone, w ktora patrzy (tam siega wykrywacz)
         float a = kierunek * Mathf.PI / 4;
         podkladka.MoveTo(X + Bok / 2f - 3.5f + 3.5f * Mathf.Sin(a), Y + Bok / 2f - 3.5f + 3.5f * Mathf.Cos(a), Z + 0.05f);
@@ -220,11 +220,11 @@ class Postac : MapObject
 
     public override void Draw()
     {
-        if (!Shown) return;
+        if (!IsShown) return;
         if (Tryb3D && m3 != null) { Rysuj3D(); return; }
         if (PatrzyWGore) Znaleziska.Wachlarz(this);    // wachlarz za plecami: najpierw on, postac na nim
         float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
-        odt.Rysuj(Mapa.Swiat, X + m, Y + m, Z, kierunek);
+        odt.Rysuj(Map.Swiat, X + m, Y + m, Z, kierunek);
     }
 
     // odwraca sie w strone punktu mapy
@@ -242,7 +242,7 @@ class Postac : MapObject
             return true;
         }
         patrzNaKoncu = -1;
-        List<Vector3> p = Mapa.Droga(Miejsce, cel);
+        List<Vector3> p = Map.Droga(Miejsce, cel);
         if (p.Count == 0) return false;
         Biegnie = bieg;
         droga.Clear();
@@ -349,7 +349,7 @@ class Postac : MapObject
         }
         Graj(v == Bieg ? "StandRun" : "StandWalk");
         X += dx / d * v * dt; Y += dy / d * v * dt;
-        float h = o.Stala ? o.Cel.z : Mapa.Swiat.NaviHeight(Miejsce);
+        float h = o.Stala ? o.Cel.z : Map.Swiat.NaviHeight(Miejsce);
         Z = Mathf.MoveTowards(Z, h, v * dt);            // plynnie po schodkach
         return 0;
     }

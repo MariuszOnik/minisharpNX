@@ -13,8 +13,8 @@ class Wlaz : MapObject
 
     public override void Draw()
     {
-        if (Baza.ObrazWlazu < 0 || Mapa == Baza.Mapa) { DrawSprite(); return; }
-        IsoWorld w = Mapa.Swiat;
+        if (Baza.ObrazWlazu < 0 || Map == Baza.Mapa) { DrawSprite(); return; }
+        IsoWorld w = Map.Swiat;
         Vector2 p = w.ToScreen(X, Y, Z);
         Gfx.ImagePart(Baza.ObrazWlazu, 0, 0, Gfx.ImageWidth(Baza.ObrazWlazu), Gfx.ImageHeight(Baza.ObrazWlazu),
                       p.x - 37 * w.Zoom, p.y - 44 * w.Zoom, w.Zoom);
@@ -121,14 +121,14 @@ static class Baza
         float odl = 12;
         foreach (MapObject o in m.Obiekty)
         {
-            IsoSprajt s = o.Sprajt;
-            if (o.Skrypt != null || s.SX != 6 || s.SY != 6 || s.SZ > 1 || Mathf.Abs(o.Z + s.Z + s.SZ - z) > 0.5f) continue;
+            IsoSprajt s = o.Sprite;
+            if (o.Script != null || s.SX != 6 || s.SY != 6 || s.SZ > 1 || Mathf.Abs(o.Z + s.Z + s.SZ - z) > 0.5f) continue;
             float d = Mathf.Abs(o.X + s.DX - x + 9) + Mathf.Abs(o.Y + s.DY - y);
             if (d < odl) { odl = d; n = o; }
         }
         if (n == null) return;
         m.Usun(n);
-        m.Dodaj(n.Obraz.Plik, n.Sprajt.Komorka, n.X, n.Y, n.Z, "#wlaz");
+        m.Dodaj(n.Obraz.Plik, n.Sprite.Komorka, n.X, n.Y, n.Z, "#wlaz");
         ObrazWlazu = Gfx.LoadImage("mapy/baza/wlaz.png");
         Mapa = Mapa.Wczytaj("mapy/baza/mapa.json", Skrypt);
         Mapa.WczytajObrazy();
@@ -140,7 +140,7 @@ static class Baza
     {
         foreach (MapObject o in Mapa.Obiekty)
         {
-            if (o.Skrypt != "Wlaz") continue;
+            if (o.Script != "Wlaz") continue;
             for (float d = 0; d < 10; d++)
             {
                 var p = new Vector3(o.X, o.Y - 4 - d, o.Z);

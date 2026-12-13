@@ -68,11 +68,11 @@ class Program
         Mapa m = Mapa.Wczytaj(sciezka, Skrypty.Nowy);
         mapy[Sciezka(sciezka)] = m;
         foreach (MapObject o in m.Obiekty)
-            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
+            if (o.Sprite.Nazwa != null && o.Sprite.Nazwa.Contains("Invisible Tile"))
             {
-                o.Visible = false;
-                if (o.Skrypt != null) continue;    // strefa: niewidzialny kafel ze skryptem (OnEnter)
-                m.Swiat.Remove(o.Cialo);
+                o.IsVisible = false;
+                if (o.Script != null) continue;    // strefa: niewidzialny kafel ze skryptem (OnEnter)
+                m.Swiat.Remove(o.Body);
             }
         return m;
     }
@@ -183,7 +183,7 @@ class Program
     static void Podejdz(MapObject o, bool bieg)
     {
         IsoWorld w = mapa.Swiat;
-        IsoObject c = o.Cialo;
+        IsoObject c = o.Body;
         int b = gracz.Bok, obszar = w.NaviRegion(gracz.Miejsce);
         doUzycia = o;
         if (mapa.Odleglosc(gracz.Miejsce, b, o) <= 2.5f) { gracz.Stoj(); return; }
@@ -209,7 +209,7 @@ class Program
     static void Uzyj(MapObject o)
     {
         doUzycia = null;
-        gracz.PatrzNa(o.Cialo.X + o.Cialo.SizeX / 2, o.Cialo.Y + o.Cialo.SizeY / 2);
+        gracz.PatrzNa(o.Body.X + o.Body.SizeX / 2, o.Body.Y + o.Body.SizeY / 2);
         o.Use();
     }
 

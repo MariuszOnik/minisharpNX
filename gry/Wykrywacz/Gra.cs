@@ -41,7 +41,7 @@ static class Game
         return Vars.TryGetValue(nazwa, out v) ? v : domyslnie;
     }
 
-    // po zmianie tego, co blokuje droge (MapObject.Blocks)
+    // po zmianie tego, co blokuje droge (MapObject.IsWalkable)
     public static void RecalcPaths() { Map.Chodzenie(Player != null ? Player.Bok : 3); }
 }
 
@@ -87,7 +87,7 @@ class Drzwi : MapObject
     public override void Start()
     {
         // nazwa kafla: Drzwi/<plik .spr>_Object_<kierunek>
-        string n = Sprajt.Nazwa ?? "";
+        string n = Sprite.Nazwa ?? "";
         int k = n.IndexOf("_Object_");
         string ft = SprajtFT.FolderFT();
         if (!n.StartsWith("Drzwi/") || k < 0 || ft == null) return;
@@ -114,24 +114,24 @@ class Drzwi : MapObject
     {
         if (Otwarte) return;
         Otwarte = true;
-        Blocks = false;
+        IsWalkable = true;
         if (odt != null) odt.Graj("OpeningIn", true);
-        Cialo.Resize(Sprajt.SX, Sprajt.SY, 0.5f);       // postac w przejsciu rysuje sie przed skrzydlem
+        Body.Resize(Sprite.SX, Sprite.SY, 0.5f);       // postac w przejsciu rysuje sie przed skrzydlem
         Game.RecalcPaths();
     }
 
     public void Zamknij()
     {
         if (!Otwarte) return;
-        if (Game.Player != null && Mapa.Odleglosc(Game.Player.Miejsce, Game.Player.Bok, this) < 0.5f)
+        if (Game.Player != null && Map.Odleglosc(Game.Player.Miejsce, Game.Player.Bok, this) < 0.5f)
         {
             Game.Say("Stoisz w drzwiach");
             return;
         }
         Otwarte = false;
-        Blocks = true;
+        IsWalkable = false;
         if (odt != null) odt.Graj("ClosingIn", true);
-        Cialo.Resize(Sprajt.SX, Sprajt.SY, Sprajt.SZ);
+        Body.Resize(Sprite.SX, Sprite.SY, Sprite.SZ);
         Game.RecalcPaths();
     }
 
@@ -146,7 +146,7 @@ class Drzwi : MapObject
 
     public override void Draw()
     {
-        if (odt != null) { if (Shown) odt.Rysuj(Mapa.Swiat, X, Y, Z, kierunek, poprawka); }
+        if (odt != null) { if (IsShown) odt.Rysuj(Map.Swiat, X, Y, Z, kierunek, poprawka); }
         else if (!Otwarte) DrawSprite();
     }
 }

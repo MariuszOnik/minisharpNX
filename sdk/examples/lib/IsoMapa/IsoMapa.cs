@@ -97,7 +97,7 @@ public class PunktPlik
 }
 
 // ---------- zdarzenia: skrypty rozmawiają ze sobą, nie wiedząc o sobie nawzajem ----------
-//   Events.On("alarm", d => Visible = false);    słuchaj (zwraca numer do Events.Off)
+//   Events.On("alarm", d => IsVisible = false);    słuchaj (zwraca numer do Events.Off)
 //   Events.Emit("alarm", this);                  ogłoś; d w słuchaczu to te dane (albo null)
 // W skrypcie obiektu lepiej On("alarm", d => ...): obiekt sam przestaje słuchać, gdy zniknie z mapy (Mapa.Usun).
 // Silnik sam ogłasza zdarzenia z listy Ev; dane to obiekt, którego dotyczą:
@@ -216,24 +216,60 @@ public class GameScript
 // ---------- obiekt mapy: klasa bazowa skryptów ----------
 public class MapObject
 {
-    public Mapa Mapa;
-    public IsoObject Cialo;                 // pudełko w świecie Iso (sortowanie)
+    public Mapa Map;                        // mapa, na której jest obiekt
+    public IsoObject Body;                 // pudełko w świecie Iso (sortowanie)
     public IsoObraz Obraz;
-    public IsoSprajt Sprajt;
-    public string Skrypt;                   // nazwa z mapy (null = zwykły obiekt)
-    Dictionary<string, string> wlasciwosci;     // powstaje dopiero, gdy potrzebny (mapa ma tysiące zwykłych kafli)
+    public IsoSprajt Sprite;
+    public string Script;                   // nazwa skryptu z mapy (null = zwykły obiekt)
+    public bool IsStatic => Script == null;     // zwykły kafel bez skryptu: silnik sortuje go raz, nie rusza się
+    Dictionary<string, string> _props;     // powstaje dopiero, gdy potrzebny (mapa ma tysiące zwykłych kafli)
     public Dictionary<string, string> Props
     {
-        get { if (wlasciwosci == null) wlasciwosci = new Dictionary<string, string>(); return wlasciwosci; }
-        set { wlasciwosci = value; }
+        get { if (_props == null) _props = new Dictionary<string, string>(); return _props; }
+        set { _props = value; }
     }
-    public bool HasProps => wlasciwosci != null && wlasciwosci.Count > 0;
-    public bool Visible = true;
-    public float X, Y, Z;                   // punkt kotwicy
-    internal int arkusz = -1;               // Gfx.LoadImage obrazu, wczytany przy pierwszym rysowaniu
-    public int Arkusz { get { if (arkusz < 0) arkusz = Mapa.Arkusz(Obraz.Plik); return arkusz; } }
-    internal bool wystartowal;
-    internal bool schowany;                 // dach nad postacią (Mapa.SchowajDach): nie rysuje się
+    public bool HasProps => _props != null && _props.Count > 0;
+    public bool IsVisible = true;
+    public float X, Y, Z;                   // punkt kotwicy; skrypt może je zmieniać wprost (this.Z += 10), pudełko dogoni najpóźniej w następnej klatce
+    // pozycja jako jeden wektor: Vector3 p = Position;  Position = new Vector3(10, 4, 0);
+    public Vector3 Position
+    {
+        get { return new Vector3(X, Y, Z); }
+        set { MoveTo(value.x, value.y, value.z); }
+    }
+    // pudełko obiektu w świecie (pola): Size = szerokość x, y i wysokość z; Center = środek podstawy
+    public Vector3 Size => new Vector3(Body.SizeX, Body.SizeY, Body.SizeZ);
+    public Vector3 Center => new Vector3(Body.X + Body.SizeX / 2, Body.Y + Body.SizeY / 2, Body.Z);
+    // ile pól między pudełkami (0 = stykają się albo nachodzą), bez patrzenia na piętra:
+    //   if (DistanceTo(Game.Player) < 3) Game.Say("Blisko!");
+    public float DistanceTo(MapObject o)
+    {
+        IsoObject a = Body, b = o.Body;
+        float dx = Mathf.Max(b.X - a.X - a.SizeX, a.X - b.X - b.SizeX);
+        float dy = Mathf.Max(b.Y - a.Y - a.SizeY, a.Y - b.Y - b.SizeY);
+        float d = Mathf.Max(dx, dy);
+        return d > 0 ? d : 0;
+    }
+    // ile pól od punktu do pudełka (0 = w środku)
+    public float DistanceTo(Vector3 p)
+    {
+        IsoObject a = Body;
+        float dx = Mathf.Max(a.X - p.x, p.x - a.X - a.SizeX);
+        float dy = Mathf.Max(a.Y - p.y, p.y - a.Y - a.SizeY);
+        float d = Mathf.Max(dx, dy);
+        return d > 0 ? d : 0;
+    }
+    // skrypt zmienił X / Y / Z wprost: pudełko idzie za kotwicą (Mapa woła po Update skryptów)
+    internal void Dogon()
+    {
+        if (Sprite == null || Body == null) return;
+        float x = X + Sprite.DX, y = Y + Sprite.DY, z = Z + Sprite.Z;
+        if (Body.X != x || Body.Y != y || Body.Z != z) Body.MoveTo(x, y, z);
+    }
+    internal int _sheet = -1;               // Gfx.LoadImage obrazu, wczytany przy pierwszym rysowaniu
+    public int Arkusz { get { if (_sheet < 0) _sheet = Map.Arkusz(Obraz.Plik); return _sheet; } }
+    internal bool _started;
+    internal bool _hidden;                 // dach nad postacią (Mapa.SchowajDach): nie rysuje się
 
     public virtual void Start() { }
     public virtual void Update() { }
@@ -257,66 +293,66 @@ public class MapObject
     // kursor najechał na ten obiekt / zjechał z niego (tylko dla tego obiektu, np. podświetlenie)
     public virtual void OnHoverIn() { }
     public virtual void OnHoverOut() { }
-    // słuchaj zdarzenia, dopóki ten obiekt jest na mapie: On("alarm", d => Visible = !Visible);
+    // słuchaj zdarzenia, dopóki ten obiekt jest na mapie: On("alarm", d => IsVisible = !IsVisible);
     public int On(string name, Action<object> action) { return Events.On(name, action, this); }
     public float Range = 6;                // dla OnNear / OnFar
-    public bool Blocks = true;             // czy liczy się do chodzenia (po zmianie: Mapa.Chodzenie jeszcze raz)
-    internal bool blisko, wSrodku;
-    public bool Shown => Visible && !schowany;
+    public bool IsWalkable;                // obiekt ze skryptem: true = nie blokuje drogi, np. otwarte drzwi (po zmianie: Map.Chodzenie jeszcze raz)
+    internal bool _near, _inside;          // pola silnika: z "_", żeby nie zajmowały nazw skryptom
+    public bool IsShown => IsVisible && !_hidden;
 
     // własne rysowanie (np. podświetlenie); domyślnie sam sprajt
     public virtual void Draw() { DrawSprite(); }
 
     public void DrawSprite()
     {
-        if (!Visible || schowany || Sprajt == null) return;
-        IsoWorld w = Mapa.Swiat;
+        if (!IsVisible || _hidden || Sprite == null) return;
+        IsoWorld w = Map.Swiat;
         float s = (Obraz.Skala > 0 ? Obraz.Skala : 1) * w.Zoom;
         // to samo co w.ToScreen(X, Y, Z), ale bez tworzenia obiektu dla każdego kafla (tysiące na klatkę)
-        Mapa m = Mapa;
+        Mapa m = Map;
         float px = m.ekr0x + m.ekrXx * X + m.ekrYx * Y, py = m.ekr0y + m.ekrXy * X + m.ekrYy * Y + m.ekrZy * Z;
-        if (Sprajt.Klatki != null && Sprajt.Klatki.Count > 0)
+        if (Sprite.Klatki != null && Sprite.Klatki.Count > 0)
         {
             // animowany kafel: wspólny licznik mapy wybiera klatkę (0 = sam sprajt)
-            int k = Mapa.Licznik % (1 + Sprajt.Klatki.Count);
+            int k = Map.Licznik % (1 + Sprite.Klatki.Count);
             if (k > 0)
             {
-                IsoKlatka kl = Sprajt.Klatki[k - 1];
-                Gfx.ImagePart(Mapa.Arkusz(kl.Plik), kl.PX, kl.PY, kl.PW, kl.PH, px - kl.KotwicaX * s, py - kl.KotwicaY * s, s);
+                IsoKlatka kl = Sprite.Klatki[k - 1];
+                Gfx.ImagePart(Map.Arkusz(kl.Plik), kl.PX, kl.PY, kl.PW, kl.PH, px - kl.KotwicaX * s, py - kl.KotwicaY * s, s);
                 return;
             }
         }
-        if (Sprajt.PW > 0)          // prostokąt wprost: 'out' niżej też tworzy obiekty
+        if (Sprite.PW > 0)          // prostokąt wprost: 'out' niżej też tworzy obiekty
         {
-            Gfx.ImagePart(Arkusz, Sprajt.PX, Sprajt.PY, Sprajt.PW, Sprajt.PH, px - Sprajt.KotwicaX * s, py - Sprajt.KotwicaY * s, s);
+            Gfx.ImagePart(Arkusz, Sprite.PX, Sprite.PY, Sprite.PW, Sprite.PH, px - Sprite.KotwicaX * s, py - Sprite.KotwicaY * s, s);
             return;
         }
         int sx, sy, sw, sh;
-        Mapa.Prostokat(this, out sx, out sy, out sw, out sh);
-        Gfx.ImagePart(Arkusz, sx, sy, sw, sh, px - Sprajt.KotwicaX * s, py - Sprajt.KotwicaY * s, s);
+        Map.Prostokat(this, out sx, out sy, out sw, out sh);
+        Gfx.ImagePart(Arkusz, sx, sy, sw, sh, px - Sprite.KotwicaX * s, py - Sprite.KotwicaY * s, s);
     }
 
     public void MoveTo(float x, float y, float z)
     {
         X = x; Y = y; Z = z;
-        Cialo.MoveTo(x + Sprajt.DX, y + Sprajt.DY, z + Sprajt.Z);
+        Body.MoveTo(x + Sprite.DX, y + Sprite.DY, z + Sprite.Z);
     }
     public void MoveBy(float dx, float dy, float dz) { MoveTo(X + dx, Y + dy, Z + dz); }
 
     // inny sprajt z tego samego obrazu (drzwi otwarte / zamknięte, auto w innym kierunku); pudełko idzie za nim
     public void SetSprite(int komorka)
     {
-        IsoSprajt s = Mapa.Znajdz(Obraz, komorka);
+        IsoSprajt s = Map.Znajdz(Obraz, komorka);
         if (s == null) throw new ArgumentException("no sprite " + komorka + " in " + Obraz.Plik);
-        Sprajt = s;
-        Cialo.Resize(s.SX, s.SY, s.SZ);
+        Sprite = s;
+        Body.Resize(s.SX, s.SY, s.SZ);
         MoveTo(X, Y, Z);
     }
 
     public string Prop(string klucz, string domyslnie = "")
     {
         string v;
-        return wlasciwosci != null && wlasciwosci.TryGetValue(klucz, out v) ? v : domyslnie;
+        return _props != null && _props.TryGetValue(klucz, out v) ? v : domyslnie;
     }
 }
 
@@ -400,9 +436,9 @@ public class Mapa
         foreach (MapObject o in Obiekty)
         {
             var f = new ObiektPlik();
-            f.Obraz = o.Obraz.Plik; f.Komorka = o.Sprajt.Komorka;
+            f.Obraz = o.Obraz.Plik; f.Komorka = o.Sprite.Komorka;
             f.X = o.X; f.Y = o.Y; f.Z = o.Z;
-            f.Skrypt = o.Skrypt;
+            f.Skrypt = o.Script;
             f.Wlasciwosci = o.HasProps ? o.Props : null;
             p.Obiekty.Add(f);
         }
@@ -428,20 +464,20 @@ public class Mapa
             }
         }
         if (o == null) o = new MapObject();
-        o.Mapa = this; o.Obraz = im; o.Sprajt = s;
-        o.Skrypt = skrypt == "" ? null : skrypt;
+        o.Map = this; o.Obraz = im; o.Sprite = s;
+        o.Script = skrypt == "" ? null : skrypt;
         o.X = x; o.Y = y; o.Z = z;
         // obiekty ze skryptem mogą się ruszać, reszta jest sortowana raz (tysiące kafli dalej płynnie)
-        o.Cialo = Swiat.Add(x + s.DX, y + s.DY, z + s.Z, s.SX, s.SY, s.SZ, o.Skrypt != null);
-        o.Cialo.Tag = o;
+        o.Body = Swiat.Add(x + s.DX, y + s.DY, z + s.Z, s.SX, s.SY, s.SZ, o.Script != null);
+        o.Body.Tag = o;
         Obiekty.Add(o);
-        if (o.Skrypt != null) skryptowe.Add(o);
+        if (o.Script != null) skryptowe.Add(o);
         return o;
     }
 
     public void Usun(MapObject o)
     {
-        Swiat.Remove(o.Cialo);
+        Swiat.Remove(o.Body);
         Obiekty.Remove(o);
         skryptowe.Remove(o);
         Events.OffAll(o);              // obiekt, którego nie ma, niczego już nie słyszy
@@ -454,16 +490,17 @@ public class Mapa
         for (int i = 0; i < skryptowe.Count; i++)
         {
             MapObject o = skryptowe[i];
-            if (!o.wystartowal) { o.wystartowal = true; o.Start(); }
+            if (!o._started) { o._started = true; o.Start(); }
             o.Update();
+            o.Dogon();
         }
     }
 
     // ile pól od postaci (róg p, a x a pól) do obiektu; float.MaxValue = na innym piętrze
     public float Odleglosc(Vector3 p, int postac, MapObject o)
     {
-        IsoObject c = o.Cialo;
-        float gora = c.Z + (o.Sprajt != null ? o.Sprajt.SZ : c.SizeZ);
+        IsoObject c = o.Body;
+        float gora = c.Z + (o.Sprite != null ? o.Sprite.SZ : c.SizeZ);
         if (p.z + 8 <= c.Z || p.z >= gora + 2) return float.MaxValue;
         float dx = Mathf.Max(c.X - p.x - postac, p.x - c.X - c.SizeX);
         float dy = Mathf.Max(c.Y - p.y - postac, p.y - c.Y - c.SizeY);
@@ -478,7 +515,7 @@ public class Mapa
         foreach (MapObject o in skryptowe)
         {
             float d = Odleglosc(p, postac, o);
-            if (!o.Shown || d > zasieg) continue;
+            if (!o.IsShown || d > zasieg) continue;
             zasieg = d; n = o;
         }
         return n;
@@ -490,13 +527,13 @@ public class Mapa
         for (int i = 0; i < skryptowe.Count; i++)
         {
             MapObject o = skryptowe[i];
-            if (!o.wystartowal) continue;
-            IsoObject c = o.Cialo;
+            if (!o._started) continue;
+            IsoObject c = o.Body;
             float d = Odleglosc(p, postac, o);
             bool blisko = d <= o.Range;
             bool wSrodku = d == 0 && p.x + postac > c.X && p.x < c.X + c.SizeX && p.y + postac > c.Y && p.y < c.Y + c.SizeY;
-            if (blisko != o.blisko) { o.blisko = blisko; if (blisko) o.OnNear(); else o.OnFar(); }     // tylko w obiekcie: zdarzenie dla wszystkich byłoby szumem
-            if (wSrodku != o.wSrodku) { o.wSrodku = wSrodku; if (wSrodku) { o.OnEnter(); Events.Emit(Ev.Enter, o); } else { o.OnExit(); Events.Emit(Ev.Exit, o); } }
+            if (blisko != o._near) { o._near = blisko; if (blisko) o.OnNear(); else o.OnFar(); }     // tylko w obiekcie: zdarzenie dla wszystkich byłoby szumem
+            if (wSrodku != o._inside) { o._inside = wSrodku; if (wSrodku) { o.OnEnter(); Events.Emit(Ev.Enter, o); } else { o.OnExit(); Events.Emit(Ev.Exit, o); } }
         }
     }
 
@@ -528,7 +565,7 @@ public class Mapa
         foreach (MapObject o in Obiekty)
         {
             int a = o.Arkusz;
-            if (o.Sprajt.Klatki != null) foreach (IsoKlatka k in o.Sprajt.Klatki) a = Arkusz(k.Plik);
+            if (o.Sprite.Klatki != null) foreach (IsoKlatka k in o.Sprite.Klatki) a = Arkusz(k.Plik);
         }
     }
 
@@ -548,12 +585,12 @@ public class Mapa
         for (int i = ostatnie.Count - 1; i >= 0; i--)
         {
             MapObject o = (MapObject)ostatnie[i].Tag;
-            if (!o.Visible || o.schowany || o.Sprajt == null || (tylkoSkrypty && o.Skrypt == null)) continue;
+            if (!o.IsVisible || o._hidden || o.Sprite == null || (tylkoSkrypty && o.Script == null)) continue;
             float s = (o.Obraz.Skala > 0 ? o.Obraz.Skala : 1) * Swiat.Zoom;
             Vector2 p = Swiat.ToScreen(o.X, o.Y, o.Z);
             int sx, sy, sw, sh;
             Prostokat(o, out sx, out sy, out sw, out sh);
-            float l = p.x - o.Sprajt.KotwicaX * s, t = p.y - o.Sprajt.KotwicaY * s;
+            float l = p.x - o.Sprite.KotwicaX * s, t = p.y - o.Sprite.KotwicaY * s;
             if (x >= l && x < l + sw * s && y >= t && y < t + sh * s) return o;
         }
         return null;
@@ -595,8 +632,8 @@ public class Mapa
         Swiat.NaviClear();
         foreach (MapObject o in Obiekty)
         {
-            IsoSprajt s = o.Sprajt;
-            if (s == null || (o.Skrypt != null && !o.Blocks)) continue;      // np. otwarte drzwi
+            IsoSprajt s = o.Sprite;
+            if (s == null || (o.Script != null && o.IsWalkable)) continue;      // np. otwarte drzwi
             Swiat.NaviAdd(o.X + s.DX, o.Y + s.DY, o.Z + s.Z, s.SX, s.SY, s.SZ, s.Nazwa);
         }
         Obszary = Swiat.NaviBuild(postac);
@@ -636,12 +673,12 @@ public class Mapa
         if (x == dachX && y == dachY && z == dachZ) return;
         dachX = x; dachY = y; dachZ = z;
         if (!Swiat.Roof(p, postac, nowyDach)) return;
-        foreach (IsoObject c in dach) ((MapObject)c.Tag).schowany = false;
+        foreach (IsoObject c in dach) ((MapObject)c.Tag)._hidden = false;
         DachOd = float.MaxValue;
         foreach (IsoObject c in nowyDach)
         {
             MapObject o = (MapObject)c.Tag;
-            o.schowany = true;
+            o._hidden = true;
             if (c.Z < DachOd) DachOd = c.Z;
         }
         var t = dach; dach = nowyDach; nowyDach = t;
@@ -673,7 +710,7 @@ public class Mapa
     // gdzie w obrazku leży sprajt obiektu
     public void Prostokat(MapObject o, out int x, out int y, out int w, out int h)
     {
-        ProstokatSprajtu(o.Obraz, o.Sprajt, out x, out y, out w, out h);
+        ProstokatSprajtu(o.Obraz, o.Sprite, out x, out y, out w, out h);
     }
 
     // to samo dla sprajta z katalogu (np. paleta edytora)

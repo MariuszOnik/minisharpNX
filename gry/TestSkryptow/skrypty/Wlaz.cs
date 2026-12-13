@@ -33,10 +33,10 @@ class Wlaz : MapObject
     public override void Draw()
     {
         DrawSprite();
-        if (!podKursorem || Sprajt == null) return;
-        IsoWorld w = Mapa.Swiat;
-        Vector2 a = w.ToScreen(X, Y, Z), b = w.ToScreen(X + Sprajt.SX, Y, Z);
-        Vector2 c = w.ToScreen(X + Sprajt.SX, Y + Sprajt.SY, Z), d = w.ToScreen(X, Y + Sprajt.SY, Z);
+        if (!podKursorem || Sprite == null) return;
+        IsoWorld w = Map.Swiat;
+        Vector2 a = w.ToScreen(X, Y, Z), b = w.ToScreen(X + Sprite.SX, Y, Z);
+        Vector2 c = w.ToScreen(X + Sprite.SX, Y + Sprite.SY, Z), d = w.ToScreen(X, Y + Sprite.SY, Z);
         Gfx.Line(a.x, a.y, b.x, b.y, Color.Yellow, 2); Gfx.Line(b.x, b.y, c.x, c.y, Color.Yellow, 2);
         Gfx.Line(c.x, c.y, d.x, d.y, Color.Yellow, 2); Gfx.Line(d.x, d.y, a.x, a.y, Color.Yellow, 2);
     }

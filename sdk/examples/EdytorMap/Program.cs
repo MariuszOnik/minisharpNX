@@ -163,7 +163,7 @@ class Program
     static void Usun(MapObject o)
     {
         var h = new Zmiana(); h.Typ = 1; h.O = o;
-        h.Obraz = o.Obraz.Plik; h.Komorka = o.Sprajt.Komorka; h.Skrypt = o.Skrypt;
+        h.Obraz = o.Obraz.Plik; h.Komorka = o.Sprite.Komorka; h.Skrypt = o.Script;
         h.X = o.X; h.Y = o.Y; h.Z = o.Z; h.Props = o.Props;
         mapa.Usun(o);
         if (zaznaczony == o) zaznaczony = null;
@@ -180,9 +180,9 @@ class Program
 
     static void ZmienSkrypt(MapObject o, string s)
     {
-        var h = new Zmiana(); h.Typ = 3; h.O = o; h.Skrypt = o.Skrypt;
+        var h = new Zmiana(); h.Typ = 3; h.O = o; h.Skrypt = o.Script;
         Zapamietaj(h);
-        o.Skrypt = s;
+        o.Script = s;
     }
 
     static void Zapamietaj(Zmiana h)
@@ -206,7 +206,7 @@ class Program
             foreach (Zmiana z in historia) if (z.O == h.O) z.O = o;    // wcześniejsze kroki o tym obiekcie
         }
         else if (h.Typ == 2) h.O.MoveTo(h.X, h.Y, h.Z);
-        else if (h.Typ == 3) h.O.Skrypt = h.Skrypt;
+        else if (h.Typ == 3) h.O.Script = h.Skrypt;
     }
 
     static void Zapisz()
@@ -363,7 +363,7 @@ class Program
         }
         Romb(kx, ky, wysokosc, krok, tryb == 2 ? Color.Red : Color.Yellow);
         if (siatka) Siatka3x3();
-        if (zaznaczony != null) Pudelko(zaznaczony.Cialo, Color.Cyan);
+        if (zaznaczony != null) Pudelko(zaznaczony.Body, Color.Cyan);
         RysujPalete();
     }
 
@@ -473,7 +473,7 @@ class Program
     static void PanelObiektu()
     {
         MapObject o = zaznaczony;
-        Gui.Napis("Obiekt: " + (o.Sprajt.Nazwa ?? ("komórka " + o.Sprajt.Komorka)));
+        Gui.Napis("Obiekt: " + (o.Sprite.Nazwa ?? ("komórka " + o.Sprite.Komorka)));
         Gui.Napis("pole " + o.X + ", " + o.Y + ", wysokość " + o.Z);
         if (Gui.Przycisk("Z -")) Przesun(o, o.X, o.Y, o.Z - 1, true);
         Gui.Obok();
@@ -481,10 +481,10 @@ class Program
         Gui.Obok();
         if (Gui.Przycisk("Usuń obiekt")) { Usun(o); return; }
         int nr = 0;
-        for (int i = 1; i < skrypty.Length; i++) if (skrypty[i] == o.Skrypt) nr = i;
+        for (int i = 1; i < skrypty.Length; i++) if (skrypty[i] == o.Script) nr = i;
         int nn = Gui.Lista("Skrypt", nr, skrypty);
         if (nn != nr) ZmienSkrypt(o, nn == 0 ? null : skrypty[nn]);
-        if (o.Skrypt != null && nr == 0) Gui.Napis("(skrypt " + o.Skrypt + " – nie ma takiej klasy w .cs)");
+        if (o.Script != null && nr == 0) Gui.Napis("(skrypt " + o.Script + " – nie ma takiej klasy w .cs)");
         Gui.Napis("Właściwości:");
         string usun = null;
         var klucze = new List<string>(o.Props.Keys);

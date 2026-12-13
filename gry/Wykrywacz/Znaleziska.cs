@@ -102,7 +102,7 @@ static class Znaleziska
             for (float odstep = etap == 0 ? 30 : 8; odstep >= 3 && ukryte.Count < ile; odstep -= 3)
                 for (int proba = 0; proba < 300 && ukryte.Count < ile; proba++)
                 {
-                    IsoObject c = m.Obiekty[Random.Range(0, m.Obiekty.Count)].Cialo;
+                    IsoObject c = m.Obiekty[Random.Range(0, m.Obiekty.Count)].Body;
                     var p = new Vector3(c.X + Random.Range(0, 6), c.Y + Random.Range(0, 6), c.Z + c.SizeZ);
                     if (w.NaviRegion(p) != obszar || Mathf.Abs(w.NaviHeight(p) - p.z) > 0.5f) continue;
                     float x = p.x + gracz.Bok / 2f, y = p.y + gracz.Bok / 2f;
