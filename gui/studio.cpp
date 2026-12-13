@@ -176,7 +176,27 @@ void svc_load(const std::string& path, const std::string& text) {
     if (!g_svc) g_svc = svc_new();
     std::vector<std::string> others;
     std::string dir = path.substr(0, path.find_last_of('/'));
-    if (dir != g_cfg->appDir)
+    /* a game project (a folder up with Program.cs, e.g. a script in Wykrywacz/skrypty): all its files and its
+       libraries (uses.txt, using IsoMapa), so a script knows Gra and IsoObiekt */
+    std::string root, app = g_cfg->appDir;
+    struct stat st;
+    for (std::string d = dir; root.empty() && d.size() > app.size() && d.compare(0, app.size(), app) == 0;
+         d = d.substr(0, d.find_last_of('/')))
+        if (stat((d + "/Program.cs").c_str(), &st) == 0) root = d;
+    Project pr{};
+    char perr[256];
+    auto same = [](std::string a, std::string b) {      /* the same file, whatever the slashes */
+        std::replace(a.begin(), a.end(), '\\', '/'); std::replace(b.begin(), b.end(), '\\', '/');
+        return a == b;
+    };
+    if (!root.empty() && project_load(root.c_str(), &pr, perr, sizeof perr)) {
+        for (int i = 0; i < pr.nfiles; i++) {
+            std::string p = pr.files[i].path;
+            bool ok;
+            if (!same(p, path)) { std::string t = read_file(p, &ok); if (ok) others.push_back(t); }
+        }
+        project_free(&pr);
+    } else if (dir != g_cfg->appDir)
         if (DIR* d = opendir(dir.c_str())) {
             while (struct dirent* e = readdir(d)) {
                 std::string p = dir + "/" + e->d_name;

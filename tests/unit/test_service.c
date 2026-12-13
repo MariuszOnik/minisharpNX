@@ -91,6 +91,11 @@ static void test_complete(void) {
     n = svc_complete(svc, 0, cur, &start, out, 8);
     check(n >= 1 && !strcmp(out[0], "Ship"), "the project's class");
 
+    cur = open1(svc, "class Obiekt { public bool Widoczny; public void Napisz() { } }\n"
+                     "class Test : Obiekt { void PoUzyciu() { Wido| } }");
+    n = svc_complete(svc, 0, cur, &start, out, 8);
+    check(n >= 1 && has_word(out, n, "Widoczny"), "a member of the base class without a dot (Widoczny in a map's script)");
+
     cur = open1(svc, "class Game { static void Main() { Conso| } }");
     n = svc_complete(svc, 0, cur, &start, out, 8);
     check(n == 4 && has_word(out, n, "Console") && has_word(out, n, "ConsoleColor") && has_word(out, n, "ConsoleKey") && has_word(out, n, "ConsoleKeyInfo"), "a built-in class (and the library types ConsoleColor, ConsoleKey, ConsoleKeyInfo)");

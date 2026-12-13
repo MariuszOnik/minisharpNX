@@ -7,4 +7,3 @@ zapis/
 *.bak
 # pisze edytor map przy każdym „Graj”
 start.json
-uses.txt

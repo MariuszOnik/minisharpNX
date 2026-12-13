@@ -8,6 +8,7 @@ static class Skrypty
         switch (nazwa)
         {
             case "Drzwi": return new Drzwi();
+            case "Test": return new Test();
         }
         return null;
     }

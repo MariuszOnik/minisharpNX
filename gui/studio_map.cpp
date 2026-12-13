@@ -871,9 +871,21 @@ bool g_pickScript, g_newScript;         /* the list of scripts is open; the line
 char g_scriptName[48];
 std::string g_scriptErr;
 std::string g_codeReq;                  /* a file for Studio's code editor (map_editor_code_request) */
+/* where the scripts are: a project's map uses <project>/skrypty (one set for all its maps), any other map its own */
+std::string map_project(const std::string& mapDir);
+std::string scripts_dir() {
+    std::string p = map_project(g_dir);
+    return (p.empty() ? g_dir : p) + "/skrypty";
+}
+/* a project's uses.txt: its scripts' folder, so the game and the suggestions in Studio see them */
+void write_uses(const std::string& proj) {
+    std::string u = "# skrypty projektu (pisze edytor map)\n";
+    if (is_dir(proj + "/skrypty")) u += "skrypty/\n";
+    if (FILE* f = fopen((proj + "/uses.txt").c_str(), "wb")) { fputs(u.c_str(), f); fclose(f); }
+}
 std::vector<std::string> map_scripts() {
     std::vector<std::string> r;
-    if (DIR* d = opendir((g_dir + "/skrypty").c_str())) {
+    if (DIR* d = opendir(scripts_dir().c_str())) {
         while (struct dirent* e = readdir(d)) {
             std::string n = e->d_name;
             if (n.size() > 3 && lower(n.substr(n.size() - 3)) == ".cs") r.push_back(n.substr(0, n.size() - 3));
@@ -883,7 +895,7 @@ std::vector<std::string> map_scripts() {
     std::sort(r.begin(), r.end());
     return r;
 }
-std::string script_path(const std::string& n) { return g_dir + "/skrypty/" + n + ".cs"; }
+std::string script_path(const std::string& n) { return scripts_dir() + "/" + n + ".cs"; }
 void set_script(const std::string& n) {
     if (g_sel < 0 || g_objs[g_sel].script == n) return;
     g_objs[g_sel].script = n;
@@ -903,7 +915,8 @@ bool script_new(std::string n) {
     for (const char* t : taken) if (lower(t) == lower(n)) { g_scriptErr = n + ": ta nazwa jest zajeta przez gre"; return false; }
     std::string p = script_path(n);
     if (exists(p)) { g_scriptErr = "jest juz skrypt " + n; return false; }
-    MKDIR((g_dir + "/skrypty").c_str());
+    MKDIR(scripts_dir().c_str());
+    if (!map_project(g_dir).empty()) write_uses(map_project(g_dir));
     FILE* f = fopen(p.c_str(), "wb");
     if (!f) { g_scriptErr = "nie umiem zapisac " + p; return false; }
     fprintf(f, "// Skrypt %s: obiekt mapy z takim skryptem to obiekt tej klasy.\n"
@@ -954,9 +967,9 @@ void play_scripts(const std::string& proj, const std::string& header) {
     for (const std::string& n : ms) src += "            case \"" + n + "\": return new " + n + "();\n";
     src += "        }\n        return null;\n    }\n}\n";
     play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());
+    if (proj == map_project(g_dir)) { write_uses(proj); return; }      /* the project's own skrypty/ */
     std::string dir = g_dir;
-    if (dir.compare(0, proj.size() + 1, proj + "/") == 0) dir = dir.substr(proj.size() + 1);
-    else if (dir.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) dir = "../" + dir.substr(g_appDir.size() + 1);
+    if (dir.compare(0, g_appDir.size() + 1, g_appDir + "/") == 0) dir = "../" + dir.substr(g_appDir.size() + 1);
     std::string uses = "# skrypty mapy (pisze edytor map)\n";
     if (!ms.empty()) uses += dir + "/skrypty/\n";
     play_file(proj + "/uses.txt", uses.data(), uses.data() + uses.size());

@@ -270,6 +270,12 @@ int svc_complete(MsService* svc, int file, int cursor, int* start, char out[][SV
     if (!words) return 0;
     file_words(s, ws, we, words, 8192);
     int n = offer_words(out, 0, max, words, s + ws, plen);
+    /* inside a class: its members and the inherited ones (Widoczny of IsoObiekt in a map's script) */
+    const char* cls = ci_class_at(&svc->ci, file, ws);
+    if (cls) {
+        ci_member_names(&svc->ci, cls, cls, words, 8192);
+        n = offer_words(out, n, max, words, s + ws, plen);
+    }
     free(words);
     for (int i = 0; i < svc->ci.nclasses; i++)
         n = offer(out, n, max, svc->ci.cls[i].name, (int)strlen(svc->ci.cls[i].name), s + ws, plen);
