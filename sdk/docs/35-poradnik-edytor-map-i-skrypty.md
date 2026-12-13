@@ -215,6 +215,74 @@ W panelu właściwości dodaj tej strefie `mapa` = `piwnica`. Gdy gracz w nią w
 > Strefa jest wysoka na 4 pola, żeby gracz idący po podłodze na pewno był „w środku”. Jeśli strefa leży na piętrze,
 > ustaw jej Z na wysokości podłogi tego piętra.
 
+## 7a. Kilka map – właz do piwnicy i drabina z powrotem
+
+Gra może mieć wiele map. Każda to osobny folder w `mapy/`: w TestSkryptow są `mapy/sala` i `mapy/piwnica`.
+Przejście robi jedno zdanie w skrypcie: `Game.ChangeMap("piwnica")`.
+
+### Krok 1: nowa mapa
+
+W edytorze map stuknij **Mapa: sala ▼ → + Nowa mapa**, wpisz `piwnica`, postaw podłogę i ściany, a potem
+**Start gracza: ustaw** w miejscu, w którym gracz ma się pojawić po zejściu. **Zapisz**.
+
+### Krok 2: skrypt przejścia – jeden na całą grę
+
+Zamiast pisać osobny skrypt dla każdych drzwi i schodów, zrób jeden, który bierze cel z właściwości:
+
+```
+class Wyjscie : MapObject
+{
+    public override void OnUse() { Idz(); }
+    public override void OnEnter() { Idz(); }      // gdy to strefa: wystarczy w nią wejść
+
+    void Idz()
+    {
+        string mapa = Prop("mapa");
+        if (mapa == "") { Game.Warn("Wyjscie bez wlasciwosci \"mapa\""); return; }
+        if (Prop("x") == "") Game.ChangeMap(mapa);
+        else Game.ChangeMap(mapa, float.Parse(Prop("x")), float.Parse(Prop("y")), float.Parse(Prop("z", "1")));
+    }
+}
+```
+
+### Krok 3: drabina w piwnicy
+
+Postaw w piwnicy drabinę, daj jej skrypt `Wyjscie` i właściwości:
+
+- `mapa` = `sala` – dokąd prowadzi.
+- `x` = `39`, `y` = `27`, `z` = `1` – gdzie stanie gracz: tuż obok włazu, a nie na starcie sali.
+  Bez `x`, `y` i `z` gracz stanie na znaczniku START tamtej mapy.
+- `opis` = `Drabina: wyjscie do sali`, `kursor` = `go`.
+
+Współrzędne odczytasz w edytorze: zaznacz obiekt obok miejsca, w którym ma stanąć gracz, i spójrz na `X Y Z` w panelu.
+
+### Krok 4: właz w sali
+
+Właz z części 10 (klucz spod krzesła) po otwarciu prowadzi na mapę z właściwości `mapa`:
+
+```
+public override void OnUse()
+{
+    if (otwarty) { Game.ChangeMap(Prop("mapa", "piwnica")); return; }
+    if (!MamKlucz) { Game.Say("Zamkniete. Potrzebny klucz."); return; }
+    otwarty = true;
+    Sound.Play("trapdooropen", 0.8f);
+}
+```
+
+W sali właz ma właściwość `mapa` = `piwnica`.
+
+Zagraj: klucz spod krzesła → otwórz właz → użyj go jeszcze raz → jesteś w piwnicy. Drabina wraca do sali, obok włazu.
+
+> Mapa, którą opuścisz, zostaje w pamięci. Po powrocie właz jest dalej otwarty, a obiekty są tam, gdzie je zostawiłeś.
+> Zmienne z `Game.Set` i skrypty całej gry (`GameScript`) są wspólne dla wszystkich map, a licznik w rogu liczy dalej.
+
+> Komputer w piwnicy ma ten sam skrypt `Lampka` co w sali. Słucha alarmu, ale tylko wtedy, gdy jego mapa jest wczytana.
+> Mapa wczytuje się dopiero przy pierwszym wejściu, więc alarm włączony wcześniej go nie obudzi.
+
+Kiedy przejście ma działać samo, bez klikania, na przykład przy wyjściu z miasta, zrób **strefę** (część 7) ze skryptem
+`Wyjscie`. Wtedy działa `OnEnter`: gracz wchodzi w strefę i od razu jest na nowej mapie.
+
 ## 8. Zdarzenia – obiekty, które się nie znają
 
 Czasem coś, co dzieje się w jednym obiekcie, powinno obchodzić inne: ktoś włączył alarm, więc lampy migają, licznik
@@ -739,6 +807,6 @@ class Nazwa : MapObject
 Events.Emit("x", dane)   Events.On("x", d => ...)   Events.Off(nr)   Zd.Nazwa  Zm.Nazwa (lista w edytorze)
 Ev.Use Ev.Touch Ev.Enter Ev.Exit Ev.MapChanged
 Map.Find("nazwa")   Map.FindAll("Skrypt")
-Game.Say  Game.Warn  Game.Player  Game.Set/Get  Game.ChangeMap  Game.RecalcPaths  Sound.Play
+Game.Say  Game.Warn  Game.Player  Game.Set/Get  Game.ChangeMap("mapa"[, x, y, z])  Game.RecalcPaths  Sound.Play
 class Nazwa : GameScript   Start() Update() Draw() OnMapChanged()
 ```

@@ -1,5 +1,6 @@
 // Wlaz: zamkniety na klucz. Sam decyduje, co sie dzieje po uzyciu (OnUse), i sam mowi kursorowi,
 // co pokazac (Description = napis, CursorIcon = ikona). Klucz to zmienna gry "klucz" (daje ja Krzeslo).
+// Otwarty wlaz prowadzi na mape z wlasciwosci "mapa" (piwnica); z piwnicy wraca drabina (skrypt Wyjscie).
 using IsoMapa;
 
 class Wlaz : MapObject
@@ -11,7 +12,7 @@ class Wlaz : MapObject
 
     public override void OnUse()
     {
-        if (otwarty) { Game.Say("Schodzisz w dol... (tu bylaby zmiana mapy: Game.ChangeMap)"); return; }
+        if (otwarty) { Game.ChangeMap(Prop("mapa", "piwnica")); return; }     // dokad: wlasciwosc "mapa" z edytora
         if (!MamKlucz) { Game.Say("Zamkniete. Potrzebny klucz."); return; }
         otwarty = true;
         Sound.Play("trapdooropen", 0.8f);
