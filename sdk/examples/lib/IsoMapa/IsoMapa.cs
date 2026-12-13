@@ -196,7 +196,7 @@ public static class Events
         return n;
     }
 
-    static void Ostrzez(string t)
+    internal static void Ostrzez(string t)
     {
         if (Warn != null) Warn(t); else Console.WriteLine("UWAGA: " + t);
     }
@@ -221,7 +221,9 @@ public class MapObject
     public IsoObraz Obraz;
     public IsoSprajt Sprite;
     public string Script;                   // nazwa skryptu z mapy (null = zwykły obiekt)
-    public bool IsStatic => Script == null;     // zwykły kafel bez skryptu: silnik sortuje go raz, nie rusza się
+    public bool IsStatic => Script == null;
+    // nazwa nadana w edytorze (właściwość "nazwa"), po niej inne skrypty znajdują ten obiekt: Map.Find("drzwi_wschod")
+    public string Name => Prop("nazwa");     // zwykły kafel bez skryptu: silnik sortuje go raz, nie rusza się
     Dictionary<string, string> _props;     // powstaje dopiero, gdy potrzebny (mapa ma tysiące zwykłych kafli)
     public Dictionary<string, string> Props
     {
@@ -506,6 +508,31 @@ public class Mapa
         float dy = Mathf.Max(c.Y - p.y - postac, p.y - c.Y - c.SizeY);
         float d = Mathf.Max(dx, dy);
         return d > 0 ? d : 0;
+    }
+
+    // ---------- szukanie obiektów (odwołania między skryptami) ----------
+    // obiekt o nazwie (właściwość "nazwa" z edytora): Drzwi d = Map.Find(Prop("cel")) as Drzwi;
+    // nie ma albo jest dwa razy = ostrzeżenie na ekranie (literówka w edytorze nie przechodzi po cichu)
+    public MapObject Find(string name)
+    {
+        if (name == null || name == "") { Events.Ostrzez("Find: pusta nazwa (obiekt bez właściwości \"cel\"?)"); return null; }
+        MapObject z = null;
+        foreach (MapObject o in Obiekty)
+        {
+            if (!o.HasProps || o.Prop("nazwa") != name) continue;
+            if (z != null) { Events.Ostrzez("Find: dwa obiekty o nazwie \"" + name + "\""); return z; }
+            z = o;
+        }
+        if (z == null) Events.Ostrzez("Find: nie ma obiektu o nazwie \"" + name + "\"");
+        return z;
+    }
+
+    // wszystkie obiekty z tym skryptem: foreach (MapObject o in Map.FindAll("Drzwi")) ((Drzwi)o).Zamknij();
+    public List<MapObject> FindAll(string script)
+    {
+        var l = new List<MapObject>();
+        foreach (MapObject o in skryptowe) if (o.Script == script) l.Add(o);
+        return l;
     }
 
     // najbliższy obiekt ze skryptem w zasięgu (null = nie ma)
