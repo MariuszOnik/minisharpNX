@@ -64,16 +64,28 @@ static class Znaleziska
     static float[] tony = new float[] { 900, 520, 190 };
     static Mapa mapa;
     static List<Znalezisko> ukryte = new List<Znalezisko>();
+    static Dictionary<string, List<Znalezisko>> naMapach = new Dictionary<string, List<Znalezisko>>();   // plik mapy -> jej znaleziska
     static float odPisku = 9, sila, odSygnalu = 99;
     static int ostatnieId;
     static Znalezisko nad, slychac;     // slychac: ostatni metal, wykrywacz piszczy jeszcze chwile po zejsciu z niego
 
     public static int Zostalo { get { int n = 0; foreach (Znalezisko z in ukryte) if (z.Rodzaj < 2) n++; return n; } }
 
+    // po zmianie mapy: znaleziska tej mapy (pierwszy raz losowane, potem te same, bez wykopanych)
+    public static void NaMapie(Mapa m, Postac gracz)
+    {
+        if (m == mapa) return;
+        nad = null; slychac = null;
+        List<Znalezisko> l;
+        if (naMapach.TryGetValue(m.Plik, out l)) { mapa = m; ukryte = l; }
+        else Ukryj(m, gracz);
+    }
+
     public static void Ukryj(Mapa m, Postac gracz)
     {
         mapa = m;
-        ukryte.Clear();
+        ukryte = new List<Znalezisko>();
+        naMapach[m.Plik] = ukryte;
         IsoWorld w = m.Swiat;
         int obszar = w.NaviRegion(gracz.Miejsce);
         // co gre inne miejsca: numer gry z pliku (zegar konsoli liczy od startu, wiec losowalby to samo)

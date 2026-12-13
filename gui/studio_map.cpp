@@ -896,6 +896,16 @@ std::vector<std::string> map_scripts() {
     return r;
 }
 std::string script_path(const std::string& n) { return scripts_dir() + "/" + n + ".cs"; }
+/* a script of the whole game ("class X : SkryptGlobalny"): the game makes it at the start, no map object gets it */
+bool script_global(const std::string& n) {
+    std::string s = read_all(script_path(n));
+    for (size_t p = s.find("SkryptGlobalny"); p != std::string::npos; p = s.find("SkryptGlobalny", p + 1)) {
+        size_t q = p;
+        while (q > 0 && (s[q - 1] == ' ' || s[q - 1] == '\t')) q--;
+        if (q > 0 && s[q - 1] == ':') return true;
+    }
+    return false;
+}
 void set_script(const std::string& n) {
     if (g_sel < 0 || g_objs[g_sel].script == n) return;
     g_objs[g_sel].script = n;
@@ -964,8 +974,15 @@ void play_scripts(const std::string& proj, const std::string& header) {
                       "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static IsoObiekt Nowy(string nazwa)\n    {\n"
                       "        switch (nazwa)\n        {\n";
     for (const char* n : READY_SCRIPTS) src += std::string("            case \"") + n + "\": return new " + n + "();\n";
-    for (const std::string& n : ms) src += "            case \"" + n + "\": return new " + n + "();\n";
-    src += "        }\n        return null;\n    }\n}\n";
+    std::vector<std::string> gl;
+    for (const std::string& n : ms)
+        if (script_global(n)) gl.push_back(n);
+        else src += "            case \"" + n + "\": return new " + n + "();\n";
+    src += "        }\n        return null;\n    }\n\n"
+           "    // skrypty calej gry (\": SkryptGlobalny\"): gra tworzy je na starcie\n"
+           "    public static List<SkryptGlobalny> Globalne()\n    {\n        var l = new List<SkryptGlobalny>();\n";
+    for (const std::string& n : gl) src += "        l.Add(new " + n + "());\n";
+    src += "        return l;\n    }\n}\n";
     play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());
     if (proj == map_project(g_dir)) { write_uses(proj); return; }      /* the project's own skrypty/ */
     std::string dir = g_dir;
@@ -2399,7 +2416,7 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
             std::string pick = o.script;
             if (Sel("(brak)", o.script.empty(), -1)) pick = "";
             for (const char* n : READY_SCRIPTS) if (Sel((std::string(n) + " (gotowy)").c_str(), o.script == n, -1)) pick = n;
-            for (const std::string& n : map_scripts()) if (Sel((n + "##skr").c_str(), o.script == n, -1)) pick = n;
+            for (const std::string& n : map_scripts()) if (!script_global(n) && Sel((n + "##skr").c_str(), o.script == n, -1)) pick = n;
             if (pick != o.script) { set_script(pick); g_pickScript = false; }
             else if (!g_newScript && ImGui::Button("+ Nowy skrypt", ImVec2(-1, big))) {
                 g_scriptErr.clear();

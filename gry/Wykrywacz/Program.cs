@@ -45,21 +45,12 @@ class Program
         Start s = JsonSerializer.Deserialize<Start>(File.ReadAllText("start.json"));
         int t0 = Time.Millis();
         Gra.WBazie = s.Mapa.Contains("mapy/baza/");   // "Graj" na samej mapie bazy
-        mapa = Mapa.Wczytaj(s.Mapa, Baza.SkryptPustkowia);
+        mapa = Wczytaj(s.Mapa);
         Gra.Mapa = mapa;
-        foreach (IsoObiekt o in mapa.Obiekty)      // blokady z edytora ("Invisible Tile") w grze nie widac
-            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
-            {
-                o.Widoczny = false;
-                if (o.Skrypt != null) continue;    // strefa: niewidzialny kafel ze skryptem (PoWejsciu)
-                mapa.Swiat.Remove(o.Cialo);        // i nie laczy ze soba dachow sasiednich domow
-            }
         if (s.Gracz && !Gra.WBazie && File.Exists(Poszukiwacz)) Baza.Wkop(mapa, s.X, s.Y, s.Z);
-        mapa.WczytajObrazy();                      // od razu wszystkie, zeby gra nie stawala w trakcie
-        mapa.Swiat.Sort(0, 0, 1, 1);               // kolejnosc rysowania kafli tez liczy sie raz, teraz
-        int t1 = Time.Millis();
-        mapa.Chodzenie(3);
-        Console.WriteLine("mapa " + (t1 - t0) + " ms, chodzenie " + (Time.Millis() - t1) + " ms");
+        if (Baza.Mapa != null) mapy[Sciezka("baza")] = Baza.Mapa;
+        Gotowa(mapa);
+        Console.WriteLine("mapa " + (Time.Millis() - t0) + " ms");
         IsoWorld w = mapa.Swiat;
         if (s.Zoom > 0) w.Zoom = s.Zoom;
         Vector2 p = w.ToScreen(s.X, s.Y, s.Z);
@@ -70,6 +61,91 @@ class Program
         var nieznane = new List<string>(mapa.NieznaneSkrypty);
         if (Baza.Mapa != null) foreach (string n in Baza.Mapa.NieznaneSkrypty) if (!nieznane.Contains(n)) nieznane.Add(n);
         if (nieznane.Count > 0) Gra.Ostrzez("Nieznany skrypt: " + string.Join(", ", nieznane) + " (brak w skrypty/?)");
+        Gra.Globalne = Skrypty.Globalne();        // skrypty calej gry (skrypty/ z ": SkryptGlobalny")
+        foreach (SkryptGlobalny g in Gra.Globalne) g.Start();
+    }
+
+    // ---------- mapy: wczytane raz i trzymane w pamieci (powrot = obiekty takie, jak je zostawiles) ----------
+    static Dictionary<string, Mapa> mapy = new Dictionary<string, Mapa>();
+    // "gra1" -> "mapy/gra1/mapa.json"
+    static string Sciezka(string nazwa)
+    {
+        if (!nazwa.Contains("/")) nazwa = "mapy/" + nazwa;
+        if (!nazwa.EndsWith(".json")) nazwa += "/mapa.json";
+        return nazwa;
+    }
+    // mapa z pliku ze skryptami; blokady z edytora ("Invisible Tile") w grze nie widac
+    static Mapa Wczytaj(string sciezka)
+    {
+        Mapa m = Mapa.Wczytaj(sciezka, Baza.SkryptPustkowia);
+        mapy[Sciezka(sciezka)] = m;
+        foreach (IsoObiekt o in m.Obiekty)
+            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile"))
+            {
+                o.Widoczny = false;
+                if (o.Skrypt != null) continue;    // strefa: niewidzialny kafel ze skryptem (PoWejsciu)
+                m.Swiat.Remove(o.Cialo);           // i nie laczy ze soba dachow sasiednich domow
+            }
+        return m;
+    }
+    // obrazy, kolejnosc rysowania i chodzenie: raz, zaraz po wczytaniu (zeby gra nie stawala w trakcie)
+    static void Gotowa(Mapa m)
+    {
+        m.WczytajObrazy();
+        m.Swiat.Sort(0, 0, 1, 1);
+        m.Chodzenie(3);
+    }
+    // miejsce do stania najblizej srodka widoku mapy m
+    static bool MiejsceNaSrodku(Mapa m, out Vector3 p)
+    {
+        p = new Vector3(0, 0, 0);
+        for (int r = 0; r <= Gfx.Width(); r += 20)          // coraz szersze kola wokol srodka
+            for (int k = 0; k < 16; k++)
+            {
+                float a = k * Mathf.PI / 8;
+                if (m.MiejscePod(Gfx.Width() / 2 + r * Mathf.Cos(a), Gfx.Height() / 2 + r * Mathf.Sin(a), out p)) return true;
+            }
+        return false;
+    }
+
+    // Gra.ZmienMape: gracz na znaczniku startu tamtej mapy (albo w podanym miejscu, albo jak najblizej srodka)
+    static void ZmienMape()
+    {
+        string sc = Sciezka(Gra.NowaMapa);
+        Gra.NowaMapa = null;
+        if (gracz == null) return;
+        Mapa nowa;
+        if (!mapy.TryGetValue(sc, out nowa))
+        {
+            if (!File.Exists(sc)) { Gra.Ostrzez("Nie ma mapy " + sc); return; }
+            nowa = Wczytaj(sc);
+            Gotowa(nowa);
+            if (nowa.NieznaneSkrypty.Count > 0) Gra.Ostrzez("Nieznany skrypt: " + string.Join(", ", nowa.NieznaneSkrypty) + " (brak w skrypty/?)");
+        }
+        if (nowa == mapa) return;
+        Vector3 dokad = Gra.NowaMapaMaMiejsce ? Gra.NowaMapaMiejsce : nowa.Start;
+        if ((!Gra.NowaMapaMaMiejsce && !nowa.MaStart) || nowa.Swiat.NaviRegion(dokad) < 0)
+            if (!MiejsceNaSrodku(nowa, out dokad)) { Gra.Ostrzez("Na mapie " + sc + " nie ma gdzie stanac"); return; }
+        // wlaz i drabina pamietaja tylko przejscie pustkowie <-> baza
+        if (nowa == Baza.Mapa) { inna = mapa; inneMiejsce = gracz.Miejsce; } else inna = null;
+        Wejdz(nowa, dokad);
+    }
+    // gracz przechodzi na mape nowa w miejsce dokad: kamera za nim, znaleziska tej mapy, skrypty calej gry dostaja PoZmianieMapy
+    static void Wejdz(Mapa nowa, Vector3 dokad)
+    {
+        float zoom = mapa.Swiat.Zoom;
+        mapa = nowa; Gra.Mapa = nowa;
+        Gra.WBazie = nowa == Baza.Mapa;
+        gracz.Przenies(nowa, dokad);
+        IsoWorld w = mapa.Swiat;
+        w.Zoom = zoom;
+        Vector2 p = w.ToScreen(gracz.X + gracz.Bok / 2f, gracz.Y + gracz.Bok / 2f, gracz.Z + 4);
+        w.CameraX += Gfx.Width() / 2 - p.x;
+        w.CameraY += Gfx.Height() / 2 - p.y;
+        sledz = true; doUzycia = null; celCzas = 0; odStukniecia = 9;
+        if (!Gra.WBazie && gracz.UmieKopac) Znaleziska.NaMapie(nowa, gracz);
+        foreach (SkryptGlobalny g in Gra.Globalne) g.PoZmianieMapy();
+        Baza.Zapisz();
     }
 
     // gracz w miejscu do stania najblizej srodka widoku
@@ -77,15 +153,9 @@ class Program
     {
         string plik = File.Exists(Poszukiwacz) ? Poszukiwacz : SprajtFT.FolderFT() + PostacPlik;   // bez niej: zwykla postac FT
         if (!File.Exists(plik)) { Napisz("Nie ma postaci " + PostacPlik + " - tylko podglad mapy", 10); return; }
-        Vector3 m = new Vector3(0, 0, 0);
-        bool jest = false;
-        if (s.Gracz && mapa.Swiat.NaviRegion(new Vector3(s.X, s.Y, s.Z)) >= 0) { m = new Vector3(s.X, s.Y, s.Z); jest = true; }
-        for (int r = 0; r <= Gfx.Width() && !jest; r += 20)         // coraz szersze kola wokol srodka
-            for (int k = 0; k < 16 && !jest; k++)
-            {
-                float a = k * Mathf.PI / 8;
-                jest = mapa.MiejscePod(Gfx.Width() / 2 + r * Mathf.Cos(a), Gfx.Height() / 2 + r * Mathf.Sin(a), out m);
-            }
+        Vector3 m = new Vector3(s.X, s.Y, s.Z);
+        bool jest = s.Gracz && mapa.Swiat.NaviRegion(m) >= 0;
+        if (!jest) jest = MiejsceNaSrodku(mapa, out m);
         if (!jest) { Napisz("Tu nie ma gdzie stanac - przesun widok w edytorze nad podloge", 10); return; }
         int t = Time.Millis();
         try { gracz = Postac.Nowa(mapa, plik, m); }
@@ -298,24 +368,15 @@ class Program
     {
         Vector3 skad = gracz.Miejsce, dokad = inna != null ? inneMiejsce : Baza.Wejscie();
         Mapa nowa = inna ?? Baza.Mapa;
-        float zoom = mapa.Swiat.Zoom;
         inna = mapa; inneMiejsce = skad;
-        mapa = nowa; Gra.Mapa = nowa;
-        Gra.WBazie = nowa == Baza.Mapa;
-        gracz.Przenies(nowa, dokad);
-        IsoWorld w = mapa.Swiat;
-        w.Zoom = zoom;
-        Vector2 p = w.ToScreen(gracz.X + gracz.Bok / 2f, gracz.Y + gracz.Bok / 2f, gracz.Z + 4);
-        w.CameraX += Gfx.Width() / 2 - p.x;
-        w.CameraY += Gfx.Height() / 2 - p.y;
-        sledz = true; doUzycia = null; celCzas = 0; odStukniecia = 9;
+        Wejdz(nowa, dokad);
         Gra.Napisz(Gra.WBazie ? "Baza. Stuknij grzadke, zeby sadzic i zbierac" : "Pustkowie", 3);
-        Baza.Zapisz();
     }
 
     static void Update()
     {
         if (Baza.Przejscie) { Baza.Przejscie = false; if (gracz != null && Baza.Mapa != null) Przejdz(); else Gra.Napisz("Pustkowie jest, gdy Graj zaczyna sie na nim"); }
+        if (Gra.NowaMapa != null) ZmienMape();
         Baza.Update();
         IsoWorld w = mapa.Swiat;
         Dotyk();
@@ -350,6 +411,7 @@ class Program
         if (Gra.TekstCzas > 0) Gra.TekstCzas -= Time.Delta();
         if (Gra.OstrzezenieCzas > 0) Gra.OstrzezenieCzas -= Time.Delta();
         if (Input.Pressed(Btn.Start)) pomoc = !pomoc;
+        foreach (SkryptGlobalny g in Gra.Globalne) g.Update();
         mapa.UpdateSkryptow();
         if (gracz == null) return;
         gracz.Update();

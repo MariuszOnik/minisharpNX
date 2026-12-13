@@ -16,6 +16,18 @@ static class Gra
     // napis na dole ekranu
     public static void Napisz(string t, float sekund = 3) { Tekst = t; TekstCzas = sekund; Console.WriteLine(t); }
 
+    // zmiana mapy, np. w strefie: public override void PoWejsciu() { Gra.ZmienMape("gra1"); }
+    // nazwa = folder w mapy/ ("gra1") albo sciezka ("mapy/gra1/mapa.json"); gracz staje na znaczniku "Start gracza"
+    // tamtej mapy albo w (x, y, z). Odwiedzona mapa zostaje w pamieci: po powrocie obiekty sa takie, jak je zostawiles.
+    public static string NowaMapa;          // czeka na zmiane (robi ja Program na poczatku nastepnej klatki)
+    public static bool NowaMapaMaMiejsce;
+    public static Vector3 NowaMapaMiejsce;
+    public static void ZmienMape(string nazwa) { NowaMapa = nazwa; NowaMapaMaMiejsce = false; }
+    public static void ZmienMape(string nazwa, float x, float y, float z) { NowaMapa = nazwa; NowaMapaMaMiejsce = true; NowaMapaMiejsce = new Vector3(x, y, z); }
+
+    // skrypty calej gry (klasy ": SkryptGlobalny" w skrypty/): zyja na kazdej mapie, gra tworzy je sama na starcie
+    public static List<SkryptGlobalny> Globalne = new List<SkryptGlobalny>();
+
     // ostrzezenie (np. blad w mapie): osobna czerwona linia nad napisem, zwykle napisy jej nie zakrywaja
     public static string Ostrzezenie = "";
     public static float OstrzezenieCzas;

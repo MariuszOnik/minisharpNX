@@ -12,4 +12,11 @@ static class Skrypty
         }
         return null;
     }
+
+    // skrypty calej gry (": SkryptGlobalny"): gra tworzy je na starcie
+    public static List<SkryptGlobalny> Globalne()
+    {
+        var l = new List<SkryptGlobalny>();
+        return l;
+    }
 }

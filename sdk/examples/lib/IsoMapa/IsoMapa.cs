@@ -87,6 +87,23 @@ public class MapaPlik
 {
     public string Katalog { get; set; }
     public List<ObiektPlik> Obiekty { get; set; }
+    public PunktPlik Start { get; set; }    // znacznik startu gracza z edytora (null = brak)
+}
+public class PunktPlik
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+}
+
+// ---------- skrypt całej gry ----------
+// Klasa w skrypty/ z ": SkryptGlobalny" żyje przez całą grę, niezależnie od mapy (doba, głód, zadania...).
+// Gra tworzy ją sama na starcie (edytor map dopisuje ją do Skrypty.Globalne) i woła te metody:
+public class SkryptGlobalny
+{
+    public virtual void Start() { }         // raz, po wczytaniu pierwszej mapy
+    public virtual void Update() { }        // co klatkę, na każdej mapie
+    public virtual void PoZmianieMapy() { } // gracz jest już na nowej mapie
 }
 
 // ---------- obiekt mapy: klasa bazowa skryptów ----------
@@ -187,6 +204,9 @@ public class Mapa
     public IsoWorld Swiat;
     public IsoMeta Katalog;
     public List<IsoObiekt> Obiekty = new List<IsoObiekt>();
+    public string Plik => plik;             // ścieżka mapa.json, z której wczytana ("" = zrobiona w kodzie)
+    public bool MaStart;                    // mapa ma znacznik startu gracza (edytor: "Start gracza")
+    public Vector3 Start;                   // róg pola startu (jak w edytorze)
     public int Widoczne;                    // ile obiektów narysował ostatni Rysuj()
     public float Margines = 300;            // o tyle pikseli poza ekranem szuka obiektów (wysokie obrazki)
     public float KlatkiNaSekunde = 10;      // animacje kafli (woda, maź): tempo wspólnego licznika
@@ -238,6 +258,7 @@ public class Mapa
         string dir = Folder(sciezka);
         Mapa m = Nowa(dir + (p.Katalog ?? "iso.json"), skrypty);
         m.plik = sciezka;
+        if (p.Start != null) { m.MaStart = true; m.Start = new Vector3(p.Start.X, p.Start.Y, p.Start.Z); }
         if (p.Obiekty != null)
             foreach (ObiektPlik o in p.Obiekty)
             {
