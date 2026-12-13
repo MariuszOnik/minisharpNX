@@ -279,6 +279,35 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   Ostrzeżenie przy `git push` o `MinecraftCloneNX\...\gh.exe` to stary helper w globalnym gitconfig – niegroźne.
 
 ## Następny krok
+
+**STAN NA KONIEC 2026-12-13 (tu zacząć następną sesję) – projekty gier i API skryptów.**
+Zrobione (lokalne commity c6dc638..745922d, NIC NIE PUSHOWANE, `.nro` niebudowane):
+- **Projekt gry = folder obok programów z `Program.cs` + `mapy/`.** Pierwszy: `gry/Wykrywacz` (kod, `skrypty/`, `mapy/`,
+  `modele/`, `sprajty/`, `dzwieki/`, `zapis/`; prywatne pliki FT/FNV w jego `.gitignore`). Studio na PC widzi go przez
+  junction `build/studio_home/Wykrywacz` → `gry/Wykrywacz`; `build/studio_home/lib/IsoMapa` → `sdk/examples/lib/IsoMapa`
+  (też junction – jedna kopia). Stare `sdk/examples/GrajMapa` (wbudowane w .nro) jeszcze zostało.
+- Edytor mapy: wybór projektu na liście map, tylko jego mapy, nowa mapa w `<projekt>/mapy`; „Graj” uruchamia kod projektu
+  i pisze tylko `Skrypty.cs` (nazwa → klasa + `Globalne()`), `uses.txt` (`skrypty/`), `start.json`.
+- Skrypty obiektów wspólne dla projektu (`<projekt>/skrypty`); `class X : SkryptGlobalny` = skrypt całej gry
+  (Start/Update/PoZmianieMapy), edytor wykrywa go po `: SkryptGlobalny`.
+- `Gra.ZmienMape("gra1"[, x, y, z])` (mapy w pamięci, start ze znacznika edytora), `Gra.Ostrzez` (czerwona linia),
+  IsoMapa: `NieznaneSkrypty` (nieznany skrypt z mapy nie jest już cichy), `Mapa.Plik`, `Mapa.MaStart/Start`.
+- Podpowiedzi: zwykłe słowo zna członków klasy i klas bazowych; plik w projekcie (też `skrypty/`) widzi cały projekt i biblioteki.
+- Zasada (lekcja z bazy, która ignorowała skrypty): jedna „fabryka” skryptów na projekt, błędy głośne, nie ciche.
+
+**NASTĘPNY KROK (decyzja użytkownika 2026-12-13): Wykrywacz odkładamy; nowy projekt testowy do API skryptów**
+(np. `gry/TestSkryptow`, małe mapy, każdy element API sprawdzony zrzutem na PC). Kolejność:
+1. **Emiter zdarzeń / obserwator** zamiast dopisywania `virtual` (użytkownik woli ten wzorzec): `Zdarzenia.Na(nazwa, Action<object>)`,
+   `Nadaj(nazwa, dane)`, `Odpisz`; stałe nazw zdarzeń (podpowiedzi), wypisywanie przy `Mapa.Usun`, ostrzeżenie o zdarzeniu
+   bez słuchaczy/literówce. Silnik nadaje swoje zdarzenia (użycie, wejście w strefę, zmiana mapy, kopanie…).
+2. Obiekty ze skryptu: `Gra.Kopiuj/Usun`, animacje kafli w grze, efekt (wybuch), dźwięki.
+3. **Edycja NPC w edytorze mapy** + **waypointy** (ścieżki patrolu) + **prosta SI** na skryptach (stoi/patrol/goni/ucieka).
+4. **UI ekwipunku** (skrypt + proste API okienek).
+5. **Podstawy walki turowej** na skryptach.
+Zostaje na później: krok 4 porządków – Wykrywacz na kartę Switcha (nowe `.nro` + FTP folderu projektu i `lib/IsoMapa`;
+.nro pisze `lib/IsoMapa` na kartę tylko gdy folderu nie ma, więc zmiany biblioteki trzeba wgrać ręcznie), usunięcie
+starego `GrajMapa`. Pomysły z Wykrywacza: obóz z ogniskiem nocą, doba z nocą, panel słoneczny przy włazie,
+model wykrywacza z moda Mojave Treasure Hunting (kosmetyka, prywatnie).
 **STAN NA KONIEC 2026-12-10 (tu zacząć następną sesję):** skrypty i drzwi wypchnięte (4a31652); `.nro`, `IsoMapa.cs` i
 `FT/kafle/Drzwi/` są na konsoli (md5 zgodne).
 1. Pytanie bez odpowiedzi: czy dopisać „Drzwi” do `FT/kafle/kategorie.json` na karcie (stary jako `.bak`)? Bez tego nie ma ich
