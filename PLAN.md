@@ -292,7 +292,7 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
   `Skrypt` w MapObject, generowany `Skrypty.Nowy/Globalne`, kod Wykrywacza – następny krok przemianowania (zapytać).
 - **Zdarzenia (emiter) w IsoMapa:** `Events.On(nazwa, d => …)` (numer) / `Events.Off(numer)` / `Events.Emit(nazwa, dane)`
   (ilu słuchało) / `Events.Count`; w skrypcie obiektu `On(nazwa, …)` – wypisuje się sam przy `Mapa.Usun`. Silnik nadaje
-  `Ev.Use, Touch, Near, Far, Enter, Exit, MapChanged, HoverIn, HoverOut` (dane = obiekt / mapa); gra woła `o.Use()` /
+  `Ev.Use, Touch, Enter, Exit, MapChanged, HoverIn, HoverOut` (Near/Far usunięte – szum; zostają OnNear/OnFar w obiekcie) (dane = obiekt / mapa); gra woła `o.Use()` /
   `o.Touch()` zamiast `OnUse/OnTouch`. Własne zdarzenie bez słuchaczy = ostrzeżenie (raz, „literówka?”), wyjątek
   w słuchaczu = ostrzeżenie, reszta słuchaczy słyszy. `Events.Warn` (gra → `Game.Warn`), `Events.Log` (podgląd).
   Test: `tests/projects/isomapa`. Uwaga: słuchacze obiektów z map w pamięci (nieaktywnych) dalej słyszą.

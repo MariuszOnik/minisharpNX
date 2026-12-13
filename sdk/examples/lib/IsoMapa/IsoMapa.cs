@@ -106,8 +106,6 @@ public static class Ev
 {
     public const string Use = "use";                // gracz użył obiektu (MapObject)
     public const string Touch = "touch";            // stuknięcie w obiekt (MapObject)
-    public const string Near = "near";              // gracz podszedł na Range pól (MapObject)
-    public const string Far = "far";                // gracz odszedł (MapObject)
     public const string Enter = "enter";            // gracz wszedł w pudełko obiektu, np. strefę (MapObject)
     public const string Exit = "exit";              // gracz z niego wyszedł (MapObject)
     public const string MapChanged = "mapchanged";  // gracz jest na nowej mapie (Mapa)
@@ -116,7 +114,7 @@ public static class Ev
 
     public static bool Silnika(string nazwa)
     {
-        return nazwa == Use || nazwa == Touch || nazwa == Near || nazwa == Far || nazwa == Enter || nazwa == Exit || nazwa == MapChanged || nazwa == HoverIn || nazwa == HoverOut;
+        return nazwa == Use || nazwa == Touch || nazwa == Enter || nazwa == Exit || nazwa == MapChanged || nazwa == HoverIn || nazwa == HoverOut;
     }
 }
 
@@ -492,7 +490,7 @@ public class Mapa
             float d = Odleglosc(p, postac, o);
             bool blisko = d <= o.Range;
             bool wSrodku = d == 0 && p.x + postac > c.X && p.x < c.X + c.SizeX && p.y + postac > c.Y && p.y < c.Y + c.SizeY;
-            if (blisko != o.blisko) { o.blisko = blisko; if (blisko) { o.OnNear(); Events.Emit(Ev.Near, o); } else { o.OnFar(); Events.Emit(Ev.Far, o); } }
+            if (blisko != o.blisko) { o.blisko = blisko; if (blisko) o.OnNear(); else o.OnFar(); }     // tylko w obiekcie: zdarzenie dla wszystkich byłoby szumem
             if (wSrodku != o.wSrodku) { o.wSrodku = wSrodku; if (wSrodku) { o.OnEnter(); Events.Emit(Ev.Enter, o); } else { o.OnExit(); Events.Emit(Ev.Exit, o); } }
         }
     }
