@@ -201,6 +201,36 @@ void find_maps(const std::string& dir, int depth) {
     for (const std::string& n : sub) find_maps(dir + "/" + n, depth + 1);
 }
 
+/* game projects: folders next to the programs with Program.cs and mapy/. With one chosen (g_proj) the editor
+   lists only its maps and puts new ones in <project>/mapy; g_proj empty = every map found (FT, mapy/, ...) */
+std::string g_proj;
+bool is_project(const std::string& p) { return exists(p + "/Program.cs") && is_dir(p + "/mapy"); }
+std::vector<std::string> list_projects() {
+    std::vector<std::string> r;
+    if (DIR* d = opendir(g_appDir.c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string n = e->d_name;
+            if (!n.empty() && n[0] != '.' && is_project(g_appDir + "/" + n)) r.push_back(g_appDir + "/" + n);
+        }
+        closedir(d);
+    }
+    std::sort(r.begin(), r.end());
+    return r;
+}
+/* the project a path is in: the first folder under appDir, if that one is a project */
+std::string project_of(const std::string& path) {
+    if (path.compare(0, g_appDir.size() + 1, g_appDir + "/") != 0) return "";
+    size_t e = path.find('/', g_appDir.size() + 1);
+    std::string p = path.substr(0, e);
+    return is_project(p) ? p : "";
+}
+void choose_project(const std::string& p) {
+    g_proj = p;
+    g_maps.clear();
+    find_maps(p.empty() ? g_appDir : p + "/mapy", 0);
+}
+std::string proj_name() { return g_proj.empty() ? "" : g_proj.substr(g_proj.find_last_of('/') + 1); }
+
 /* a diary of loading on the card (mapa_log.txt next to the programs): what was read, skipped, made into textures */
 void mlog(const char* fmt, ...) {
     if (g_appDir.empty()) return;
@@ -779,7 +809,9 @@ void save() {
 }
 
 /* ---------- a new map ---------- */
-/* <appDir>/mapy/<name>: the user's own maps, apart from the FT ones (FT/mapy); tiles from the catalogue by name, so
+/* where new maps go: <project>/mapy, without a project <appDir>/mapy */
+std::string maps_home() { return (g_proj.empty() ? g_appDir : g_proj) + "/mapy"; }
+/* <appDir>/mapy/<name> (or <project>/mapy/<name>): the user's own maps, apart from the FT ones (FT/mapy); tiles from the catalogue by name, so
    iso.json has only the FT geometry (the catalogue's: tile 6, ratio 0.5, 45 degrees, Z unit 7) and no sheets */
 std::string new_map_dir(const std::string& name, std::string* err) {
     std::string n = name;
@@ -788,13 +820,13 @@ std::string new_map_dir(const std::string& name, std::string* err) {
     if (n.empty()) { *err = "podaj nazwe"; return ""; }
     for (char c : n)
         if (!(std::isalnum((unsigned char)c) || c == '_' || c == '-' || c == ' ')) { *err = "w nazwie tylko litery (bez polskich), cyfry, spacja, _ i -"; return ""; }
-    std::string dir = g_appDir + "/mapy/" + n;
-    if (exists(dir)) { *err = "jest juz mapy/" + n; return ""; }
+    std::string dir = maps_home() + "/" + n;
+    if (exists(dir)) { *err = "jest juz mapa " + n; return ""; }
     err->clear();
     return dir;
 }
 bool create_map(const std::string& dir) {
-    MKDIR((g_appDir + "/mapy").c_str());
+    MKDIR(maps_home().c_str());
     MKDIR(dir.c_str());
     bool ok = false;
     if (FILE* f = fopen((dir + "/iso.json").c_str(), "wb")) {
@@ -1979,8 +2011,19 @@ void map_list() {
     touch_scroll();
     touch_block_begin();                    /* a scroll does not press the button under the finger */
     float h = ImGui::GetFrameHeight() * 1.5f;
+    /* the project: its maps only; "Wszystkie mapy" = every map found, as before projects */
+    ImGui::TextDisabled("Projekt gry:");
+    std::vector<std::string> projs = list_projects();
+    for (const std::string& p : projs) {
+        std::string l = p.substr(p.find_last_of('/') + 1) + "##proj";
+        if (ImGui::Selectable(l.c_str(), p == g_proj, 0, ImVec2(0, h)) && p != g_proj) choose_project(p);
+    }
+    if (ImGui::Selectable("(wszystkie mapy, bez projektu)##proj", g_proj.empty(), 0, ImVec2(0, h)) && !g_proj.empty()) choose_project("");
+    ImGui::Separator();
+    ImGui::TextDisabled(g_proj.empty() ? "Mapy:" : "Mapy projektu %s:", proj_name().c_str());
+    std::string base = g_proj.empty() ? g_appDir : g_proj + "/mapy";
     for (const std::string& m : g_maps) {
-        std::string rel = m.compare(0, g_appDir.size(), g_appDir) == 0 ? m.substr(std::min(m.size(), g_appDir.size() + 1)) : m;
+        std::string rel = m.compare(0, base.size(), base) == 0 ? m.substr(std::min(m.size(), base.size() + 1)) : m;
         if (ImGui::Selectable(rel.c_str(), m == g_dir, 0, ImVec2(0, h)) && m != g_dir) {
             g_newDir.clear();
             if (g_dirty) g_askOpen = m;          /* first the question below */
@@ -2104,8 +2147,10 @@ void map_editor_init(SDL_Renderer* ren) {
 void map_editor_open(const std::string& folder, const std::string& appDir) {
     g_appDir = appDir;
     read_categories();
-    g_maps.clear();
-    find_maps(appDir, 0);
+    /* the project of the open file; outside projects (main.cs, ...) the first project, if there is one */
+    std::string pr = project_of(folder);
+    if (pr.empty() && !exists(folder + "/mapa.json")) { std::vector<std::string> ps = list_projects(); if (!ps.empty()) pr = ps[0]; }
+    choose_project(pr);
     std::string start = folder;
     if (!exists(start + "/mapa.json")) start = g_maps.empty() ? std::string() : g_maps[0];
     if (start.empty()) { free_all(); g_dir.clear(); g_status = "nie ma zadnej mapy (folderu z mapa.json)"; return; }
@@ -2172,6 +2217,7 @@ void map_editor_open(const std::string& folder, const std::string& appDir) {
         }
     /* MS_STUDIO_MAP_NEW = "Nowa mapa" with this name (with unsaved changes: the question, in the list) */
     if (const char* v = getenv("MS_STUDIO_MAP_NEWRAND")) { g_newRandom = true; start_new(v); }   /* a random terrain map */
+    if (getenv("MS_STUDIO_MAP_LIST")) g_pickMap = true;     /* the list of projects and maps (screenshots) */
     if (const char* v = getenv("MS_STUDIO_MAP_NEW")) { start_new(v); if (!g_askOpen.empty() || !g_newErr.empty()) g_pickMap = true; }
     /* MS_STUDIO_MAP_THEN = save this map and open that one (the path of a user on the console) */
     if (const char* t = getenv("MS_STUDIO_MAP_THEN")) {
@@ -2260,7 +2306,8 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     };
     float w3 = (ImGui::GetContentRegionAvail().x - sp * 2) / 3, w2 = (ImGui::GetContentRegionAvail().x - sp) / 2;
     std::string name = g_dir.empty() ? "(brak)" : g_dir.substr(g_dir.find_last_of('/') + 1);
-    if (Sel(("Mapa: " + name + (g_pickMap ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickMap, -1)) g_pickMap = !g_pickMap;
+    std::string lab = !g_proj.empty() && project_of(g_dir) == g_proj ? proj_name() + "/" + name : "Mapa: " + name;
+    if (Sel((lab + (g_pickMap ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickMap, -1)) g_pickMap = !g_pickMap;
     if (g_root.t == 4) {                    /* the map in the game; Stop comes back here */
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.22f, 1));
         if (ImGui::Button("\xe2\x96\xb6 Graj", ImVec2(-1, big))) { g_pickMap = g_pickCat = false; if (g_dirty) g_askPlay = true; else play_prepare(); }
