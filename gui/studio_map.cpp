@@ -77,6 +77,7 @@ struct Obj {
     int img = -1, spr = -1, id = -1, json = -1;     /* json: the index in "Obiekty" */
     float x = 0, y = 0, z = 0;
     std::string script;                 /* "Skrypt": the class of the game that runs it; "" = a plain tile */
+    std::vector<std::pair<std::string, std::string>> props;    /* "Wlasciwosci": texts for the script (nazwa, opis, cel...) */
     bool del = false;                   /* deleted (kept for undo; left out when saving) */
 };
 enum UndoKind { U_MOVE, U_ADD, U_DEL };
@@ -554,6 +555,8 @@ void load(const std::string& dir) {
         for (size_t k = 0; k < a->a.size(); k++) {
             const JVal& j = a->a[k];
             Obj o; o.json = (int)k; o.script = j.str("Skrypt");
+            if (const JVal* w = j.get("Wlasciwosci")) if (w->t == 4)
+                for (auto& q : w->o) if (q.second.t == 2) o.props.push_back({ q.first, q.second.s });
             std::string file = j.str("Obraz"), tile = j.str("Kafel");
             if (const JVal* pb = j.get("Pudlo")) if (pb->t == 4) {     /* a zone: only its box */
                 o.spr = zone_spr((float)pb->num("X", 6), (float)pb->num("Y", 6), (float)pb->num("Z", 4));
@@ -812,6 +815,11 @@ void save() {
         }
         if (!o.script.empty()) jset(j, "Skrypt", jstr(o.script));
         else for (size_t q = 0; q < j.o.size(); q++) if (j.o[q].first == "Skrypt") { j.o.erase(j.o.begin() + q); break; }
+        if (!o.props.empty()) {
+            JVal w; w.t = 4;
+            for (auto& q : o.props) w.o.push_back({ q.first, jstr(q.second) });
+            jset(j, "Wlasciwosci", w);
+        } else for (size_t q = 0; q < j.o.size(); q++) if (j.o[q].first == "Wlasciwosci") { j.o.erase(j.o.begin() + q); break; }
         auto sh = sheetOf.find({ o.img, o.spr });  /* a catalogue tile: also where the game finds it */
         if (sh != sheetOf.end()) { jset(j, "Obraz", jstr(sh->second.first)); jset(j, "Komorka", jnum(sh->second.second)); }
     }
@@ -1301,6 +1309,119 @@ void ghost_put() {
     if (g_gravity) {                    /* the next one in hand sits on it: Postaw, Postaw = a stack */
         ghost_box(b);
         g_gh.z = std::round((g_gh.z + rest_z(b, -1, std::max(CLIMB, b[5])) - b[2]) * 100) / 100;
+    }
+}
+
+/* ---------- the object's properties ("Wlasciwosci": what the script reads with Prop("klucz")) ---------- */
+std::string prop_of(const Obj& o, const std::string& k) { for (auto& q : o.props) if (q.first == k) return q.second; return ""; }
+void prop_set(Obj& o, const std::string& k, const std::string& v) {
+    for (size_t q = 0; q < o.props.size(); q++)
+        if (o.props[q].first == k) { if (v.empty()) o.props.erase(o.props.begin() + q); else o.props[q].second = v; g_dirty = true; return; }
+    if (!v.empty()) { o.props.push_back({ k, v }); g_dirty = true; }
+}
+/* how many objects (not deleted) have this "nazwa" */
+int name_count(const std::string& n) { int c = 0; for (const Obj& o : g_objs) if (!o.del && prop_of(o, "nazwa") == n) c++; return c; }
+/* a free name for the selected object: from its script ("Drzwi" -> drzwi_1, drzwi_2...) */
+std::string free_name(const Obj& o) {
+    std::string b = lower(o.script.empty() ? (is_zone(o) ? std::string("strefa") : std::string("obiekt")) : o.script);
+    for (int i = 1;; i++) { std::string n = b + "_" + std::to_string(i); if (!name_count(n)) return n; }
+}
+const char* CURSOR_ICONS[] = { "use", "look", "talk", "door", "locked", "go" };
+const char* PROP_KEYS[] = { "nazwa", "opis", "kursor", "cel" };
+const char* PROP_HELP[] = { "po niej inne skrypty znajduja obiekt: Map.Find(\"...\")", "napis pod kursorem w grze (Description)",
+                            "ikona pod kursorem (CursorIcon)", "nazwa innego obiektu, np. drzwi dla dzwigni" };
+int g_propEdit = -1, g_propObj = -1;    /* the property being typed (PC), of which object */
+bool g_propNewKey;                      /* typing the name of a new property */
+char g_propBuf[256];
+
+void props_ui(float big, float w2) {
+    Obj& o = g_objs[g_sel];
+    if (g_propObj != g_sel) { g_propEdit = -1; g_propNewKey = false; g_propObj = g_sel; }
+    ImGui::SeparatorText("Wlasciwosci (Prop)");
+    float avail = ImGui::GetContentRegionAvail().x, xw = ImGui::GetFrameHeight() * 1.6f;
+    for (size_t q = 0; q < o.props.size(); q++) {
+        ImGui::PushID((int)q);
+        std::string k = o.props[q].first, v = o.props[q].second;
+        if (g_propEdit == (int)q) {     /* typing (PC): Enter or OK */
+            ImGui::TextUnformatted((k + ":").c_str());
+            ImGui::SetNextItemWidth(-1);
+            bool enter = ImGui::InputText("##w", g_propBuf, sizeof g_propBuf, ImGuiInputTextFlags_EnterReturnsTrue);
+            if (enter || ImGui::Button("OK", ImVec2(w2, big))) { prop_set(o, k, g_propBuf); g_propEdit = -1; }
+            ImGui::SameLine();
+            if (ImGui::Button("Anuluj", ImVec2(w2, big))) g_propEdit = -1;
+        } else {
+            std::string t = k + ": " + (v.empty() ? "(puste)" : v);
+            if (ImGui::Button(t.c_str(), ImVec2(avail - xw - ImGui::GetStyle().ItemSpacing.x, big))) {
+                if (g_askText) { char b[256]; snprintf(b, sizeof b, "%s", v.c_str()); if (g_askText(k.c_str(), b, sizeof b)) prop_set(o, k, b); }
+                else { g_propEdit = (int)q; snprintf(g_propBuf, sizeof g_propBuf, "%s", v.c_str()); }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("x", ImVec2(xw, big))) { o.props.erase(o.props.begin() + q); g_dirty = true; g_propEdit = -1; ImGui::PopID(); break; }
+        }
+        /* checks and hints */
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.45f, 1));
+        if (k == "nazwa" && name_count(v) > 1) ImGui::TextWrapped("ta nazwa jest juz u innego obiektu: Find ostrzeze");
+        if (k == "cel" && !v.empty() && !name_count(v)) ImGui::TextWrapped("nie ma obiektu o nazwie \"%s\"", v.c_str());
+        ImGui::PopStyleColor();
+        if (k == "kursor" || (k == "cel" && (g_propEdit == (int)q || v.empty() || !name_count(v)))) {
+            ImGui::Indent(12);
+            if (k == "kursor") {
+                for (int i = 0; i < 6; i++) {
+                    if (i % 3) ImGui::SameLine();
+                    bool on = v == CURSOR_ICONS[i];
+                    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
+                    if (ImGui::Button(CURSOR_ICONS[i], ImVec2((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3 - 1, big))) { prop_set(o, k, CURSOR_ICONS[i]); g_propEdit = -1; }
+                    if (on) ImGui::PopStyleColor();
+                }
+            } else {                    /* cel: the names on this map */
+                std::vector<std::string> ns;
+                for (size_t i = 0; i < g_objs.size(); i++) {
+                    if ((int)i == g_sel || g_objs[i].del) continue;
+                    std::string n = prop_of(g_objs[i], "nazwa");
+                    if (!n.empty() && std::find(ns.begin(), ns.end(), n) == ns.end()) ns.push_back(n);
+                }
+                if (ns.empty()) ImGui::TextWrapped("(zaden obiekt nie ma jeszcze nazwy: zaznacz cel i dodaj mu \"nazwa\")");
+                for (const std::string& n : ns) if (ImGui::Button(("-> " + n).c_str(), ImVec2(-1, big))) { prop_set(o, k, n); g_propEdit = -1; }
+            }
+            ImGui::Unindent(12);
+        }
+        ImGui::PopID();
+    }
+    /* adding: the common keys (with a hint what they do), or any other */
+    for (int i = 0; i < 4; i++) {
+        bool has = false; for (auto& q : o.props) if (q.first == PROP_KEYS[i]) has = true;
+        if (has) continue;
+        if (ImGui::Button((std::string("+ ") + PROP_KEYS[i]).c_str(), ImVec2(-1, big))) {
+            std::string k = PROP_KEYS[i];
+            std::string v = k == "nazwa" ? free_name(o) : k == "kursor" ? "use" : "";
+            o.props.push_back({ k, v }); g_dirty = true;
+            if (k == "opis") {          /* a description is typed at once */
+                if (g_askText) { char b[256] = ""; if (g_askText("opis", b, sizeof b)) prop_set(o, k, b); else { o.props.pop_back(); } }
+                else { g_propEdit = (int)o.props.size() - 1; g_propBuf[0] = 0; }
+            }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", PROP_HELP[i]);
+    }
+    if (g_propNewKey) {
+        ImGui::TextUnformatted("Nazwa nowej wlasciwosci:");
+        ImGui::SetNextItemWidth(-1);
+        bool enter = ImGui::InputText("##klucz", g_propBuf, sizeof g_propBuf, ImGuiInputTextFlags_EnterReturnsTrue);
+        if ((enter || ImGui::Button("Dodaj##wl", ImVec2(w2, big))) && g_propBuf[0]) {
+            std::string k = g_propBuf; bool has = false;
+            for (auto& q : o.props) if (q.first == k) has = true;
+            if (!has) { o.props.push_back({ k, "" }); g_propEdit = (int)o.props.size() - 1; g_propBuf[0] = 0; g_dirty = true; }
+            g_propNewKey = false;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Anuluj##wl", ImVec2(w2, big))) g_propNewKey = false;
+    } else if (ImGui::Button("+ inna wlasciwosc", ImVec2(-1, big))) {
+        if (g_askText) {
+            char k[64] = "";
+            if (g_askText("Nazwa wlasciwosci", k, sizeof k) && k[0]) {
+                char v[256] = "";
+                if (g_askText(k, v, sizeof v)) prop_set(o, k, v);
+            }
+        } else { g_propNewKey = true; g_propEdit = -1; g_propBuf[0] = 0; }
     }
 }
 
@@ -2505,6 +2626,8 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
             ImGui::Unindent(16);
         }
         if (!o.script.empty() && exists(script_path(o.script)) && ImGui::Button("Edytuj kod", ImVec2(-1, big))) g_codeReq = script_path(o.script);
+        props_ui(big, w2);
+        ImGui::Separator();
         if (!g_allLayers && layer_of(o) > g_layer)
         {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
