@@ -1,0 +1,2 @@
+# skrypty projektu (pisze edytor map)
+skrypty/

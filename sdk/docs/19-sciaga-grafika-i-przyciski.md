@@ -133,6 +133,12 @@ Input.TouchScreen()    na którym ekranie: 0 = Screen.Top, 1 = Screen.Bottom
 Na 3DS dotykowy jest tylko dolny ekran. Przy `Layout.OneScreen` i `Layout.Fill` dotyk jest przeliczany na piksele
 tego jednego ekranu, więc `TouchX` i `TouchY` pasują do tego, co rysujesz.
 
+```text
+Input.HasMouse()       mysz jest nad grą (Studio na PC); na konsoli zawsze false
+Input.MouseX()         gdzie – także bez wciśniętego przycisku (kursor, opis pod myszą)
+Input.MouseY()
+```
+
 ## Dźwięk (rozdział 31)
 
 ```text

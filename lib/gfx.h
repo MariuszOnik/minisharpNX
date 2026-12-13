@@ -54,6 +54,8 @@ enum {
 void lib_input_frame(uint32_t held, int touching, int x, int y);   /* x, y: pixels of the backend's touchScreen */
 /* the analog sticks of this frame, -1..1 each (y: +1 = down, like the screen); a host without sticks never calls it */
 void lib_input_sticks(float lx, float ly, float rx, float ry);
+/* a mouse over the game (Studio on the PC): its point in logical pixels, also without a button; on = 0: no mouse */
+void lib_input_mouse(int on, int x, int y);
 /* The game loop (PLAN.md, decisions 2026-11-14): Update runs 60 times a second on every device, Draw once per
  * refresh of the display. Per displayed frame the host asks lib_frame_steps(now in ms) how many Update steps to run
  * (0..4; the first call gives 1), and for each step calls lib_input_frame, Update, the coroutines and

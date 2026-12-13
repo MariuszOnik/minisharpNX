@@ -280,7 +280,34 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Następny krok
 
-**STAN NA KONIEC 2026-12-13 (tu zacząć następną sesję) – projekty gier i API skryptów.**
+**STAN 2026-12-13 wieczór (tu zacząć następną sesję) – API skryptów po angielsku, zdarzenia, kursor, gry/TestSkryptow.**
+- **Decyzja użytkownika: nazwy API skryptów po angielsku** (komentarze i napisy w grze dalej po polsku). Zmienione:
+  `IsoObiekt` → `MapObject`, `SkryptGlobalny` → `GameScript` (+ `Draw()`), `PoUzyciu/Dotkniety/PoPodejsciu/PoOdejsciu/
+  PoWejsciu/PoWyjsciu/PoZmianieMapy` → `OnUse/OnTouch/OnNear/OnFar/OnEnter/OnExit/OnMapChanged`, `Widoczny/Widac/Blokuje/
+  Zasieg` → `Visible/Shown/Blocks/Range`, `Przesun/PrzesunO/ZmienSprajt/RysujSprajt/Rysuj` → `MoveTo/MoveBy/SetSprite/
+  DrawSprite/Draw`, `Wlasciwosc/Wlasciwosci` → `Prop/Props` (klucz w mapa.json zostaje `"Wlasciwosci"`),
+  `Mapa.Zdarzenia` → `Mapa.CheckPlayer`; klasa gry `Gra` → `Game` (`Say, Warn, ChangeMap, Set/Get, Player, Map, Scripts,
+  RecalcPaths`), `Dzwiek.Graj` → `Sound.Play`. Szablon nowego skryptu i rozpoznawanie `: GameScript` w edytorze też.
+  **Jeszcze po polsku:** klasa `Mapa` i jej metody (Rysuj, Wczytaj, Chodzenie, Odleglosc…), pola `Mapa`, `Sprajt`, `Cialo`,
+  `Skrypt` w MapObject, generowany `Skrypty.Nowy/Globalne`, kod Wykrywacza – następny krok przemianowania (zapytać).
+- **Zdarzenia (emiter) w IsoMapa:** `Events.On(nazwa, d => …)` (numer) / `Events.Off(numer)` / `Events.Emit(nazwa, dane)`
+  (ilu słuchało) / `Events.Count`; w skrypcie obiektu `On(nazwa, …)` – wypisuje się sam przy `Mapa.Usun`. Silnik nadaje
+  `Ev.Use, Touch, Near, Far, Enter, Exit, MapChanged, HoverIn, HoverOut` (dane = obiekt / mapa); gra woła `o.Use()` /
+  `o.Touch()` zamiast `OnUse/OnTouch`. Własne zdarzenie bez słuchaczy = ostrzeżenie (raz, „literówka?”), wyjątek
+  w słuchaczu = ostrzeżenie, reszta słuchaczy słyszy. `Events.Warn` (gra → `Game.Warn`), `Events.Log` (podgląd).
+  Test: `tests/projects/isomapa`. Uwaga: słuchacze obiektów z map w pamięci (nieaktywnych) dalej słyszą.
+- **Kursor (prośba użytkownika: opisy obiektów pod kursorem):** silnik `Input.HasMouse/MouseX/MouseY` (Studio na PC,
+  na konsoli false); IsoMapa `Mapa.Cursor(x, y, on)` → `Mapa.Hovered` + `Ev.HoverIn/HoverOut`;
+  `MapObject.Description()` (domyślnie właściwość `"opis"`, skrypt może nadpisać).
+- **`gry/TestSkryptow`** (junction `build/studio_home/TestSkryptow`): odchudzona kopia Wykrywacza (Postac bez kopania/3D,
+  Game, Sound, Drzwi), mapa `mapy/sala` (z bazy; png prywatne), skrypty: Alarm (terminal → `Emit("alarm")`), Lampka
+  (komputer, `On("alarm")` mruga, opis z mapy), Krzeslo (zmienny `Description`), Strefa (płyta: `Emit("strefa")`),
+  Licznik (`GameScript`: liczy `Ev.Use`, alarmy, strefę; rysuje się w rogu). Na ekranie: dziennik zdarzeń (X / S),
+  kursor (mysz / prawa gałka) z opisem. PC: zrzut po starcie OK; **czeka na test użytkownika** (klik terminal → lampka
+  mruga, licznik; opisy pod myszą; strefa). `.nro` zbudowane, nie wgrane.
+- Dalej wg listy niżej: krok 2 (Gra.Kopiuj/Usun, efekty, dźwięki).
+
+**STAN NA KONIEC 2026-12-13 (popołudnie) – projekty gier i API skryptów.**
 Zrobione (lokalne commity c6dc638..745922d, NIC NIE PUSHOWANE, `.nro` niebudowane):
 - **Projekt gry = folder obok programów z `Program.cs` + `mapy/`.** Pierwszy: `gry/Wykrywacz` (kod, `skrypty/`, `mapy/`,
   `modele/`, `sprajty/`, `dzwieki/`, `zapis/`; prywatne pliki FT/FNV w jego `.gitignore`). Studio na PC widzi go przez

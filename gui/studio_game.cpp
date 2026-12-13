@@ -234,3 +234,15 @@ int game_touch(int* x, int* y) {
     *x = (int)gx; *y = (int)gy;
     return 1;
 }
+
+/* the mouse over the game picture (Input.HasMouse / MouseX / MouseY): also without a button, for a cursor in the game */
+void game_mouse() {
+#ifdef __SWITCH__
+    lib_input_mouse(0, 0, 0);                   /* the console's touch screen is not a mouse */
+#else
+    ImGuiIO& io = ImGui::GetIO();
+    float gx = (io.MousePos.x - g_rx) / g_rs, gy = (io.MousePos.y - g_ry) / g_rs;
+    bool on = g_rs > 0 && ImGui::IsMousePosValid() && gx >= 0 && gy >= 0 && gx < GAME_W && gy < GAME_H;
+    lib_input_mouse(on ? 1 : 0, on ? (int)gx : 0, on ? (int)gy : 0);
+#endif
+}

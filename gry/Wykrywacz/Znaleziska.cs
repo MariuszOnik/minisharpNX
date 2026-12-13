@@ -46,7 +46,7 @@ static class Znaleziska
     {
         Bateria = Mathf.Max(0, Bateria - 0.01f);
         Audio.Tone(150, 0.1f, 0.4f);
-        Gra.Napisz("Nic tu nie ma", 1.5f);
+        Game.Say("Nic tu nie ma", 1.5f);
     }
     // bateria wykrywacza (0..1): zamiatanie zjada ja w ok. 4 minuty chodzenia, panel sloneczny w bazie laduje w 40 s
     public static float Bateria = 1;
@@ -151,8 +151,8 @@ static class Znaleziska
         if (g.Idzie && Bateria > 0)
         {
             Bateria = Mathf.Max(0, Bateria - Zuzycie * dt);
-            if (Bateria < 0.2f && !slaba) { slaba = true; Gra.Napisz("Bateria slabnie", 2.5f); }
-            if (Bateria <= 0) { Gra.Napisz("Bateria pusta. Wroc do bazy - panel sloneczny ja naladuje", 5); Baza.Zapisz(); }
+            if (Bateria < 0.2f && !slaba) { slaba = true; Game.Say("Bateria slabnie", 2.5f); }
+            if (Bateria <= 0) { Game.Say("Bateria pusta. Wroc do bazy - panel sloneczny ja naladuje", 5); Baza.Zapisz(); }
         }
         if (Bateria <= 0) { nad = null; sila = 0; return; }
         float s;
@@ -173,14 +173,14 @@ static class Znaleziska
         Vector3 c = MaPunkt ? Punkt : g.CewkaPrzy(0);
         MaPunkt = false;
         Znalezisko z = Tu(new Vector3(c.x, c.y, g.Z));
-        if (z == null) { Gra.Napisz("Nic. Sam piach.", 2.5f); return; }
+        if (z == null) { Game.Say("Nic. Sam piach.", 2.5f); return; }
         ukryte.Remove(z);
         Mam[z.Rodzaj]++;
         if (z.Rodzaj == 0) Baza.Nasiona[z.Odmiana]++;
         Baza.Zapisz();
         Audio.Tone(z.Rodzaj < 2 ? 660 : 220, 0.12f, 0.3f);
         string t = z.Rodzaj < 2 ? z.Nazwa : "Smiec: " + z.Nazwa;
-        Gra.Napisz(z.Rodzaj < 2 && Zostalo == 0 ? t + "   To juz wszystko cenne na tej mapie!" : t, 4);
+        Game.Say(z.Rodzaj < 2 && Zostalo == 0 ? t + "   To juz wszystko cenne na tej mapie!" : t, 4);
     }
 
     // kawalek wachlarza miedzy dwoma polozeniami cewki: pas o szerokosci cewki (ok. 2 pola w przod i w tyl od niej)
@@ -214,7 +214,7 @@ static class Znaleziska
     // wachlarz jak pole widzenia w Commandos: zasieg zamachu
     public static void Wachlarz(Postac g)
     {
-        if (mapa == null || Gra.WBazie || g.Kopie || !g.UmieKopac) return;
+        if (mapa == null || Game.WBazie || g.Kopie || !g.UmieKopac) return;
         IsoWorld w = mapa.Swiat;
         Vector3 h = g.Reka;
         float teraz = g.Zamach;

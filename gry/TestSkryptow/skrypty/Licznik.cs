@@ -1,0 +1,26 @@
+// Skrypt calej gry: liczy uzycia (zdarzenie silnika Ev.Use), slucha alarmu i strefy; licznik w prawym gornym rogu
+using IsoMapa;
+
+class Licznik : GameScript
+{
+    int uzycia, alarmy;
+    bool wStrefie;
+
+    public override void Start()
+    {
+        Events.On(Ev.Use, d => uzycia++);
+        Events.On("alarm", d => alarmy++);
+        Events.On("strefa", d => { wStrefie = true; Game.Say("Jestes w strefie"); });
+        Events.On("strefa_koniec", d => wStrefie = false);
+    }
+
+    public override void Draw()
+    {
+        string t = "Uzycia: " + uzycia + "   Alarmy: " + alarmy + (wStrefie ? "   W STREFIE" : "");
+        float w = Gfx.TextWidth(t, 22);
+        Gfx.Alpha(0.6f);
+        Gfx.Rect(Gfx.Width() - w - 32, 60, w + 20, 34, Color.Black);
+        Gfx.Alpha(1);
+        Gfx.Text(Gfx.Width() - w - 22, 65, t, wStrefie ? Color.Yellow : Color.White, 22);
+    }
+}

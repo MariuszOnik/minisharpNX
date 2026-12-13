@@ -17,6 +17,7 @@ static uint32_t held, prevHeld;
 static int buttonsShown = 1;                    /* App.ShowButtons */
 static float sticks[4];                         /* left x, y, right x, y */
 static int touching, prevTouching, touchX, touchY;
+static int mouseOn, mouseX, mouseY;          /* lib_input_mouse: Input.HasMouse / MouseX / MouseY */
 static float delta = 1.0f / 60;
 static int frame;
 static int touchScreenIdx;
@@ -113,6 +114,7 @@ const GfxBackend* lib_gfx(void) { return be; }
 
 void lib_gfx_reset(void) {
     held = prevHeld = 0; touching = prevTouching = 0; touchX = touchY = 0;
+    mouseOn = mouseX = mouseY = 0;
     sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0;
     delta = 1.0f / 60; frame = 0; alpha = 1.0f; touchScreenIdx = 0;
     anchorX = anchorY = 0;
@@ -130,6 +132,8 @@ void lib_input_sticks(float lx, float ly, float rx, float ry) {
     float v[4] = { lx, ly, rx, ry };
     for (int i = 0; i < 4; i++) sticks[i] = v[i] < -1 ? -1 : v[i] > 1 ? 1 : v[i];
 }
+
+void lib_input_mouse(int on, int x, int y) { mouseOn = on; mouseX = x; mouseY = y; }
 
 /* the touch in physical pixels -> the logical screen under it; outside every logical screen it does not count */
 void lib_input_frame(uint32_t h, int t, int x, int y) {
@@ -461,6 +465,9 @@ static Value n_touched(VM* vm, Value* a) { (void)vm; (void)a; return vbool(touch
 static Value n_touchx(VM* vm, Value* a) { (void)vm; (void)a; return vint(touchX); }
 static Value n_touchy(VM* vm, Value* a) { (void)vm; (void)a; return vint(touchY); }
 static Value n_touchscreen(VM* vm, Value* a) { (void)vm; (void)a; return vint(touchScreenIdx); }
+static Value n_hasmouse(VM* vm, Value* a) { (void)vm; (void)a; return vbool(mouseOn); }
+static Value n_mousex(VM* vm, Value* a) { (void)vm; (void)a; return vint(mouseX); }
+static Value n_mousey(VM* vm, Value* a) { (void)vm; (void)a; return vint(mouseY); }
 static Value n_stickx(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[0]); }
 static Value n_sticky(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[1]); }
 static Value n_rstickx(VM* vm, Value* a) { (void)vm; (void)a; return vfloat(sticks[2]); }
@@ -518,6 +525,9 @@ static const NativeDef gfx[] = {
     {"Input", "TouchX", 0, {0}, I, n_touchx},
     {"Input", "TouchY", 0, {0}, I, n_touchy},
     {"Input", "TouchScreen", 0, {0}, I, n_touchscreen},
+    {"Input", "HasMouse", 0, {0}, B, n_hasmouse},
+    {"Input", "MouseX", 0, {0}, I, n_mousex},
+    {"Input", "MouseY", 0, {0}, I, n_mousey},
     {"Input", "StickX", 0, {0}, F, n_stickx},
     {"Input", "StickY", 0, {0}, F, n_sticky},
     {"Input", "RightStickX", 0, {0}, F, n_rstickx},

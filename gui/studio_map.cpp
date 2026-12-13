@@ -864,7 +864,7 @@ void start_new(const std::string& name) {
 }
 
 /* ---------- scripts of objects ---------- */
-/* a script is a class of the game (": IsoObiekt"); the map's own ones are <map>/skrypty/<Name>.cs, one class a file;
+/* a script is a class of the game (": MapObject"); the map's own ones are <map>/skrypty/<Name>.cs, one class a file;
    the ready ones are in GrajMapa/Gra.cs. "Graj" writes GrajMapa/Skrypty.cs (name -> class) and uses.txt (that folder) */
 const char* const READY_SCRIPTS[] = { "Drzwi" };
 bool g_pickScript, g_newScript;         /* the list of scripts is open; the line for a new one's name */
@@ -896,10 +896,10 @@ std::vector<std::string> map_scripts() {
     return r;
 }
 std::string script_path(const std::string& n) { return scripts_dir() + "/" + n + ".cs"; }
-/* a script of the whole game ("class X : SkryptGlobalny"): the game makes it at the start, no map object gets it */
+/* a script of the whole game ("class X : GameScript"): the game makes it at the start, no map object gets it */
 bool script_global(const std::string& n) {
     std::string s = read_all(script_path(n));
-    for (size_t p = s.find("SkryptGlobalny"); p != std::string::npos; p = s.find("SkryptGlobalny", p + 1)) {
+    for (size_t p = s.find("GameScript"); p != std::string::npos; p = s.find("GameScript", p + 1)) {
         size_t q = p;
         while (q > 0 && (s[q - 1] == ' ' || s[q - 1] == '\t')) q--;
         if (q > 0 && s[q - 1] == ':') return true;
@@ -920,7 +920,7 @@ bool script_new(std::string n) {
     for (char c : n) if (!(std::isalnum((unsigned char)c) || c == '_')) good = false;
     if (!good) { g_scriptErr = "nazwa: litery (bez polskich), cyfry i _, na poczatku litera"; return false; }
     n[0] = (char)std::toupper((unsigned char)n[0]);
-    static const char* taken[] = { "Program", "Start", "Gra", "Postac", "Odcinek", "Skrypty", "Mapa", "Drzwi", "AnimFT", "SprajtFT", "OdtwarzaczFT",
+    static const char* taken[] = { "Program", "Start", "Game", "Sound", "Events", "Ev", "MapObject", "GameScript", "Gra", "Postac", "Odcinek", "Skrypty", "Mapa", "Drzwi", "AnimFT", "SprajtFT", "OdtwarzaczFT",
                                    "FtSprite", "FtImage", "FtFrame", "FtAnimation", "FtCollection" };
     for (const char* t : taken) if (lower(t) == lower(n)) { g_scriptErr = n + ": ta nazwa jest zajeta przez gre"; return false; }
     std::string p = script_path(n);
@@ -930,16 +930,16 @@ bool script_new(std::string n) {
     FILE* f = fopen(p.c_str(), "wb");
     if (!f) { g_scriptErr = "nie umiem zapisac " + p; return false; }
     fprintf(f, "// Skrypt %s: obiekt mapy z takim skryptem to obiekt tej klasy.\n"
-               "// Gra.Napisz(\"tekst\") - napis na ekranie; Gra.Gracz - postac gracza; Widoczny, X, Y, Z - ten obiekt.\n"
-               "// Niepotrzebne metody mozesz usunac. Sa tez: Start(), Update() (co klatke), PoOdejsciu(), PoWyjsciu().\n"
+               "// Game.Say(\"tekst\") - napis na ekranie; Game.Player - postac gracza; Visible, X, Y, Z - ten obiekt.\n"
+               "// Niepotrzebne metody mozesz usunac. Sa tez: Start(), Update() (co klatke), OnFar(), OnExit().\n"
                "using IsoMapa;\n\n"
-               "class %s : IsoObiekt\n{\n"
+               "class %s : MapObject\n{\n"
                "    // gracz stuknal obiekt, podszedl i uzyl go (albo A)\n"
-               "    public override void PoUzyciu()\n    {\n        Gra.Napisz(\"%s: uzyto\");\n    }\n\n"
-               "    // gracz podszedl na 6 pol (Zasieg)\n"
-               "    public override void PoPodejsciu()\n    {\n    }\n\n"
+               "    public override void OnUse()\n    {\n        Game.Say(\"%s: uzyto\");\n    }\n\n"
+               "    // gracz podszedl na 6 pol (Range)\n"
+               "    public override void OnNear()\n    {\n    }\n\n"
                "    // gracz wszedl na ten obiekt (strefa: kafel \"Invisible Tile\" z tym skryptem)\n"
-               "    public override void PoWejsciu()\n    {\n    }\n}\n", n.c_str(), n.c_str(), n.c_str());
+               "    public override void OnEnter()\n    {\n    }\n}\n", n.c_str(), n.c_str(), n.c_str());
     fclose(f);
     g_scriptErr.clear();
     set_script(n);
@@ -971,7 +971,7 @@ std::string map_project(const std::string& mapDir) {
 void play_scripts(const std::string& proj, const std::string& header) {
     std::vector<std::string> ms = map_scripts();
     std::string src = header +
-                      "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static IsoObiekt Nowy(string nazwa)\n    {\n"
+                      "using IsoMapa;\n\nstatic class Skrypty\n{\n    public static MapObject Nowy(string nazwa)\n    {\n"
                       "        switch (nazwa)\n        {\n";
     for (const char* n : READY_SCRIPTS) src += std::string("            case \"") + n + "\": return new " + n + "();\n";
     std::vector<std::string> gl;
@@ -979,8 +979,8 @@ void play_scripts(const std::string& proj, const std::string& header) {
         if (script_global(n)) gl.push_back(n);
         else src += "            case \"" + n + "\": return new " + n + "();\n";
     src += "        }\n        return null;\n    }\n\n"
-           "    // skrypty calej gry (\": SkryptGlobalny\"): gra tworzy je na starcie\n"
-           "    public static List<SkryptGlobalny> Globalne()\n    {\n        var l = new List<SkryptGlobalny>();\n";
+           "    // skrypty calej gry (\": GameScript\"): gra tworzy je na starcie\n"
+           "    public static List<GameScript> Globalne()\n    {\n        var l = new List<GameScript>();\n";
     for (const std::string& n : gl) src += "        l.Add(new " + n + "());\n";
     src += "        return l;\n    }\n}\n";
     play_file(proj + "/Skrypty.cs", src.data(), src.data() + src.size());

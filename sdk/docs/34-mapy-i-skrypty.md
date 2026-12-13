@@ -17,7 +17,7 @@ Włączasz ją zdaniem `using IsoMapa;`. Leży w folderze `lib/IsoMapa` obok Two
       "Wlasciwosci": { "nazwa": "Ratusz" } } ] }
 ```
 
-`X, Y, Z` to punkt, w którym stoi kotwica sprajta (dla kafelka podłogi – jego róg). `Wlasciwosci` to Twoje teksty
+`X, Y, Z` to punkt, w którym stoi kotwica sprajta (dla kafelka podłogi – jego róg). `Wlasciwosci` (w skrypcie `Props`) to Twoje teksty
 dla skryptu, np. dokąd prowadzą drzwi.
 
 ## Gra z mapą
@@ -34,32 +34,32 @@ class Program
 }
 ```
 
-`mapa.Update()` woła skrypty, a stuknięcie w obiekt ze skryptem (nie w okno `Gui`) woła jego `Dotkniety()`.
+`mapa.Update()` woła skrypty, a stuknięcie w obiekt ze skryptem (nie w okno `Gui`) woła jego `OnTouch()`.
 Kamerę i zoom masz w `mapa.Swiat` (to zwykły `IsoWorld` z rozdziału 30): `mapa.Swiat.CameraX`,
 `mapa.Zoom(z, x, y)` przybliża wokół punktu ekranu.
 
 ## Skrypt
 
-Skrypt to klasa pochodna `IsoObiekt`. Nadpisujesz tylko to, czego potrzebujesz:
+Skrypt to klasa pochodna `MapObject`. Nadpisujesz tylko to, czego potrzebujesz:
 
 ```text
-class Dom : IsoObiekt
+class Dom : MapObject
 {
     public override void Start() { }                    // raz, przed pierwszym Update
     public override void Update() { }                   // 60 razy na sekundę
-    public override void Dotkniety() { ZmienSprajt(Sprajt.Komorka + 1); }
+    public override void OnTouch() { SetSprite(Sprajt.Komorka + 1); }
 }
 ```
 
-W skrypcie masz: `X, Y, Z`, `Przesun(x, y, z)`, `PrzesunO(dx, dy, dz)`, `ZmienSprajt(komorka)` (inny sprajt z tego
-samego obrazka, pudełko idzie za nim), `Wlasciwosc("klucz", "domyślnie")`, `Widoczny`, `Mapa` (cała mapa).
+W skrypcie masz: `X, Y, Z`, `MoveTo(x, y, z)`, `MoveBy(dx, dy, dz)`, `SetSprite(komorka)` (inny sprajt z tego
+samego obrazka, pudełko idzie za nim), `Prop("klucz", "domyślnie")`, `Visible`, `Mapa` (cała mapa).
 
 Mapa zna skrypty tylko po nazwie, więc gra daje jej funkcję, która z nazwy robi obiekt – zwykły `switch`:
 
 ```text
 class Skrypty
 {
-    public static IsoObiekt Nowy(string nazwa)
+    public static MapObject Nowy(string nazwa)
     {
         switch (nazwa)
         {
@@ -75,8 +75,8 @@ class Skrypty
 ```text
 Mapa m = Mapa.Nowa("iso.json");
 m.Dodaj("miasto.png", 5, 0, 0, 0);                  // obraz, komórka, x, y, z
-IsoObiekt d = m.Dodaj("miasto.png", 7, 1, 1, 0, "Dom");
-d.Wlasciwosci["nazwa"] = "Ratusz";
+MapObject d = m.Dodaj("miasto.png", 7, 1, 1, 0, "Dom");
+d.Props["nazwa"] = "Ratusz";
 m.Zapisz("mapa.json");
 ```
 

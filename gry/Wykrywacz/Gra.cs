@@ -1,52 +1,52 @@
 // Wykrywacz (projekt gry): kod gry; edytor map go nie nadpisuje. Sciezki wzgledne = od folderu projektu.
-// Gra: to, czego skrypty mapy uzywaja do rozmowy z gra, oraz gotowe skrypty (Drzwi).
+// Game: to, czego skrypty mapy uzywaja do rozmowy z gra, oraz gotowe skrypty (Drzwi).
 using Iso;
 using IsoMapa;
 using System.IO;
 
-static class Gra
+static class Game
 {
-    public static Mapa Mapa;
+    public static Mapa Map;
     public static bool WBazie;          // gracz jest w podziemnej bazie (Baza.cs)
-    public static Postac Gracz;         // null, gdy nie ma postaci
-    public static Dictionary<string, string> Zmienne = new Dictionary<string, string>();    // pamiec wspolna skryptow
-    public static string Tekst = "";
-    public static float TekstCzas;
+    public static Postac Player;         // null, gdy nie ma postaci
+    public static Dictionary<string, string> Vars = new Dictionary<string, string>();    // pamiec wspolna skryptow
+    public static string Text = "";
+    public static float TextTime;
 
     // napis na dole ekranu
-    public static void Napisz(string t, float sekund = 3) { Tekst = t; TekstCzas = sekund; Console.WriteLine(t); }
+    public static void Say(string t, float sekund = 3) { Text = t; TextTime = sekund; Console.WriteLine(t); }
 
-    // zmiana mapy, np. w strefie: public override void PoWejsciu() { Gra.ZmienMape("gra1"); }
+    // zmiana mapy, np. w strefie: public override void OnEnter() { Game.ChangeMap("gra1"); }
     // nazwa = folder w mapy/ ("gra1") albo sciezka ("mapy/gra1/mapa.json"); gracz staje na znaczniku "Start gracza"
     // tamtej mapy albo w (x, y, z). Odwiedzona mapa zostaje w pamieci: po powrocie obiekty sa takie, jak je zostawiles.
-    public static string NowaMapa;          // czeka na zmiane (robi ja Program na poczatku nastepnej klatki)
-    public static bool NowaMapaMaMiejsce;
-    public static Vector3 NowaMapaMiejsce;
-    public static void ZmienMape(string nazwa) { NowaMapa = nazwa; NowaMapaMaMiejsce = false; }
-    public static void ZmienMape(string nazwa, float x, float y, float z) { NowaMapa = nazwa; NowaMapaMaMiejsce = true; NowaMapaMiejsce = new Vector3(x, y, z); }
+    public static string NextMap;          // czeka na zmiane (robi ja Program na poczatku nastepnej klatki)
+    public static bool NextMapHasPlace;
+    public static Vector3 NextMapPlace;
+    public static void ChangeMap(string nazwa) { NextMap = nazwa; NextMapHasPlace = false; }
+    public static void ChangeMap(string nazwa, float x, float y, float z) { NextMap = nazwa; NextMapHasPlace = true; NextMapPlace = new Vector3(x, y, z); }
 
-    // skrypty calej gry (klasy ": SkryptGlobalny" w skrypty/): zyja na kazdej mapie, gra tworzy je sama na starcie
-    public static List<SkryptGlobalny> Globalne = new List<SkryptGlobalny>();
+    // skrypty calej gry (klasy ": GameScript" w skrypty/): zyja na kazdej mapie, gra tworzy je sama na starcie
+    public static List<GameScript> Scripts = new List<GameScript>();
 
     // ostrzezenie (np. blad w mapie): osobna czerwona linia nad napisem, zwykle napisy jej nie zakrywaja
-    public static string Ostrzezenie = "";
-    public static float OstrzezenieCzas;
-    public static void Ostrzez(string t, float sekund = 10) { Ostrzezenie = t; OstrzezenieCzas = sekund; Console.WriteLine("UWAGA: " + t); }
+    public static string Warning = "";
+    public static float WarningTime;
+    public static void Warn(string t, float sekund = 10) { Warning = t; WarningTime = sekund; Console.WriteLine("UWAGA: " + t); }
 
-    // Gra.Ustaw("klucz", "mam"); ... if (Gra.Zmienna("klucz") == "mam")
-    public static void Ustaw(string nazwa, string wartosc) { Zmienne[nazwa] = wartosc; }
-    public static string Zmienna(string nazwa, string domyslnie = "")
+    // Game.Set("klucz", "mam"); ... if (Game.Get("klucz") == "mam")
+    public static void Set(string nazwa, string wartosc) { Vars[nazwa] = wartosc; }
+    public static string Get(string nazwa, string domyslnie = "")
     {
         string v;
-        return Zmienne.TryGetValue(nazwa, out v) ? v : domyslnie;
+        return Vars.TryGetValue(nazwa, out v) ? v : domyslnie;
     }
 
-    // po zmianie tego, co blokuje droge (IsoObiekt.Blokuje)
-    public static void PrzeliczDroge() { Mapa.Chodzenie(Gracz != null ? Gracz.Bok : 3); }
+    // po zmianie tego, co blokuje droge (MapObject.Blocks)
+    public static void RecalcPaths() { Map.Chodzenie(Player != null ? Player.Bok : 3); }
 }
 
 // dzwieki: najpierw wlasne z projektu (dzwieki/), potem z plikow FT (FT/dzwieki/game); bez nich gra jest po prostu cicha
-static class Dzwiek
+static class Sound
 {
     static Dictionary<string, List<int>> grupy = new Dictionary<string, List<int>>();
 
@@ -68,7 +68,7 @@ static class Dzwiek
     }
 
     // jeden z wariantow, troche inna wysokosc za kazdym razem (nie brzmi jak tasma)
-    public static void Graj(string n, float glosnosc = 1)
+    public static void Play(string n, float glosnosc = 1)
     {
         List<int> l = Grupa(n);
         if (l.Count == 0) return;
@@ -77,7 +77,7 @@ static class Dzwiek
 }
 
 // Gotowy skrypt: drzwi. Kafel z kategorii "Drzwi" otwiera sie animacja, kazdy inny po prostu znika i wraca.
-class Drzwi : IsoObiekt
+class Drzwi : MapObject
 {
     public bool Otwarte;
     OdtwarzaczFT odt;
@@ -105,7 +105,7 @@ class Drzwi : IsoObiekt
         }
     }
 
-    public override void PoUzyciu()
+    public override void OnUse()
     {
         if (Otwarte) Zamknij(); else Otworz();
     }
@@ -114,25 +114,25 @@ class Drzwi : IsoObiekt
     {
         if (Otwarte) return;
         Otwarte = true;
-        Blokuje = false;
+        Blocks = false;
         if (odt != null) odt.Graj("OpeningIn", true);
         Cialo.Resize(Sprajt.SX, Sprajt.SY, 0.5f);       // postac w przejsciu rysuje sie przed skrzydlem
-        Gra.PrzeliczDroge();
+        Game.RecalcPaths();
     }
 
     public void Zamknij()
     {
         if (!Otwarte) return;
-        if (Gra.Gracz != null && Mapa.Odleglosc(Gra.Gracz.Miejsce, Gra.Gracz.Bok, this) < 0.5f)
+        if (Game.Player != null && Mapa.Odleglosc(Game.Player.Miejsce, Game.Player.Bok, this) < 0.5f)
         {
-            Gra.Napisz("Stoisz w drzwiach");
+            Game.Say("Stoisz w drzwiach");
             return;
         }
         Otwarte = false;
-        Blokuje = true;
+        Blocks = true;
         if (odt != null) odt.Graj("ClosingIn", true);
         Cialo.Resize(Sprajt.SX, Sprajt.SY, Sprajt.SZ);
-        Gra.PrzeliczDroge();
+        Game.RecalcPaths();
     }
 
     public override void Update()
@@ -144,9 +144,9 @@ class Drzwi : IsoObiekt
         else if (odt.Nazwa == "ClosingIn") odt.Graj("Closed", true);
     }
 
-    public override void Rysuj()
+    public override void Draw()
     {
-        if (odt != null) { if (Widac) odt.Rysuj(Mapa.Swiat, X, Y, Z, kierunek, poprawka); }
-        else if (!Otwarte) RysujSprajt();
+        if (odt != null) { if (Shown) odt.Rysuj(Mapa.Swiat, X, Y, Z, kierunek, poprawka); }
+        else if (!Otwarte) DrawSprite();
     }
 }

@@ -177,7 +177,7 @@ void svc_load(const std::string& path, const std::string& text) {
     std::vector<std::string> others;
     std::string dir = path.substr(0, path.find_last_of('/'));
     /* a game project (a folder up with Program.cs, e.g. a script in Wykrywacz/skrypty): all its files and its
-       libraries (uses.txt, using IsoMapa), so a script knows Gra and IsoObiekt */
+       libraries (uses.txt, using IsoMapa), so a script knows Game and MapObject */
     std::string root, app = g_cfg->appDir;
     struct stat st;
     for (std::string d = dir; root.empty() && d.size() > app.size() && d.compare(0, app.size(), app) == 0;
@@ -520,6 +520,7 @@ void run_frame() {                  /* the Update steps of this displayed frame 
     double now = SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency();
     int n = lib_frame_steps(now), r = 1;
     int tx = 0, ty = 0, touch = game_touch(&tx, &ty);
+    game_mouse();
     uint32_t buttons = game_buttons();
     for (int i = 0; i < n && r == 1; i++) {
         g_ms += 1000.0 / 60;

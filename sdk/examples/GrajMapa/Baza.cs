@@ -6,14 +6,14 @@ using IsoMapa;
 using System.IO;
 
 // wlaz na pustkowiu i drabina w bazie
-class Wlaz : IsoObiekt
+class Wlaz : MapObject
 {
-    public override void PoPodejsciu() { Gra.Napisz(Gra.WBazie ? "Drabina: wyjscie na pustkowie" : "Wlaz do bazy (stuknij albo A)", 2); }
-    public override void PoUzyciu() { Baza.Przejscie = true; Dzwiek.Graj("trapdooropen", 0.8f); }
+    public override void OnNear() { Game.Say(Game.WBazie ? "Drabina: wyjscie na pustkowie" : "Wlaz do bazy (stuknij albo A)", 2); }
+    public override void OnUse() { Baza.Przejscie = true; Sound.Play("trapdooropen", 0.8f); }
 
-    public override void Rysuj()
+    public override void Draw()
     {
-        if (Baza.ObrazWlazu < 0 || Mapa == Baza.Mapa) { RysujSprajt(); return; }
+        if (Baza.ObrazWlazu < 0 || Mapa == Baza.Mapa) { DrawSprite(); return; }
         IsoWorld w = Mapa.Swiat;
         Vector2 p = w.ToScreen(X, Y, Z);
         Gfx.ImagePart(Baza.ObrazWlazu, 0, 0, Gfx.ImageWidth(Baza.ObrazWlazu), Gfx.ImageHeight(Baza.ObrazWlazu),
@@ -21,16 +21,16 @@ class Wlaz : IsoObiekt
     }
 }
 
-class Grzadka : IsoObiekt
+class Grzadka : MapObject
 {
     int nr;
     int widac = -1;         // ktory obrazek jest teraz
 
     public override void Start() { nr = Baza.Nowa(); Pokaz(); }
-    public override void PoPodejsciu()
+    public override void OnNear()
     {
         int r = Baza.Roslina[nr];
-        Gra.Napisz(r < 0 ? "Grzadka - stuknij, zeby posadzic" : Baza.Etap(nr) < 2 ? "Rosnie: " + Baza.Rosliny[r] : Baza.Rosliny[r] + " gotowa do zbioru!", 2);
+        Game.Say(r < 0 ? "Grzadka - stuknij, zeby posadzic" : Baza.Etap(nr) < 2 ? "Rosnie: " + Baza.Rosliny[r] : Baza.Rosliny[r] + " gotowa do zbioru!", 2);
     }
     public override void Update() { Pokaz(); }
 
@@ -40,10 +40,10 @@ class Grzadka : IsoObiekt
         int o = Baza.Roslina[nr] < 0 ? 0 : 1 + 3 * Baza.Roslina[nr] + Baza.Etap(nr);
         if (o == widac) return;
         widac = o;
-        ZmienSprajt(o);
+        SetSprite(o);
     }
 
-    public override void PoUzyciu()
+    public override void OnUse()
     {
         int r = Baza.Roslina[nr];
         if (r < 0)
@@ -54,14 +54,14 @@ class Grzadka : IsoObiekt
                 Baza.Nasiona[i]--;
                 Baza.Roslina[nr] = i; Baza.Wiek[nr] = 0;
                 Audio.Tone(330, 0.1f, 0.3f);
-                Gra.Napisz("Posadzone: " + Baza.Rosliny[i]);
+                Game.Say("Posadzone: " + Baza.Rosliny[i]);
                 Baza.Zapisz();
                 return;
             }
-            Gra.Napisz("Pusta grzadka. Znajdz na pustkowiu kapsule z DNA roslin!", 4);
+            Game.Say("Pusta grzadka. Znajdz na pustkowiu kapsule z DNA roslin!", 4);
         }
         else if (Baza.Etap(nr) < 2)
-            Gra.Napisz(Baza.Rosliny[r] + " rosnie... " + (int)(100 * Baza.Wiek[nr] / Baza.Rosnie) + "%", 2);
+            Game.Say(Baza.Rosliny[r] + " rosnie... " + (int)(100 * Baza.Wiek[nr] / Baza.Rosnie) + "%", 2);
         else
         {
             int ile = Random.Range(3, 6);
@@ -69,7 +69,7 @@ class Grzadka : IsoObiekt
             Baza.Nasiona[r]++;
             Baza.Roslina[nr] = -1;
             Audio.Tone(880, 0.15f, 0.3f);
-            Gra.Napisz("Zebrane: " + Baza.Rosliny[r] + " x " + ile + " i nasiona na nastepny raz", 4);
+            Game.Say("Zebrane: " + Baza.Rosliny[r] + " x " + ile + " i nasiona na nastepny raz", 4);
             Baza.Zapisz();
         }
     }
@@ -93,7 +93,7 @@ static class Baza
     public static int Nowa() { return ilu++ % Grzadek; }
     public static int Etap(int nr) { return Wiek[nr] >= Rosnie ? 2 : Wiek[nr] >= Rosnie / 3 ? 1 : 0; }
 
-    static IsoObiekt Skrypt(string nazwa)
+    static MapObject Skrypt(string nazwa)
     {
         switch (nazwa)
         {
@@ -104,9 +104,9 @@ static class Baza
     }
 
     // skrypty pustkowia: te z edytora i wlaz
-    public static IsoObiekt SkryptPustkowia(string nazwa)
+    public static MapObject SkryptPustkowia(string nazwa)
     {
-        if (Gra.WBazie) return Skrypt(nazwa);
+        if (Game.WBazie) return Skrypt(nazwa);
         if (nazwa == "#wlaz") return new Wlaz();
         return Skrypty.Nowy(nazwa);
     }
@@ -117,9 +117,9 @@ static class Baza
     public static void Wkop(Mapa m, float x, float y, float z)
     {
         if (!Jest) return;
-        IsoObiekt n = null;
+        MapObject n = null;
         float odl = 12;
-        foreach (IsoObiekt o in m.Obiekty)
+        foreach (MapObject o in m.Obiekty)
         {
             IsoSprajt s = o.Sprajt;
             if (o.Skrypt != null || s.SX != 6 || s.SY != 6 || s.SZ > 1 || Mathf.Abs(o.Z + s.Z + s.SZ - z) > 0.5f) continue;
@@ -138,7 +138,7 @@ static class Baza
     // miejsce, w ktorym gracz staje po zejsciu: najblizej drabiny
     public static Vector3 Wejscie()
     {
-        foreach (IsoObiekt o in Mapa.Obiekty)
+        foreach (MapObject o in Mapa.Obiekty)
         {
             if (o.Skrypt != "Wlaz") continue;
             for (float d = 0; d < 10; d++)
@@ -153,7 +153,7 @@ static class Baza
     public static void Update()
     {
         for (int i = 0; i < Grzadek; i++) if (Roslina[i] >= 0 && Wiek[i] < Rosnie) Wiek[i] += Time.Delta();
-        if (Gra.WBazie) Znaleziska.Laduj(Time.Delta());     // panel sloneczny nad wlazem laduje baterie wykrywacza
+        if (Game.WBazie) Znaleziska.Laduj(Time.Delta());     // panel sloneczny nad wlazem laduje baterie wykrywacza
     }
 
     public static void Zapisz()

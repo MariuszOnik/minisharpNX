@@ -1,7 +1,7 @@
 // Edytor map izometrycznych (biblioteka IsoMapa) – na Switchu palcem i padem, na PC myszą.
 // Na starcie lista map: każdy folder obok (projekt) z iso.json (katalog sprajtów) – z mapa.json albo nowa – oraz mapy
 // z FT/mapy (EksportFT). Zapis do mapa.json w tym folderze (poprzednia wersja zostaje w mapa.json.bak).
-// Skrypty: lista klas ': IsoObiekt' z plików .cs projektu; edytor ich nie uruchamia – tylko zapisuje nazwę i właściwości.
+// Skrypty: lista klas ': MapObject' z plików .cs projektu; edytor ich nie uruchamia – tylko zapisuje nazwę i właściwości.
 //
 // Tryby (pasek z prawej albo Y): Wstaw – stuknięcie / A wstawia sprajt z palety; Zaznacz – stuknięcie wybiera obiekt,
 // przeciągnięcie zaznaczonego przesuwa go po polach; Usuń – stuknięcie / A usuwa.
@@ -15,11 +15,11 @@ using System.IO;
 class Zmiana
 {
     public int Typ;                     // 0 = wstawiony, 1 = usunięty, 2 = przesunięty, 3 = zmieniony skrypt
-    public IsoObiekt O;
+    public MapObject O;
     public string Obraz, Skrypt;
     public int Komorka;
     public float X, Y, Z;
-    public Dictionary<string, string> Wlasciwosci;
+    public Dictionary<string, string> Props;
 }
 
 class Program
@@ -39,7 +39,7 @@ class Program
     static int wysokosc = 0, krok = 1;
     static bool siatka = true;
     static float kx = 0, ky = 0;        // kursor: róg pola
-    static IsoObiekt zaznaczony;
+    static MapObject zaznaczony;
     static List<Zmiana> historia = new List<Zmiana>();
     static int zmian = 0;               // zmiany od zapisu
     static string komunikat = "";
@@ -108,7 +108,7 @@ class Program
         kx = p.x; ky = p.y;
     }
 
-    // klasy ': IsoObiekt' w plikach .cs folderu (bez parsera: "class Nazwa : IsoObiekt")
+    // klasy ': MapObject' w plikach .cs folderu (bez parsera: "class Nazwa : MapObject")
     static string[] SzukajSkryptow(string dir)
     {
         var l = new List<string>();
@@ -129,7 +129,7 @@ class Program
                 {
                     j++;
                     while (j < t.Length && t[j] == ' ') j++;
-                    if (t.Substring(j).StartsWith("IsoObiekt")) l.Add(klasa);
+                    if (t.Substring(j).StartsWith("MapObject")) l.Add(klasa);
                 }
             }
         }
@@ -150,35 +150,35 @@ class Program
     }
 
     // ---------- zmiany (z historią do cofania) ----------
-    static IsoObiekt Wstaw(float x, float y, float z)
+    static MapObject Wstaw(float x, float y, float z)
     {
         if (widoczne.Count == 0) return null;
         int i = widoczne[pedzel];
-        IsoObiekt o = mapa.Dodaj(palObraz[i].Plik, palSprajt[i].Komorka, x, y, z);
+        MapObject o = mapa.Dodaj(palObraz[i].Plik, palSprajt[i].Komorka, x, y, z);
         var h = new Zmiana(); h.Typ = 0; h.O = o;
         Zapamietaj(h);
         return o;
     }
 
-    static void Usun(IsoObiekt o)
+    static void Usun(MapObject o)
     {
         var h = new Zmiana(); h.Typ = 1; h.O = o;
         h.Obraz = o.Obraz.Plik; h.Komorka = o.Sprajt.Komorka; h.Skrypt = o.Skrypt;
-        h.X = o.X; h.Y = o.Y; h.Z = o.Z; h.Wlasciwosci = o.Wlasciwosci;
+        h.X = o.X; h.Y = o.Y; h.Z = o.Z; h.Props = o.Props;
         mapa.Usun(o);
         if (zaznaczony == o) zaznaczony = null;
         Zapamietaj(h);
     }
 
-    static void Przesun(IsoObiekt o, float x, float y, float z, bool nowyKrok)
+    static void Przesun(MapObject o, float x, float y, float z, bool nowyKrok)
     {
         if (o.X == x && o.Y == y && o.Z == z) return;
         if (nowyKrok) { var h = new Zmiana(); h.Typ = 2; h.O = o; h.X = o.X; h.Y = o.Y; h.Z = o.Z; Zapamietaj(h); }
-        o.Przesun(x, y, z);
+        o.MoveTo(x, y, z);
         zmian++;
     }
 
-    static void ZmienSkrypt(IsoObiekt o, string s)
+    static void ZmienSkrypt(MapObject o, string s)
     {
         var h = new Zmiana(); h.Typ = 3; h.O = o; h.Skrypt = o.Skrypt;
         Zapamietaj(h);
@@ -201,11 +201,11 @@ class Program
         if (h.Typ == 0) { if (zaznaczony == h.O) zaznaczony = null; mapa.Usun(h.O); }
         else if (h.Typ == 1)
         {
-            IsoObiekt o = mapa.Dodaj(h.Obraz, h.Komorka, h.X, h.Y, h.Z, h.Skrypt);
-            o.Wlasciwosci = h.Wlasciwosci;
+            MapObject o = mapa.Dodaj(h.Obraz, h.Komorka, h.X, h.Y, h.Z, h.Skrypt);
+            o.Props = h.Props;
             foreach (Zmiana z in historia) if (z.O == h.O) z.O = o;    // wcześniejsze kroki o tym obiekcie
         }
-        else if (h.Typ == 2) h.O.Przesun(h.X, h.Y, h.Z);
+        else if (h.Typ == 2) h.O.MoveTo(h.X, h.Y, h.Z);
         else if (h.Typ == 3) h.O.Skrypt = h.Skrypt;
     }
 
@@ -229,15 +229,15 @@ class Program
     }
 
     // najwyższy obiekt, którego punkt leży na polu kursora
-    static IsoObiekt NaPolu(float x, float y)
+    static MapObject NaPolu(float x, float y)
     {
-        IsoObiekt best = null;
-        foreach (IsoObiekt o in mapa.Obiekty)
+        MapObject best = null;
+        foreach (MapObject o in mapa.Obiekty)
             if (o.X >= x && o.X < x + krok && o.Y >= y && o.Y < y + krok && (best == null || o.Z >= best.Z)) best = o;
         return best;
     }
 
-    static void Akcja(float x, float y, IsoObiekt podPalcem)
+    static void Akcja(float x, float y, MapObject podPalcem)
     {
         if (tryb == 0) zaznaczony = Wstaw(x, y, wysokosc);
         else if (tryb == 1) zaznaczony = podPalcem;
@@ -308,7 +308,7 @@ class Program
                     Vector3 b = mapa.Swiat.FromScreen(tx, ty, zaznaczony.Z);
                     float nx = Siatka(historia[historia.Count - 1].X + b.x - a.x + krok * 0.5f);
                     float ny = Siatka(historia[historia.Count - 1].Y + b.y - a.y + krok * 0.5f);
-                    zaznaczony.Przesun(nx, ny, zaznaczony.Z);
+                    zaznaczony.MoveTo(nx, ny, zaznaczony.Z);
                     kx = nx; ky = ny;
                 }
                 else { w.CameraX += tx - poprzX; w.CameraY += ty - poprzY; }
@@ -358,7 +358,7 @@ class Program
         {
             int i = widoczne[pedzel];
             Gfx.Alpha(0.55f);
-            RysujSprajt(palObraz[i], palSprajt[i], kx, ky, wysokosc);
+            DrawSprite(palObraz[i], palSprajt[i], kx, ky, wysokosc);
             Gfx.Alpha(1);
         }
         Romb(kx, ky, wysokosc, krok, tryb == 2 ? Color.Red : Color.Yellow);
@@ -367,7 +367,7 @@ class Program
         RysujPalete();
     }
 
-    static void RysujSprajt(IsoObraz im, IsoSprajt s, float x, float y, float z)
+    static void DrawSprite(IsoObraz im, IsoSprajt s, float x, float y, float z)
     {
         IsoWorld w = mapa.Swiat;
         float sc = (im.Skala > 0 ? im.Skala : 1) * w.Zoom;
@@ -472,7 +472,7 @@ class Program
 
     static void PanelObiektu()
     {
-        IsoObiekt o = zaznaczony;
+        MapObject o = zaznaczony;
         Gui.Napis("Obiekt: " + (o.Sprajt.Nazwa ?? ("komórka " + o.Sprajt.Komorka)));
         Gui.Napis("pole " + o.X + ", " + o.Y + ", wysokość " + o.Z);
         if (Gui.Przycisk("Z -")) Przesun(o, o.X, o.Y, o.Z - 1, true);
@@ -487,21 +487,21 @@ class Program
         if (o.Skrypt != null && nr == 0) Gui.Napis("(skrypt " + o.Skrypt + " – nie ma takiej klasy w .cs)");
         Gui.Napis("Właściwości:");
         string usun = null;
-        var klucze = new List<string>(o.Wlasciwosci.Keys);
+        var klucze = new List<string>(o.Props.Keys);
         foreach (string k in klucze)
         {
-            string v = Gui.Tekst(k + "##w", o.Wlasciwosci[k]);
-            if (v != o.Wlasciwosci[k]) { o.Wlasciwosci[k] = v; zmian++; }
+            string v = Gui.Tekst(k + "##w", o.Props[k]);
+            if (v != o.Props[k]) { o.Props[k] = v; zmian++; }
             Gui.Obok();
             if (Gui.Przycisk("x##" + k)) usun = k;
         }
-        if (usun != null) { o.Wlasciwosci.Remove(usun); zmian++; }
+        if (usun != null) { o.Props.Remove(usun); zmian++; }
         nowyKlucz = Gui.Tekst("nowa: nazwa", nowyKlucz);
         nowaWartosc = Gui.Tekst("wartość", nowaWartosc);
         if (Gui.Przycisk("Dodaj właściwość") && nowyKlucz != "")
         {
-            if (o.Wlasciwosci.Count == 0) o.Wlasciwosci = new Dictionary<string, string>();
-            o.Wlasciwosci[nowyKlucz] = nowaWartosc; nowyKlucz = ""; nowaWartosc = ""; zmian++;
+            if (o.Props.Count == 0) o.Props = new Dictionary<string, string>();
+            o.Props[nowyKlucz] = nowaWartosc; nowyKlucz = ""; nowaWartosc = ""; zmian++;
         }
     }
 

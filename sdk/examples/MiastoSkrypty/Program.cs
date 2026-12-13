@@ -29,16 +29,16 @@ class Program
                 if (y == 2) { m.Dodaj(A, 1, x, y, 0); continue; }               // droga wzdłuż x
                 if ((y == 1 || y == 3) && x % 3 == 1)
                 {
-                    IsoObiekt d = m.Dodaj(A, 7 + x % 14, x, y, 0, "Dom");
-                    d.Wlasciwosci["nazwa"] = "dom " + x + "," + y;
+                    MapObject d = m.Dodaj(A, 7 + x % 14, x, y, 0, "Dom");
+                    d.Props["nazwa"] = "dom " + x + "," + y;
                 }
                 else if (y == 5 && x % 2 == 0) m.Dodaj(A, 4, x, y, 0);         // drzewo
                 else m.Dodaj(A, 5, x, y, 0);                                     // trawa
             }
-        IsoObiekt a = m.Dodaj(A, 42, 1.5f, 2.25f, 0, "Auto");              // taksówka, pas bliżej
-        a.Wlasciwosci["od"] = "0.5"; a.Wlasciwosci["do"] = "9.5";
-        IsoObiekt b = m.Dodaj(A, 50, 7.5f, 2.75f, 0, "Auto");              // policja
-        b.Wlasciwosci["od"] = "3"; b.Wlasciwosci["do"] = "9.5";
+        MapObject a = m.Dodaj(A, 42, 1.5f, 2.25f, 0, "Auto");              // taksówka, pas bliżej
+        a.Props["od"] = "0.5"; a.Props["do"] = "9.5";
+        MapObject b = m.Dodaj(A, 50, 7.5f, 2.75f, 0, "Auto");              // policja
+        b.Props["od"] = "3"; b.Props["do"] = "9.5";
         m.Zapisz("mapa.json");
         Console.WriteLine("zbudowano mapa.json");
     }

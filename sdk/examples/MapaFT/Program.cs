@@ -51,8 +51,8 @@ class Program
     static void Niewidzialne(bool widac)
     {
         niewidzialne = widac;
-        foreach (IsoObiekt o in mapa.Obiekty)
-            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Widoczny = widac;
+        foreach (MapObject o in mapa.Obiekty)
+            if (o.Sprajt.Nazwa != null && o.Sprajt.Nazwa.Contains("Invisible Tile")) o.Visible = widac;
     }
 
     static void Update()

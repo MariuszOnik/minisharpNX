@@ -16,12 +16,12 @@ class Odcinek
 
 // Niewidzialna plaska podkladka pod tym, co wystaje poza pudelko postaci (wykrywacz metalu): dzieki niej podloga
 // przed postacia rysuje sie wczesniej niz postac (silnik porownuje tylko pudelka, ktore nachodza na siebie na ekranie).
-class Podkladka : IsoObiekt
+class Podkladka : MapObject
 {
-    public override void Rysuj() { }
+    public override void Draw() { }
 }
 
-class Postac : IsoObiekt
+class Postac : MapObject
 {
     IsoObject podkladka;                // null = postac nie ma nic wystajacego
     public int Bok = 3;                 // pol na bok (FT: czlowiek 3)
@@ -175,7 +175,7 @@ class Postac : IsoObiekt
         if (UmieKopac)
         {
             var pod = new Podkladka();
-            pod.Mapa = Mapa; pod.Widoczny = false;
+            pod.Mapa = Mapa; pod.Visible = false;
             podkladka = Mapa.Swiat.Add(0, 0, 0, 7, 7, 0.5f, true);
             podkladka.Tag = pod;
         }
@@ -218,9 +218,9 @@ class Postac : IsoObiekt
     // patrzy w gore ekranu (kierunki 0, 1, 2): wykrywacz jest za postacia
     public bool PatrzyWGore => !(Tryb3D && m3 != null) && kierunek <= 2;
 
-    public override void Rysuj()
+    public override void Draw()
     {
-        if (!Widac) return;
+        if (!Shown) return;
         if (Tryb3D && m3 != null) { Rysuj3D(); return; }
         if (PatrzyWGore) Znaleziska.Wachlarz(this);    // wachlarz za plecami: najpierw on, postac na nim
         float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
@@ -304,7 +304,7 @@ class Postac : IsoObiekt
             if (przeszedl >= (drab ? 2 : Biegnie ? 6 : 5))
             {
                 przeszedl = 0;
-                Dzwiek.Graj(drab ? "standnormalleathladder" : Gra.WBazie ? "standnormalleathmetal" : "standnormalleathgravel", 0.45f);
+                Sound.Play(drab ? "standnormalleathladder" : Game.WBazie ? "standnormalleathmetal" : "standnormalleathgravel", 0.45f);
             }
         }
         else if (!kopie) czasChodu += dt;      // na postoju cewka dalej zamiata lewo-prawo (pasek w wachlarzu jezdzi)
@@ -316,7 +316,7 @@ class Postac : IsoObiekt
             for (int i = 0; i < 3; i++)
             {
                 float t = (14 * i + 2.8f) / 15;
-                if (przed < t && czasKopania >= t) Dzwiek.Graj("lopata", 0.8f);
+                if (przed < t && czasKopania >= t) Sound.Play("lopata", 0.8f);
             }
         }
         Update3D(dt);

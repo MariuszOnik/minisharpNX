@@ -3,7 +3,7 @@ using IsoMapa;
 
 static class Skrypty
 {
-    public static IsoObiekt Nowy(string nazwa)
+    public static MapObject Nowy(string nazwa)
     {
         switch (nazwa)
         {

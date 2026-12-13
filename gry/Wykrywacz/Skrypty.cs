@@ -3,7 +3,7 @@ using IsoMapa;
 
 static class Skrypty
 {
-    public static IsoObiekt Nowy(string nazwa)
+    public static MapObject Nowy(string nazwa)
     {
         switch (nazwa)
         {
@@ -13,10 +13,10 @@ static class Skrypty
         return null;
     }
 
-    // skrypty calej gry (": SkryptGlobalny"): gra tworzy je na starcie
-    public static List<SkryptGlobalny> Globalne()
+    // skrypty calej gry (": GameScript"): gra tworzy je na starcie
+    public static List<GameScript> Globalne()
     {
-        var l = new List<SkryptGlobalny>();
+        var l = new List<GameScript>();
         return l;
     }
 }

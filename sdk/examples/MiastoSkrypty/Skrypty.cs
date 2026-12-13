@@ -1,10 +1,10 @@
-// Skrypty obiektów mapy: klasy pochodne IsoObiekt. Mapa ma w każdym obiekcie nazwę skryptu ("Dom", "Auto"),
+// Skrypty obiektów mapy: klasy pochodne MapObject. Mapa ma w każdym obiekcie nazwę skryptu ("Dom", "Auto"),
 // a Skrypty.Nowy zamienia nazwę na obiekt (edytor map kiedyś będzie dopisywał tu nowe klasy sam).
 using IsoMapa;
 
 class Skrypty
 {
-    public static IsoObiekt Nowy(string nazwa)
+    public static MapObject Nowy(string nazwa)
     {
         switch (nazwa)
         {
@@ -16,27 +16,27 @@ class Skrypty
 }
 
 // Dom: stuknięcie zmienia wygląd na następny z 14 parterów (komórki 7..20 arkusza)
-class Dom : IsoObiekt
+class Dom : MapObject
 {
-    public override void Dotkniety()
+    public override void OnTouch()
     {
         int k = Sprajt.Komorka + 1;
         if (k > 20) k = 7;
-        ZmienSprajt(k);
-        Console.WriteLine(Wlasciwosc("nazwa", "dom") + ": wygląd " + k);
+        SetSprite(k);
+        Console.WriteLine(Prop("nazwa", "dom") + ": wygląd " + k);
     }
 }
 
 // Auto: jeździ wzdłuż osi x tam i z powrotem; "od" i "do" z właściwości mapy, obrócone sprajtem kierunku
-class Auto : IsoObiekt
+class Auto : MapObject
 {
     float od, doX, v = 0.03f;
     int typ;
 
     public override void Start()
     {
-        od = float.Parse(Wlasciwosc("od", "0"));
-        doX = float.Parse(Wlasciwosc("do", "8"));
+        od = float.Parse(Prop("od", "0"));
+        doX = float.Parse(Prop("do", "8"));
         typ = (Sprajt.Komorka - 42) / 4;        // komórki 42..53: taksówka, karetka, policja po 4 kierunki
     }
 
@@ -45,10 +45,10 @@ class Auto : IsoObiekt
         if (X + v > doX || X + v < od)
         {
             v = -v;
-            ZmienSprajt(42 + typ * 4 + (v > 0 ? 0 : 2));    // kierunek 0 = +x, 2 = -x
+            SetSprite(42 + typ * 4 + (v > 0 ? 0 : 2));    // kierunek 0 = +x, 2 = -x
         }
-        PrzesunO(v, 0, 0);
+        MoveBy(v, 0, 0);
     }
 
-    public override void Dotkniety() { v *= 2; if (Math.Abs(v) > 0.2f) v = v > 0 ? 0.03f : -0.03f; }
+    public override void OnTouch() { v *= 2; if (Math.Abs(v) > 0.2f) v = v > 0 ? 0.03f : -0.03f; }
 }
