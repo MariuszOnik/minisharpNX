@@ -49,7 +49,8 @@ Kolejność: najpierw język, potem edytor; GUI edytora – Dear ImGui (decyzja 
   `sh tools/nx_ftp.sh push` = `.nro` do `/switch/` + testy z plikiem `auto`; użytkownik zamyka ftpd i uruchamia
   MiniSharpNX (albo Homebrew Menu → Y i `tools\nx_link.ps1`); potem ftpd i `sh tools/nx_ftp.sh pull` = wyniki + log + porównanie.
 - **Układ karty:** `sdmc:/minisharpnx/` = programy `*.cs` i projekty (foldery), `lib/<Nazwa>/` = wspólne biblioteki
-  (`using Nazwa;`), `tests/` (testy, plik `auto`), `log.txt`. Menu hosta pokazuje programy i projekty (A = uruchom).
+  (`using Nazwa;`), `gry/` = paczki gier `<Nazwa>.zip` ze Studia PC i rozpakowane `gry/<Nazwa>/` (odtwarzacz
+  `gui/player.cpp` – ekran startowy `.nro` od PLAN-STUDIO kroku 2; „−” = stare Studio), `tests/` (testy, plik `auto`), `log.txt`.
 - **Konsola przez Wi-Fi:** `tools\nx_link.ps1 [adres]` (nxlink -s; na Switchu Homebrew Menu → Y) – wyjście na żywo na PC.
   Log hosta zawsze też w `sdmc:/minisharpnx/log.txt` (w yuzu: `%APPDATA%\yuzu\sdmc\minisharpnx\log.txt`).
   Bash: `C:\msys64\usr\bin\bash.exe -lc "cd /d/Programowanie/minisharpNx && ..."`.

@@ -14,6 +14,9 @@ struct TextGrid* lib_console_grid(void);
  * folder (a project) or the folder of its .cs file. lib_path: name with that folder in front (absolute names as they are). */
 void lib_set_dir(const char* dir);
 void lib_path(const char* name, char* out, int cap);
+/* Studio: fn(name, full) for every path a program uses (File, Directory, Gfx.LoadImage, Audio), to show what a game
+ * takes from outside its project (PLAN-STUDIO krok 2); NULL = off. */
+void lib_set_path_watch(void (*fn)(const char* name, const char* full));
 
 /* One function per class group; lib_register_all calls them in the old natives.c order. */
 void lib_register_console(void);    /* Console */

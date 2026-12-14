@@ -5,6 +5,7 @@
  * w <folder>/studio_pc.cfg. Graj uruchamia Program.cs projektu (jak Run starego Studia) z obrazem gry w panelu
  * Scena. Moduły gry (studio_game.cpp: Gfx, studio_gui.cpp: Gui) są te same co w starym Studiu.
  * Krok 1: dół = Zasoby projektu i Biblioteka (pc_assets.cpp), zaznaczony zasób w Inspektorze.
+ * Krok 2: „Eksportuj grę” (pc_export.cpp: paczka .zip + FTP na konsolę); gra chodzi przez gui/game_run.cpp.
  * Do zrzutów: MS_STUDIO_PC_PROJECT=<nazwa> otwiera projekt, MS_STUDIO_PC_PLAY=1 od razu Graj,
  * MS_STUDIO_PC_TAB=biblioteka|konsola wybiera zakładkę dołu,
  * MS_STUDIO_SHOT=<plik.bmp> zapisuje okno po MS_STUDIO_PC_FRAMES klatkach (domyślnie 90) i kończy. */
@@ -18,6 +19,8 @@
 #include "studio_gui.h"
 #include "splitter.h"
 #include "pc_assets.h"
+#include "pc_export.h"
+#include "game_run.h"
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -176,128 +179,27 @@ void open_project(const std::string& name) {
     save_settings();
 }
 
-/* ---------- uruchamianie gry (jak Run starego Studia: Main, potem Update / Draw co klatkę) ---------- */
-enum { PH_NONE, PH_MAIN, PH_FRAMES };
-struct Run {
-    Program* p = nullptr; VM* vm = nullptr; Project proj{};
-    int mi = -1, up = -1, dr = -1, gu = -1, phase = PH_NONE, drawSteps = 0;
-    bool waiting = false;               /* Console.ReadLine: czeka na linię w Konsoli */
-} g_run;
-double g_ms;
+/* ---------- uruchamianie gry: gui/game_run.cpp (wspólne z odtwarzaczem na konsoli) ---------- */
 char g_input[512];
 bool g_focusInput, g_showConsole, g_showLibrary;
 bool g_playOnly;                        /* „Graj” z ekranu startowego: gra na całe okno, Stop wraca do startu */
-std::string g_status;
 
-int frame_millis() { return (int)g_ms; }
 int stop_pressed() { SDL_PumpEvents(); return SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE]; }
-bool running() { return g_run.phase != PH_NONE; }
-
-void run_end(const char* error) {
-    if (error && *error) {
-        char m[1100]; snprintf(m, sizeof m, "%s", error);
-        int pre = strncmp(m, "runtime error: ", 15) == 0 || strncmp(m, "compile error: ", 15) == 0 ? 15 : 0;
-        project_map_error(&g_run.proj, m + pre, (int)sizeof m - pre);
-        out_write("\n"); out_write(m); out_write("\n");
-        g_status = "błąd – szczegóły w Konsoli";
-        g_showConsole = true;
-    } else g_status = "koniec gry";
-    lib_audio_stop_all();
-    if (g_run.vm) vm_free(g_run.vm);
-    if (g_run.p) ms_free_program(g_run.p);
-    project_free(&g_run.proj);
-    g_run = Run();
-}
-
-void after(int r) {
-    if (r == MS_WAIT_INPUT) { g_run.waiting = true; g_focusInput = true; g_showConsole = true; return; }
-    g_run.waiting = false;
-    if (!r) {
-        if (ms_vm_quit_requested(g_run.vm)) { run_end(nullptr); return; }
-        std::string e = std::string("runtime error: ") + ms_vm_error(g_run.vm);
-        run_end(e.c_str());
-        return;
-    }
-    if (g_run.phase == PH_MAIN) {
-        if (g_run.up >= 0 || g_run.dr >= 0 || g_run.gu >= 0) { g_run.phase = PH_FRAMES; g_status = "gra działa – Stop albo Esc"; }
-        else run_end(nullptr);
-    }
-}
+bool running() { return gr_running(); }
+void on_wait() { g_focusInput = true; g_showConsole = true; }
+void on_error() { g_showConsole = true; }
 
 void play(const std::string& dir) {
     if (running()) return;
     g_out.clear();
-    char err[1024] = "";
-    if (!project_load(dir.c_str(), &g_run.proj, err, sizeof err)) { out_write(err); out_write("\n"); g_showConsole = true; return; }
-    g_run.p = ms_compile(g_run.proj.src, err, sizeof err);
-    g_run.phase = PH_MAIN;
-    if (!g_run.p) { std::string e = std::string("compile error: ") + err; run_end(e.c_str()); return; }
-    int si = ms_entry(g_run.p, MS_ENTRY_STATIC_INIT);
-    g_run.mi = ms_entry(g_run.p, MS_ENTRY_MAIN);
-    g_run.up = ms_hook(g_run.p, "Update"); g_run.dr = ms_hook(g_run.p, "Draw"); g_run.gu = ms_hook(g_run.p, "OnGui");
-    if (g_run.mi < 0 && g_run.up < 0 && g_run.dr < 0 && g_run.gu < 0) {
-        run_end("compile error: line 1: no entry point: add 'static void Main()', 'Update()' or 'Draw()'");
-        return;
-    }
-    g_status = "uruchamianie...";
-    g_ms = 0;
-    lib_gfx_reset();
-    lib_set_dir(dir.c_str());
-    g_run.vm = vm_new(g_run.p);
-    int r = si < 0 ? 1 : vm_call(g_run.vm, si);
-    while (r == MS_WAIT_INPUT) r = vm_resume_input(g_run.vm, nullptr);
-    if (!r) { after(r); return; }
-    after(g_run.mi >= 0 ? vm_call(g_run.vm, g_run.mi) : 1);
+    pc_export_play_begin(dir);
+    gr_play(dir);
 }
-
-void game_stop() { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
-
-void run_frame() {
-    if (g_run.phase != PH_FRAMES || g_run.waiting) return;
-    double now = SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency();
-    int n = lib_frame_steps(now), r = 1;
-    int tx = 0, ty = 0, touch = game_touch(&tx, &ty);
-    game_mouse();
-    uint32_t buttons = game_buttons();
-    for (int i = 0; i < n && r == 1; i++) {
-        g_ms += 1000.0 / 60;
-        lib_input_frame(buttons, touch, tx, ty);
-        r = g_run.up < 0 ? 1 : vm_call(g_run.vm, g_run.up);
-        if (r == 1) r = vm_tick_coroutines(g_run.vm);
-        lib_time_frame(1.0f / 60);
-        g_run.drawSteps++;
-    }
-    int every = 60 / lib_draw_rate();
-    if (r == 1 && g_run.dr >= 0 && g_run.drawSteps >= every) {
-        g_run.drawSteps = 0;
-        game_begin_draw(); lib_draw_begin(); r = vm_call(g_run.vm, g_run.dr);
-    }
-    after(r);
-}
-
-void send_input(const char* line) {
-    out_write(line); out_write("\n");
-    g_run.waiting = false;
-    after(vm_resume_input(g_run.vm, line));
-}
+void game_stop() { out_write("\n(zatrzymano)\n"); gr_stop(); }
+void send_input(const char* line) { gr_send_input(line); }
 
 /* gra w prostokącie (panel Scena albo całe okno); jej okna Gui.* nad obrazem – po zamknięciu okna Studia */
-bool g_gameRect;
-float g_gox, g_goy, g_gs;
-void game_in_rect(ImDrawList* dl, ImVec2 p, ImVec2 sz) {
-    dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), IM_COL32(0, 0, 0, 255));
-    float s = std::min(sz.x / GAME_W, sz.y / GAME_H);
-    g_gox = p.x + (sz.x - GAME_W * s) / 2; g_goy = p.y + (sz.y - GAME_H * s) / 2; g_gs = s;
-    game_render(dl, g_gox, g_goy, s, g_font);
-    g_gameRect = true;
-}
-void game_gui_after() {
-    if (!g_gameRect || g_run.phase != PH_FRAMES || g_run.waiting || g_run.gu < 0) return;
-    gui_frame_begin(g_gox, g_goy, g_gs, 0);
-    int r = vm_call(g_run.vm, g_run.gu);
-    gui_frame_end();
-    if (r != 1) after(r);
-}
+void game_in_rect(ImDrawList* dl, ImVec2 p, ImVec2 sz) { gr_render(dl, p.x, p.y, sz.x, sz.y, g_font); }
 
 /* ---------- ekran startowy ---------- */
 char g_newName[64];
@@ -414,7 +316,7 @@ void hierarchy_ui() {
 void scene_ui() {
     ImVec2 p = ImGui::GetCursorScreenPos(), sz = ImGui::GetContentRegionAvail();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (running() && g_run.phase == PH_FRAMES) { game_in_rect(dl, p, sz); return; }
+    if (gr_in_frames()) { game_in_rect(dl, p, sz); return; }
     panel_title("Scena");
     dl->AddRectFilled(ImGui::GetCursorScreenPos(), ImVec2(p.x + sz.x, p.y + sz.y), IM_COL32(28, 30, 38, 255));
     ImGui::Dummy(ImVec2(0, 20));
@@ -443,12 +345,12 @@ void inspector_ui() {
 }
 
 void console_ui() {
-    float inputH = g_run.waiting ? ImGui::GetFrameHeightWithSpacing() : 0;
+    float inputH = gr_waiting() ? ImGui::GetFrameHeightWithSpacing() : 0;
     ImGui::BeginChild("##tekst", ImVec2(0, -inputH));
     ImGui::TextUnformatted(g_out.c_str(), g_out.c_str() + g_out.size());
     if (g_outScroll) { ImGui::SetScrollHereY(1.0f); g_outScroll = false; }
     ImGui::EndChild();
-    if (g_run.waiting) {
+    if (gr_waiting()) {
         if (g_focusInput) { ImGui::SetKeyboardFocusHere(); g_focusInput = false; }
         ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);
         bool enter = ImGui::InputText("##in", g_input, sizeof g_input, ImGuiInputTextFlags_EnterReturnsTrue);
@@ -489,6 +391,8 @@ void toolbar_ui() {
         ImGui::BeginDisabled();
         ImGui::Button("Graj stąd", ImVec2(110, bh));   /* krok 3 */
         ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Eksportuj grę", ImVec2(150, bh))) pc_export_open(g_projDir, g_project);
     } else {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1));
         if (ImGui::Button("■ Stop", ImVec2(110, bh))) game_stop();
@@ -496,7 +400,7 @@ void toolbar_ui() {
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", g_status.c_str());
+    ImGui::TextDisabled("%s", gr_status().c_str());
 }
 
 bool project_screen() {        /* false = zamknij Studio */
@@ -508,6 +412,8 @@ bool project_screen() {        /* false = zamknij Studio */
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoScrollbar);
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("Plik")) {
+            if (ImGui::MenuItem("Eksportuj grę...", nullptr, false, !running())) pc_export_open(g_projDir, g_project);
+            ImGui::Separator();
             if (ImGui::MenuItem("Zamknij projekt", nullptr, false, !running())) { g_project.clear(); scan_projects(); }
             if (ImGui::MenuItem("Wyjście")) quit = true;
             ImGui::EndMenu();
@@ -555,7 +461,7 @@ void play_only_screen() {       /* „Graj” z ekranu startowego */
     ImGui::Begin("##graj", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
-    if (g_run.phase == PH_FRAMES && !g_run.waiting) game_in_rect(ImGui::GetWindowDrawList(), vp->WorkPos, vp->WorkSize);
+    if (gr_in_frames() && !gr_waiting()) game_in_rect(ImGui::GetWindowDrawList(), vp->WorkPos, vp->WorkSize);
     else {                      /* Console.ReadLine albo sama konsola (program bez Draw) */
         ImGui::SetCursorPos(ImVec2(12, 12));
         ImGui::BeginChild("##konsola", ImVec2(vp->WorkSize.x - 24, vp->WorkSize.y - 24));
@@ -568,7 +474,7 @@ void play_only_screen() {       /* „Graj” z ekranu startowego */
 void build_fonts() {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
-    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0x2500, 0x257F, 0x25A0, 0x25FF, 0 };
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0x2500, 0x257F, 0x25A0, 0x25FF, 0x2700, 0x27BF, 0 };
     ImFontConfig fc; fc.FontDataOwnedByAtlas = false;
     g_font = io.Fonts->AddFontFromMemoryTTF((void*)pc_font_ttf, (int)(pc_font_ttf_end - pc_font_ttf), 18.0f, &fc, ranges);
     g_fontBig = io.Fonts->AddFontFromMemoryTTF((void*)pc_font_ttf, (int)(pc_font_ttf_end - pc_font_ttf), 34.0f, &fc, ranges);
@@ -595,7 +501,8 @@ int main(int argc, char** argv) {
     ms_register_hook("Draw");
     ms_register_hook("OnGui");
     lib_set_output(out_write);
-    ms_set_clock(frame_millis);
+    ms_set_clock(gr_frame_millis);
+    gr_init(GameRunHost{ out_write, on_wait, on_error });
     ms_set_interrupt(stop_pressed);
 
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
@@ -626,12 +533,14 @@ int main(int argc, char** argv) {
     game_set_font(g_font);
     gui_init(nullptr);
     pc_assets_init(ren, g_home);
+    pc_export_init(g_home);
 
     load_settings();
     scan_projects();
     if (const char* p = getenv("MS_STUDIO_PC_PROJECT")) {
         open_project(p);
         if (getenv("MS_STUDIO_PC_PLAY")) play(g_projDir);
+        if (getenv("MS_STUDIO_PC_EXPORT")) pc_export_open(g_projDir, g_project);
         if (const char* t = getenv("MS_STUDIO_PC_TAB")) { g_showLibrary = !strcmp(t, "biblioteka"); g_showConsole = !strcmp(t, "konsola"); }
     }
     const char* shot = getenv("MS_STUDIO_SHOT");
@@ -645,17 +554,18 @@ int main(int argc, char** argv) {
             if (ev.type == SDL_QUIT) quit = true;
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win)) quit = true;
         }
-        run_frame();
+        gr_frame();
         if (g_playOnly && !running()) g_playOnly = false;
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
-        g_gameRect = false;
+        gr_new_frame();
         if (running() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !io.WantTextInput) game_stop();
         if (g_playOnly) play_only_screen();
         else if (g_project.empty()) start_screen();
         else if (!project_screen()) quit = true;
-        game_gui_after();
+        pc_export_window();
+        gr_gui_after();
         std::string title = g_project.empty() ? "MiniSharpNX Studio PC" : "MiniSharpNX Studio PC – " + g_project;
         SDL_SetWindowTitle(win, title.c_str());
         ImGui::Render();
@@ -666,7 +576,7 @@ int main(int argc, char** argv) {
         if (shot && ++frame >= shotFrames) { save_shot(ren, shot); quit = true; }
         SDL_RenderPresent(ren);
     }
-    if (running()) run_end(nullptr);
+    gr_stop();
     save_settings();
     gui_shutdown();
     pc_assets_shutdown();

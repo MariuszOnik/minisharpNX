@@ -28,9 +28,13 @@ static char baseDir[300];
 
 void lib_set_dir(const char* dir) { snprintf(baseDir, sizeof baseDir, "%s", dir ? dir : ""); }
 
+static void (*pathWatch)(const char* name, const char* full);
+void lib_set_path_watch(void (*fn)(const char* name, const char* full)) { pathWatch = fn; }
+
 void lib_path(const char* name, char* out, int cap) {
     if (name[0] == '/' || name[0] == '\\' || strchr(name, ':') || !baseDir[0]) snprintf(out, cap, "%s", name);
     else snprintf(out, cap, "%s/%s", baseDir, name);
+    if (pathWatch) pathWatch(name, out);
 }
 
 /* the path argument: NULL (after reporting the error) when it is null or empty */

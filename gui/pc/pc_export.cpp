@@ -1,0 +1,392 @@
+/* MiniSharpNX Studio PC - „Eksportuj grę” (pc_export.h).
+ * Do zrzutów / testów: MS_STUDIO_PC_EXPORT=1 otwiera okno eksportu otwartego projektu, =zip od razu zapisuje paczkę
+ * (bez wątku), =ftp od razu wysyła istniejącą paczkę, MS_STUDIO_PC_FTP=<host:port> zmienia adres konsoli. */
+#include <SDL.h>
+#include "imgui.h"
+#include "pc_export.h"
+#include "pc_files.h"
+#include "game_pack.h"
+#include <curl/curl.h>
+#include <map>
+#include <set>
+#include <ctime>
+#include <cstring>
+extern "C" {
+#include "ms.h"
+#include "lib.h"
+#include "project.h"
+}
+
+using namespace pcf;
+
+namespace {
+
+std::string g_home;
+bool g_open;
+std::string g_projDir, g_name;
+
+/* ---------- ścieżki spoza projektu z ▶ Graj ---------- */
+std::string g_watchDir;                         /* projekt, który właśnie gra ("" = nie zapisujemy) */
+struct Seen { std::string full; int n = 0; };
+std::map<std::string, std::map<std::string, Seen>> g_seen;   /* projekt -> nazwa (jak w kodzie) -> pełna ścieżka */
+std::set<std::string> g_played;                 /* projekty grane w tej sesji Studia */
+
+bool outside(const std::string& name) {
+    if (name.empty() || name[0] == '/' || name[0] == '\\' || name.find(':') != std::string::npos) return true;
+    std::string n = name;
+    for (auto& c : n) if (c == '\\') c = '/';
+    size_t p = 0;
+    while (p <= n.size()) {
+        size_t e = n.find('/', p);
+        if (e == std::string::npos) e = n.size();
+        if (e - p == 2 && n.compare(p, 2, "..") == 0) return true;
+        p = e + 1;
+    }
+    return false;
+}
+void watch(const char* name, const char* full) {
+    if (g_watchDir.empty() || !outside(name)) return;
+    auto& m = g_seen[g_watchDir];
+    if (m.size() > 5000 && !m.count(name)) return;
+    Seen& s = m[name];
+    s.full = full; s.n++;
+}
+
+/* ---------- sprawdzenie ---------- */
+struct Lit { std::string file; int line; std::string text; };
+struct Check {
+    bool done = false, compiled = false;
+    std::string compileMsg;
+    std::vector<PackFile> files;                /* bez gra.json */
+    long long bytes = 0;
+    std::vector<std::string> skipped;           /* pominięte pliki projektu */
+    std::vector<std::string> libs;              /* "lib/IsoMapa (1 plik)" */
+    std::vector<std::string> usesOut;           /* uses.txt poza projektem */
+    std::vector<Lit> lits;                      /* napisy w kodzie wskazujące poza projekt */
+    std::string start;                          /* scena startowa */
+    std::vector<std::pair<std::string, long>> biggest;
+} g_chk;
+
+bool skip_file(const std::string& rel) {
+    std::string n = name_of(rel);
+    if (n.empty() || n[0] == '.') return true;
+    std::string e = ext_of(n);
+    return e == ".bak" || e == ".part" || e == ".tmp";
+}
+void walk(const std::string& root, const std::string& rel) {
+    std::string d = join(root, rel);
+    for (auto& n : list_dir(d, true)) {
+        if (n[0] == '.') { g_chk.skipped.push_back(join(rel, n) + "/"); continue; }
+        walk(root, join(rel, n));
+    }
+    for (auto& n : list_dir(d, false)) {
+        std::string r = join(rel, n);
+        if (skip_file(r)) { g_chk.skipped.push_back(r); continue; }
+        long sz = file_size(join(root, r));
+        g_chk.files.push_back({ join(root, r), "projekt/" + r });
+        g_chk.bytes += sz;
+        g_chk.biggest.push_back({ r, sz });
+    }
+}
+
+/* ścieżka pliku względem projektu bez ".." (= w projekcie) */
+bool in_project(const std::string& path) {
+    std::string p = path; for (auto& c : p) if (c == '\\') c = '/';
+    std::string d = g_projDir; for (auto& c : d) if (c == '\\') c = '/';
+    if (p.compare(0, d.size() + 1, d + "/") != 0) return false;
+    return !outside(p.substr(d.size() + 1));
+}
+
+void scan_literals(const std::string& path, const std::string& shown) {
+    std::string s = read_file(path);
+    int line = 1;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '\n') { line++; continue; }
+        if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/') { while (i < s.size() && s[i] != '\n') i++; line++; continue; }
+        if (s[i] != '"') continue;
+        size_t j = i + 1;
+        std::string t;
+        while (j < s.size() && s[j] != '"' && s[j] != '\n') { if (s[j] == '\\' && j + 1 < s.size()) t += s[j++]; t += s[j++]; }
+        bool bad = t.find("../") != std::string::npos || t.find("..\\\\") != std::string::npos || t == ".." ||
+                   t.find("sdmc:") != std::string::npos ||
+                   (t.size() > 2 && isalpha((unsigned char)t[0]) && t[1] == ':' && (t[2] == '/' || t[2] == '\\'));
+        if (bad) g_chk.lits.push_back({ shown, line, t });
+        if (j < s.size() && s[j] == '\n') line++;
+        i = j;
+    }
+}
+
+void run_check() {
+    g_chk = Check();
+    walk(g_projDir, "");
+    std::sort(g_chk.biggest.begin(), g_chk.biggest.end(), [](auto& a, auto& b) { return a.second > b.second; });
+    if (g_chk.biggest.size() > 5) g_chk.biggest.resize(5);
+    Project pr{};
+    char err[1024] = "";
+    if (!project_load(g_projDir.c_str(), &pr, err, sizeof err)) g_chk.compileMsg = err;
+    else {
+        std::map<std::string, int> libs;
+        for (int i = 0; i < pr.nfiles; i++) {
+            const ProjFile& f = pr.files[i];
+            if (in_project(f.path)) { scan_literals(f.path, f.name); continue; }
+            std::string dir = dir_of(f.path), x = name_of(dir);
+            if (lower(x) == "lib") x = name_of(dir_of(dir));
+            std::string zn = "lib/" + x + "/" + name_of(f.path);
+            g_chk.files.push_back({ f.path, zn });
+            g_chk.bytes += file_size(f.path);
+            libs["lib/" + x]++;
+        }
+        for (auto& l : libs) g_chk.libs.push_back(l.first + "  (" + std::to_string(l.second) + (l.second == 1 ? " plik)" : " pliki)"));
+        static char uses[32][320];
+        int nu = project_uses(g_projDir.c_str(), uses, 32);
+        for (int i = 0; i < nu; i++) if (!in_project(uses[i])) g_chk.usesOut.push_back(uses[i]);
+        Program* p = ms_compile(pr.src, err, sizeof err);
+        if (p) { g_chk.compiled = true; ms_free_program(p); }
+        else { project_map_error(&pr, err, sizeof err); g_chk.compileMsg = err; }
+    }
+    project_free(&pr);
+    std::string st = read_file(g_projDir + "/start.json");
+    size_t m = st.find("\"Mapa\"");
+    if (m != std::string::npos) g_chk.start = pack_json_str(st.substr(m), "Mapa");
+    g_chk.done = true;
+}
+
+/* ---------- zapis paczki i FTP w osobnym wątku ---------- */
+enum { JOB_NONE, JOB_ZIP, JOB_FTP };
+struct Job {
+    volatile int kind = JOB_NONE;
+    volatile float progress = 0;
+    volatile bool done = false;
+    bool ok = false;
+    std::string msg;
+    std::vector<PackFile> files; std::string json, zip, host, remote;
+    SDL_Thread* th = nullptr;
+} g_job;
+std::string g_lastMsg; bool g_lastOk;
+char g_host[64] = "192.168.1.22:5000";
+
+std::string zip_path() { return g_home + "/eksport/" + g_name + ".zip"; }
+std::string host_file() { return g_home + "/eksport/konsola.txt"; }
+
+std::string json_esc(const std::string& s) {
+    std::string o;
+    for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += c; }
+    return o;
+}
+std::string gra_json() {
+    time_t now = time(nullptr);
+    char d[32]; strftime(d, sizeof d, "%Y-%m-%d %H:%M:%S", localtime(&now));
+    return "{\n  \"Nazwa\": \"" + json_esc(g_name) + "\",\n  \"Wersja\": \"" + std::string(d, 16) + "\",\n  \"Data\": \"" + d +
+           "\",\n  \"ScenaStartowa\": \"" + json_esc(g_chk.start) + "\",\n  \"Studio\": \"MiniSharpNX Studio PC\"\n}\n";
+}
+
+int zip_thread(void*) {
+    std::string why;
+    make_dirs(dir_of(g_job.zip));
+    g_job.ok = pack_write(g_job.zip, g_job.files, g_job.json, &why, &g_job.progress);
+    g_job.msg = g_job.ok ? "zapisano " + g_job.zip + " (" + size_text(file_size(g_job.zip)) + ")" : why;
+    g_job.done = true;
+    return 0;
+}
+
+int ftp_progress(void* p, curl_off_t, curl_off_t, curl_off_t ultotal, curl_off_t ulnow) {
+    (void)p;
+    if (ultotal > 0) g_job.progress = (float)((double)ulnow / ultotal);
+    return 0;
+}
+int ftp_thread(void*) {
+    FILE* f = fopen(g_job.zip.c_str(), "rb");
+    if (!f) { g_job.msg = "nie czyta " + g_job.zip + " – najpierw Eksportuj"; g_job.done = true; return 0; }
+    CURL* c = curl_easy_init();
+    char* esc = curl_easy_escape(c, (g_name + ".zip.part").c_str(), 0);
+    std::string url = "ftp://" + g_job.host + "/minisharpnx/gry/" + esc;
+    curl_free(esc);
+    std::string fin = "/minisharpnx/gry/" + g_name + ".zip";
+    std::string q1 = "*DELE " + fin, q2 = "RNFR " + fin + ".part", q3 = "RNTO " + fin;
+    curl_slist* post = nullptr;
+    post = curl_slist_append(post, q1.c_str());
+    post = curl_slist_append(post, q2.c_str());
+    post = curl_slist_append(post, q3.c_str());
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_UPLOAD, 1L);
+    curl_easy_setopt(c, CURLOPT_READDATA, f);
+    curl_easy_setopt(c, CURLOPT_INFILESIZE_LARGE, (curl_off_t)file_size(g_job.zip));
+    curl_easy_setopt(c, CURLOPT_FTP_CREATE_MISSING_DIRS, (long)CURLFTP_CREATE_DIR);
+    curl_easy_setopt(c, CURLOPT_FTP_USE_EPSV, 0L);
+    curl_easy_setopt(c, CURLOPT_POSTQUOTE, post);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 5L);
+    curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, ftp_progress);
+    CURLcode r = curl_easy_perform(c);
+    fclose(f);
+    curl_slist_free_all(post);
+    curl_easy_cleanup(c);
+    g_job.ok = r == CURLE_OK;
+    g_job.msg = g_job.ok ? "wysłano na konsolę: sdmc:" + fin + " – w odtwarzaczu Y = odśwież, A = Graj"
+                         : std::string("FTP: ") + curl_easy_strerror(r) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
+    g_job.done = true;
+    return 0;
+}
+
+bool job_busy() { return g_job.kind != JOB_NONE; }
+void job_start(int kind) {
+    if (job_busy()) return;
+    g_job.kind = kind; g_job.progress = 0; g_job.done = false; g_job.ok = false; g_job.msg.clear();
+    g_job.zip = zip_path(); g_job.host = g_host;
+    if (kind == JOB_ZIP) { g_job.files = g_chk.files; g_job.json = gra_json(); }
+    else { make_dirs(g_home + "/eksport"); write_file(host_file(), std::string(g_host) + "\n"); }
+    g_job.th = SDL_CreateThread(kind == JOB_ZIP ? zip_thread : ftp_thread, "eksport", nullptr);
+    if (!g_job.th) { g_job.kind = JOB_NONE; g_lastMsg = "nie ruszył wątek"; g_lastOk = false; }
+}
+void job_poll() {
+    if (!job_busy() || !g_job.done) return;
+    SDL_WaitThread(g_job.th, nullptr);
+    g_job.th = nullptr;
+    g_lastMsg = g_job.msg; g_lastOk = g_job.ok;
+    g_job.kind = JOB_NONE;
+}
+
+void show_in_explorer(const std::string& p) {
+    std::string d = is_dir(p) ? p : dir_of(p);
+    for (auto& c : d) if (c == '\\') c = '/';
+    SDL_OpenURL(("file:///" + d).c_str());
+}
+
+const ImVec4 RED(1, 0.45f, 0.4f, 1), GREEN(0.5f, 0.9f, 0.5f, 1), YELLOW(1, 0.8f, 0.35f, 1);
+
+} // namespace
+
+void pc_export_init(const std::string& home) {
+    g_home = home;
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    lib_set_path_watch(watch);
+    std::string h = read_file(host_file());
+    while (!h.empty() && (h.back() == '\n' || h.back() == ' ')) h.pop_back();
+    if (!h.empty()) snprintf(g_host, sizeof g_host, "%s", h.c_str());
+    if (const char* e = getenv("MS_STUDIO_PC_FTP")) snprintf(g_host, sizeof g_host, "%s", e);
+}
+
+void pc_export_play_begin(const std::string& projDir) {
+    g_watchDir = projDir;
+    g_seen[projDir].clear();
+    g_played.insert(projDir);
+}
+
+void pc_export_open(const std::string& projDir, const std::string& name) {
+    g_projDir = projDir; g_name = name; g_open = true;
+    g_lastMsg.clear();
+    run_check();
+    if (const char* e = getenv("MS_STUDIO_PC_EXPORT"))
+        if (!strcmp(e, "zip") && g_chk.compiled) {      /* test: od razu, bez wątku */
+            std::string why;
+            make_dirs(g_home + "/eksport");
+            g_lastOk = pack_write(zip_path(), g_chk.files, gra_json(), &why);
+            g_lastMsg = g_lastOk ? "zapisano " + zip_path() : why;
+            printf("eksport: %s\n", g_lastMsg.c_str());
+        } else if (!strcmp(e, "ftp")) {                 /* test: wyślij istniejącą paczkę, bez wątku */
+            g_job.zip = zip_path(); g_job.host = g_host;
+            ftp_thread(nullptr);
+            g_lastOk = g_job.ok; g_lastMsg = g_job.msg;
+            printf("ftp: %s\n", g_lastMsg.c_str());
+        }
+}
+
+void pc_export_window() {
+    job_poll();
+    if (!g_open) return;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(std::min(980.0f, vp->WorkSize.x - 60), std::min(720.0f, vp->WorkSize.y - 60)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    std::string title = "Eksport gry: " + g_name + "###eksport";
+    if (!ImGui::Begin(title.c_str(), &g_open, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+    const Check& c = g_chk;
+    if (ImGui::Button("Sprawdź ponownie") && !job_busy()) run_check();
+    ImGui::SameLine();
+    ImGui::TextDisabled("Paczka = tylko pliki projektu + biblioteki z 'using'. Na konsoli: sdmc:/minisharpnx/gry/%s.zip", g_name.c_str());
+    ImGui::Separator();
+
+    float bottom = ImGui::GetFrameHeightWithSpacing() * 4 + 10;
+    ImGui::BeginChild("##spr", ImVec2(0, -bottom), ImGuiChildFlags_Borders);
+    if (c.compiled) ImGui::TextColored(GREEN, "✓ Kompilacja: bez błędów");
+    else { ImGui::TextColored(RED, "✗ Kompilacja:"); ImGui::SameLine(); ImGui::TextWrapped("%s", c.compileMsg.c_str()); }
+    ImGui::Text("Scena startowa: %s", c.start.empty() ? "(brak start.json)" : c.start.c_str());
+
+    ImGui::SeparatorText("W paczce");
+    ImGui::Text("%d plików, %s", (int)c.files.size() + 1, size_text((long)c.bytes).c_str());
+    ImGui::SameLine(); ImGui::TextDisabled("(z gra.json: nazwa, wersja = data eksportu, scena startowa)");
+    if (!c.biggest.empty() && ImGui::TreeNode("Największe pliki")) {
+        for (auto& b : c.biggest) ImGui::BulletText("%s  %s", b.first.c_str(), size_text(b.second).c_str());
+        ImGui::TreePop();
+    }
+    if (ImGui::TreeNode("##wszystkie", "Wszystkie pliki (%d)", (int)c.files.size())) {
+        for (auto& f : c.files) ImGui::TextUnformatted(f.name.c_str());
+        ImGui::TreePop();
+    }
+    if (c.libs.empty()) ImGui::TextDisabled("Biblioteki spoza projektu: brak");
+    else for (auto& l : c.libs) { ImGui::Text("Biblioteka:"); ImGui::SameLine(); ImGui::TextUnformatted(l.c_str()); }
+    if (!c.skipped.empty()) {
+        std::string s;
+        for (auto& k : c.skipped) s += (s.empty() ? "" : ", ") + k;
+        ImGui::TextDisabled("Pominięte: %s", s.c_str());
+    }
+
+    ImGui::SeparatorText("Spoza projektu – NIE ma w paczce");
+    int warn = 0;
+    for (auto& u : c.usesOut) { ImGui::TextColored(RED, "BRAK"); ImGui::SameLine(); ImGui::Text("uses.txt wskazuje folder poza projektem: %s", u.c_str()); warn++; }
+    auto it = g_seen.find(g_projDir);
+    bool played = g_played.count(g_projDir) > 0;
+    if (!played) ImGui::TextColored(YELLOW, "W tej sesji nie było ▶ Graj tego projektu – uruchom grę i pochodź po niej, żeby Studio zobaczyło, po co sięga.");
+    else if (it == g_seen.end() || it->second.empty()) ImGui::TextColored(GREEN, "✓ Ostatnie ▶ Graj: gra nie sięgała po pliki spoza projektu.");
+    else {
+        std::map<std::string, std::pair<int, int>> dirs;    /* folder -> (plików, istnieje na PC) */
+        for (auto& s : it->second) {
+            std::string d = dir_of(s.first); for (auto& ch : d) if (ch == '\\') ch = '/';
+            auto& e = dirs[d.empty() ? s.first : d + "/"];
+            e.first++;
+            if (is_file(s.second.full) || is_dir(s.second.full)) e.second++;
+        }
+        ImGui::Text("Ostatnie ▶ Graj – gra sięgała po:");
+        for (auto& d : dirs) {
+            ImGui::TextColored(RED, "BRAK"); ImGui::SameLine();
+            ImGui::Text("%s  (%d %s, na PC jest %d)", d.first.c_str(), d.second.first, d.second.first == 1 ? "ścieżka" : "ścieżek", d.second.second);
+            warn++;
+        }
+    }
+    if (!c.lits.empty()) {
+        ImGui::Text("W kodzie (napisy z \"../\", \"sdmc:\", \"C:/\"):");
+        for (auto& l : c.lits) {
+            ImGui::TextColored(RED, "BRAK"); ImGui::SameLine();
+            ImGui::Text("%s:%d  \"%s\"", l.file.c_str(), l.line, l.text.c_str());
+            warn++;
+        }
+    }
+    if (warn) ImGui::TextWrapped("Tych plików na konsoli może nie być (gra może je znaleźć tylko przypadkiem, np. w sdmc:/minisharpnx/FT). "
+                                 "Żeby gra była kompletna: dodaj je do Zasobów projektu i zmień ścieżki w kodzie – decyzja Twoja, Studio niczego nie dokłada samo.");
+    else if (played) ImGui::TextColored(GREEN, "✓ Nic spoza projektu.");
+    ImGui::EndChild();
+
+    std::string zp = zip_path();
+    bool have = is_file(zp);
+    ImGui::Text("Plik: %s", zp.c_str());
+    if (have) { ImGui::SameLine(); ImGui::TextDisabled("(%s)", size_text(file_size(zp)).c_str()); }
+    ImGui::BeginDisabled(job_busy() || !c.compiled);
+    if (ImGui::Button("Eksportuj .zip", ImVec2(180, 0))) job_start(JOB_ZIP);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!have);
+    if (ImGui::Button("Pokaż w Eksploratorze")) show_in_explorer(zp);
+    ImGui::EndDisabled();
+    ImGui::SameLine(0, 30);
+    ImGui::AlignTextToFramePadding(); ImGui::Text("Konsola (ftpd):"); ImGui::SameLine();
+    ImGui::SetNextItemWidth(190);
+    ImGui::InputText("##host", g_host, sizeof g_host);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(job_busy() || !have);
+    if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
+    ImGui::EndDisabled();
+    if (job_busy()) {
+        ImGui::ProgressBar(g_job.progress, ImVec2(-1, 0), g_job.kind == JOB_ZIP ? "pakowanie..." : "wysyłanie...");
+    } else if (!g_lastMsg.empty()) ImGui::TextColored(g_lastOk ? GREEN : RED, "%s", g_lastMsg.c_str());
+    else if (!c.compiled) ImGui::TextColored(RED, "Popraw błąd kompilacji – paczka z błędem nie ruszy na konsoli.");
+    ImGui::End();
+}

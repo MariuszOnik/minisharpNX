@@ -39,7 +39,7 @@ CORE_OBJ := $(filter-out $(BUILD)/obj/platform/%,$(OBJ))
 UNIT_SRC := $(wildcard tests/unit/*.c)
 UNIT_BIN := $(UNIT_SRC:tests/unit/%.c=$(BUILD)/unit/%$(EXE))
 
-.PHONY: all test clean switch studio studio_pc
+.PHONY: all test clean switch studio studio_pc player
 
 # Nintendo Switch (devkitPro): build/MiniSharpNX.nro; Makefile of the platform in platform/switch.
 switch: | $(TMPDIR)
@@ -101,6 +101,21 @@ $(BUILD)/obj/gui/pc/%.o: gui/pc/%.cpp $(wildcard gui/*.h) $(wildcard gui/pc/*.h)
 	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
 
 $(BUILD)/obj/platform/pc_studio/main_studio.o: platform/pc_studio/main_studio.c gui/studio.h $(HDR) | $(TMPDIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Igui -c -o $@ $<
+
+# Odtwarzacz gier (PLAN-STUDIO.md krok 2, na konsoli zamiast Studia): make player -> build/player(.exe), ten sam
+# gui/player.cpp co w .nro; do zrzutów i testów paczek na PC (folder build/player_home jak sdmc:/minisharpnx)
+PLAYER    := $(BUILD)/player$(EXE)
+PLAYER_OBJ := $(filter-out $(BUILD)/obj/gui/studio.o $(BUILD)/obj/platform/pc_studio/main_studio.o,$(GUI_OBJ)) \
+             $(BUILD)/obj/platform/pc_player/main_player.o
+
+player: $(PLAYER)
+
+$(PLAYER): $(PLAYER_OBJ) $(CORE_OBJ)
+	$(CXX) -o $@ $(PLAYER_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm
+
+$(BUILD)/obj/platform/pc_player/main_player.o: platform/pc_player/main_player.c gui/player.h gui/studio.h $(HDR) | $(TMPDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Igui -c -o $@ $<
 

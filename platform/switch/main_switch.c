@@ -22,6 +22,7 @@
 #include "gfx.h"
 #include "files.h"
 #include "studio.h"
+#include "player.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -494,8 +495,13 @@ int main(int argc, char** argv) {
         cfg.stopPressed = stop_pressed;
         cfg.quitRequested = quit_requested;
         cfg.askText = ask_text;
-        log_write("studio: start\n");
-        int rc = studio_run(&cfg);
+        /* PLAN-STUDIO krok 2: na konsoli odtwarzacz gier (gui/player.cpp); „−” w nim = stare Studio */
+        log_write("gracz: start\n");
+        int rc = player_run(&cfg);
+        if (rc == PLAYER_OLD_STUDIO) {
+            log_write("studio: start\n");
+            rc = studio_run(&cfg);
+        }
         if (rc == 0) { log_close(); return 0; }
         log_write("studio: SDL failed, the text menu instead\n");
         lib_set_output(out_write);
