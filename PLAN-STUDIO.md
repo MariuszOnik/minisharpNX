@@ -67,6 +67,9 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   odmowa, nic nie rusza; inaczej wypakowuje, usuwa pliki spoza nowego spisu i **kasuje `.zip`** (gra = folder).
   **Decyzja Mańka: zapisy gier osobno** – `sdmc:/minisharpnx/zapisy/<Nazwa>/` (paczki i Usuń ich nie ruszają);
   jeszcze nie zrobione (gra dziś nie ma jak wskazać tego folderu – do zrobienia, gdy gra zacznie zapisywać).
+  **Wysyłka bez ftpd:** odtwarzacz na liście gier słucha na porcie 5100 (`gui/player_net.cpp`: PING, GET spisu,
+  PUT paczki; Switch – sockety libnx zamykane przed wyjściem, PC – tylko 127.0.0.1); „Wyślij na konsolę” najpierw
+  próbuje odtwarzacza, potem ftpd pod adresem z pola.
   **Odtwarzacz** (`gui/player.cpp`, wspólny dla `.nro` i `build/player.exe` – `make player`, folder
   `build/player_home`): na Switchu startuje zamiast starego Studia; lista gier z `gry/` (paczki i rozpakowane foldery,
   wersja, rozmiar, stan „nowa / nowsza paczka / gotowa”), A = Graj (rozpakowanie wg T2 do `gry/<Nazwa>/` przy

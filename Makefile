@@ -19,6 +19,7 @@ export TMPDIR
 
 ifeq ($(OS),Windows_NT)
 EXE := .exe
+NET_LIBS := -lws2_32       # gui/player_net.cpp (paczki przez Wi-Fi)
 endif
 BIN := $(BUILD)/minisharp$(EXE)
 
@@ -76,7 +77,7 @@ STUDIO   := $(BUILD)/studio$(EXE)
 studio: $(STUDIO)
 
 $(STUDIO): $(GUI_OBJ) $(CORE_OBJ)
-	$(CXX) -o $@ $(GUI_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm
+	$(CXX) -o $@ $(GUI_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm $(NET_LIBS)
 
 $(BUILD)/obj/gui/%.o: gui/%.cpp $(wildcard gui/*.h) gui/third_party/textedit/TextEditor.h | $(TMPDIR)
 	@mkdir -p $(dir $@)
@@ -94,7 +95,7 @@ PC_OBJ    := $(filter-out $(BUILD)/obj/gui/studio.o $(BUILD)/obj/platform/pc_stu
 studio_pc: $(STUDIO_PC)
 
 $(STUDIO_PC): $(PC_OBJ) $(CORE_OBJ)
-	$(CXX) -o $@ $(PC_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm
+	$(CXX) -o $@ $(PC_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm $(NET_LIBS)
 
 $(BUILD)/obj/gui/pc/%.o: gui/pc/%.cpp $(wildcard gui/*.h) $(wildcard gui/pc/*.h) | $(TMPDIR)
 	@mkdir -p $(dir $@)
@@ -114,7 +115,7 @@ player: $(PLAYER)
 studio_pc: $(PLAYER)      # Studio PC uruchamia go („Testuj paczkę na PC”)
 
 $(PLAYER): $(PLAYER_OBJ) $(CORE_OBJ)
-	$(CXX) -o $@ $(PLAYER_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm
+	$(CXX) -o $@ $(PLAYER_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm $(NET_LIBS)
 
 $(BUILD)/obj/platform/pc_player/main_player.o: platform/pc_player/main_player.c gui/player.h gui/studio.h $(HDR) | $(TMPDIR)
 	@mkdir -p $(dir $@)

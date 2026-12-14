@@ -6,6 +6,7 @@
 #include "pc_export.h"
 #include "pc_files.h"
 #include "game_pack.h"
+#include "player_net.h"
 #include <curl/curl.h>
 #include <map>
 #include <set>
@@ -320,11 +321,17 @@ int ftp_thread(void*) {
     PackManifest me;
     if (pack_read_text(g_job.zip, "pliki.txt", mine, &why)) me = pack_parse_manifest(mine);
     CURLcode rc = CURLE_OK;
+    /* najpierw prosto do odtwarzacza (lista gier otwarta na konsoli, port PN_PORT), inaczej ftpd */
+    std::string ip = g_job.host.substr(0, g_job.host.find(':'));
+    bool direct = pn_ping(ip, 1500);
+    std::string via = direct ? "przez Wi-Fi do odtwarzacza" : "przez ftpd";
+    bool missing = false;
     if (g_sendFull) what = "cała paczka (zaznaczone „całą”)";
     else if (me.empty()) what = "cała paczka (bez spisu plików – Eksportuj .zip od nowa)";
-    else if (!ftp_get("/minisharpnx/gry/" + g_name + "/pliki.txt", theirs, &rc)) {
-        if (rc == CURLE_COULDNT_CONNECT || rc == CURLE_OPERATION_TIMEDOUT || rc == CURLE_COULDNT_RESOLVE_HOST) {
-            g_job.msg = std::string("FTP: ") + curl_easy_strerror(rc) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
+    else if (direct ? !pn_get_manifest(ip, g_name, theirs, &missing, &why) : !ftp_get("/minisharpnx/gry/" + g_name + "/pliki.txt", theirs, &rc)) {
+        if (direct ? !missing : (rc == CURLE_COULDNT_CONNECT || rc == CURLE_OPERATION_TIMEDOUT || rc == CURLE_COULDNT_RESOLVE_HOST)) {
+            g_job.msg = direct ? why : std::string("Konsola nie odpowiada: ani odtwarzacz (lista gier, port ") + std::to_string(PN_PORT) +
+                                       "), ani ftpd (" + curl_easy_strerror(rc) + ") pod " + g_job.host;
             g_job.done = true; return 0;
         }
         what = "cała paczka (na konsoli nie ma jeszcze rozpakowanej gry)";
@@ -348,10 +355,11 @@ int ftp_thread(void*) {
                    ") już jest na konsoli";
         }
     }
-    CURLcode r = ftp_put(send);
     long sent = file_size(send);
+    CURLcode r = CURLE_OK;
+    if (direct) { g_job.ok = pn_put(ip, g_name, send, &g_job.progress, &why); }
+    else { r = ftp_put(send); g_job.ok = r == CURLE_OK; }
     if (send != g_job.zip) remove(send.c_str());
-    g_job.ok = r == CURLE_OK;
     if (g_job.ok) {                     /* co jest na konsoli: Data paczki, kiedy, dokąd (okno eksportu to pokazuje) */
         std::string j;
         pack_read_text(g_job.zip, "gra.json", j, &why);
@@ -359,8 +367,8 @@ int ftp_thread(void*) {
         char d[32]; strftime(d, sizeof d, "%Y-%m-%d %H:%M", localtime(&now));
         write_file(sent_file(), pack_json_str(j, "Data") + "\n" + d + "\n" + g_job.host + "\n");
     }
-    g_job.msg = g_job.ok ? "wysłano " + size_text(sent) + " – " + what + ". W odtwarzaczu: Y = odśwież, A = Graj"
-                         : std::string("FTP: ") + curl_easy_strerror(r) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
+    g_job.msg = g_job.ok ? "wysłano " + via + " " + size_text(sent) + " – " + what + (direct ? ". Na konsoli: A = Graj" : ". W odtwarzaczu: Y = odśwież, A = Graj")
+                         : direct ? why : std::string("FTP: ") + curl_easy_strerror(r) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
     g_job.done = true;
     return 0;
 }
@@ -618,13 +626,16 @@ void pc_export_window() {
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Ten sam odtwarzacz co na konsoli, w osobnym folderze: gra widzi tylko pliki z paczki.");
-    ImGui::AlignTextToFramePadding(); ImGui::Text("Konsola (ftpd):"); ImGui::SameLine();
+    ImGui::AlignTextToFramePadding(); ImGui::Text("Konsola:"); ImGui::SameLine();
     ImGui::SetNextItemWidth(190);
     ImGui::InputText("##host", g_host, sizeof g_host);
     ImGui::SameLine();
     ImGui::BeginDisabled(job_busy() || !have);
     if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
     ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Gdy na konsoli jest otwarta lista gier (MiniSharpNX), paczka idzie prosto do niej przez Wi-Fi (port %d).\n"
+                          "Inaczej przez ftpd pod adresem obok.", PN_PORT);
     ImGui::SameLine();
     ImGui::Checkbox("całą", &g_sendFull);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Zwykle idą tylko pliki inne niż na konsoli (Studio czyta jej spis gry przez FTP).\nZaznacz, żeby wysłać całą paczkę.");

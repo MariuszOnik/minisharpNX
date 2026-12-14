@@ -9,6 +9,7 @@
 #include "player.h"
 #include "game_run.h"
 #include "game_pack.h"
+#include "player_net.h"
 #include "studio_game.h"
 #include "studio_gui.h"
 #include <string>
@@ -288,13 +289,19 @@ int list_screen() {                     /* PLAYER_* gdy wyjść, -1 = zostań */
     ImGui::SameLine();
     if (ImGui::Button("Wyjście (+)")) ret = PLAYER_QUIT;
     ImGui::TextColored(DIM, "%s", g_gry.c_str());
+    {   /* odbiór paczek ze Studia PC przez Wi-Fi (player_net) */
+        std::string rxName; float rxProg = 0;
+        if (pn_receiving(&rxName, &rxProg)) ImGui::TextColored(GOLD, "Odbieram ze Studia: %s  %d%%", rxName.c_str(), (int)(rxProg * 100));
+        else if (!pn_address().empty()) ImGui::TextColored(GREEN, "Studio PC może wysyłać gry przez Wi-Fi: %s (bez ftpd)", pn_address().c_str());
+        else ImGui::TextColored(DIM, "Odbiór przez Wi-Fi nie działa – wysyłaj przez ftpd");
+    }
     ImGui::Separator();
     float hintH = ImGui::GetFontSize() + 16;
     float msgH = g_msg.empty() ? 0 : ImGui::GetTextLineHeightWithSpacing() + 6;
     ImGui::BeginChild("##gry", ImVec2(0, -(hintH + msgH + 8)));
     if (!n) {
         ImGui::Dummy(ImVec2(0, 20));
-        ImGui::TextWrapped("Brak gier. W Studiu PC: Plik → Eksportuj grę → „Wyślij na konsolę” (FTP), albo skopiuj <Nazwa>.zip do %s.", g_gry.c_str());
+        ImGui::TextWrapped("Brak gier. W Studiu PC: Plik → Eksportuj grę → „Wyślij na konsolę” (przy tym ekranie idzie prosto przez Wi-Fi), albo skopiuj <Nazwa>.zip do %s.", g_gry.c_str());
     }
     float rowH = ImGui::GetFontSize() * 3.2f;
     for (int i = 0; i < n; i++) {
@@ -489,6 +496,10 @@ extern "C" int player_run(const StudioConfig* cfg) {
     game_set_font(g_font);
     gui_init(cfg->askText);
     logf("gracz: start, gry w %s\n", g_gry.c_str());
+    if (!getenv("MS_PLAYER_BEZ_SIECI")) {
+        if (pn_start(g_gry)) logf("gracz: odbiór paczek przez Wi-Fi: %s\n", pn_address().c_str());
+        else logf("gracz: odbiór przez Wi-Fi nie ruszył (port %d zajęty albo brak sieci)\n", PN_PORT);
+    }
 
     scan();
     {   /* auto-test: gry/auto.txt = "<Nazwa> [klatek]" */
@@ -541,6 +552,10 @@ extern "C" int player_run(const StudioConfig* cfg) {
             }
         }
         unpack_poll();
+        {
+            std::string m; bool e = false;
+            if (pn_poll(&m, &e)) { logf("gracz: %s\n", m.c_str()); g_msg = m; g_msgErr = e; if (g_screen == S_LIST || g_screen == S_END) scan(); }
+        }
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
@@ -564,6 +579,7 @@ extern "C" int player_run(const StudioConfig* cfg) {
         SDL_RenderPresent(ren);
     }
     if (g_up.th) SDL_WaitThread(g_up.th, nullptr);
+    pn_stop();                          /* sockety zamknięte przed wyjściem (Switch: inaczej pada bsdsocket) */
     gr_stop();
     logf("gracz: wyjście (%s)\n", ret == PLAYER_OLD_STUDIO ? "stare Studio" : "koniec");
     gui_shutdown();
