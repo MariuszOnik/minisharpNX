@@ -11,7 +11,10 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy punkt bez [x] → jego
 
 ## Stan (aktualizuj na końcu każdej sesji)
 
-- 2026-12-14: punkt 0 zrobiony (audyt + ten plan). **Następny: punkt 1.** Czekają decyzje D1–D4 (niżej).
+- 2026-12-14: punkt 0 zrobiony (audyt + ten plan). **Następny: punkt 1.**
+- 2026-12-14: **decyzje Mańka:** D1 = Three.js + serwer Node; D2 = najpierw Kenney i standardowe formaty, Fallout
+  potem; D3 = skala jak postacie FT (~40 px/m, dokładnie ustalić w punkcie 2); D4 = interfejs po polsku.
+  Dodany punkt **3b – profil stylu** (spójność wszystkich sprajtów) – prośba Mańka.
 
 ---
 
@@ -88,7 +91,7 @@ sprawdzona – to ma być nasza „warstwa korekcyjna”.
 
 ---
 
-## Decyzje dla Mańka (przed punktem 2)
+## Decyzje dla Mańka (przed punktem 2) – ROZSTRZYGNIĘTE 2026-12-14 (patrz „Stan”)
 
 - **D1** Renderer: Three.js + serwer Node (rekomendacja) / Blender w tle / rozbudowa M3D w ImGui.
 - **D2** Kolejność: najpierw standardowe formaty i Kenney (punkty 1–8), Fallout po nich (rekomendacja – założenia
@@ -117,7 +120,8 @@ Ten plik + kopia założeń.
 - **Zakres:** `studio3d/` (serwer Node `serwer.mjs`: lista plików, odczyt, zapis tylko w `studio_home`; strona z
   importmap, `three` w `studio3d/node_modules`, .gitignore). Wczytaj `.glb` z Kenney, kamera ortograficzna FT, obrót
   myszą, światło neutralne, „Wypal 8 kierunków” → arkusz PNG + `<nazwa>.json` (format neutralny + `"Wersja":1`,
-  `"Zrodlo"`, `"Licencja"`). `"Pudlo"` liczone z wymiarów modelu. Skrypt `tools/studio3d.ps1` (start serwera + przeglądarka).
+  `"Zrodlo"`, `"Licencja"`). `"Pudlo"` liczone z wymiarów modelu. Kamera, światło i skala od początku czytane z pliku profilu stylu
+  `studio3d/style/ft.json` (na razie tylko te pola; resztę dokłada punkt 3b). Skrypt `tools/studio3d.ps1` (start serwera + przeglądarka).
 - **Porównanie:** ten sam model przez M3D i przez Three.js – sylwetki mają się pokrywać (kierunek obrotu, skala).
 - **Test w grze:** model z space-kit stoi na mapie TestSkryptow z poprawnym pudełkiem (zasłanianie z postacią).
 - **Gotowe gdy:** zasób z Studia 3D otwiera się w Zasobach i w edytorze animacji bez zmian w C++.
@@ -128,6 +132,31 @@ Ten plik + kopia założeń.
   wnętrze, ciemny), cień pod modelem jako osobna warstwa (jak warstwa 0 w `.spr`); rozmiar kadru (32…256 i dowolny),
   padding, autokadrowanie, supersampling + sposób zmniejszania. Profil renderu zapisywany w pliku (powtarzalność).
 - **Test w grze:** ten sam obiekt w dwóch presetach światła (dzień/noc) jako dwa zasoby na mapie.
+
+### 3b. Profil stylu – spójność wszystkich sprajtów [ ] (prośba Mańka 2026-12-14)
+Cel: modele z różnych źródeł (Kenney, Mixamo, Fallout 3, Van Buren) mają wyglądać jak z **jednej gry**, a każdy nowy
+zasób – jak poprzednie. Dziś każdy model ma swoje materiały, tekstury i jasność, więc bez tego sprajty się „gryzą”.
+- **Profil stylu = plik** (`studio3d/style/<nazwa>.json`, np. `ft.json`), wybierany per projekt gry; zawiera
+  wszystko, co wpływa na wygląd: kamerę, światło, skalę (px/m), rozmiar kadru i anchor, oraz poniższe. Każdy
+  wypalony zasób zapisuje w JSON nazwę i wersję profilu (`"Styl":{"Nazwa","Wersja"}`), żeby dało się go odtworzyć.
+  **Zmiana profilu = „Wypal wszystko ponownie”** dla zasobów projektu (punkt 5: ze scalaniem zdarzeń).
+- **Ujednolicenie materiałów:** wspólny model cieniowania niezależny od źródła (np. lambert/toon z N stopniami
+  jasności – rampa), mnożniki jasności/nasycenia/kontrastu, korekta koloru (tint, gradacja jak LUT), wyłączenie
+  połysku i PBR-owych odbić, wspólna siła AO. Per model tylko poprawka (np. „ten model +10% jasności”), zapisana w
+  `model.json`, nie w profilu.
+- **Pixel art:** downsampling (najbliższy / średnia / „majority” bez rozmytych krawędzi), alfa twarda (próg) lub
+  miękka, wyostrzenie, **kontur** (grubość 0/1 px, kolor: czarny / ciemniejszy od piksela), opcjonalny dithering.
+- **Paleta wspólna:** brak / wspólna paleta projektu (np. paleta FT z `.spr` albo 256 kolorów policzone ze wszystkich
+  zasobów) – kwantyzacja do niej przy wypalaniu (dzisiejsza „Paleta 256” liczy paletę osobno dla każdego zasobu, więc
+  spójności nie daje). Dla profilu FT paleta jest obowiązkowa (punkt 12).
+- **Cień:** jeden kształt i kolor dla wszystkich (rzut na ziemię / elipsa / brak), półprzezroczysty jak w FT.
+- **Narzędzia kontroli:** „Tablica porównawcza” – nowy zasób obok wybranych istniejących (też obok sprajta FT, np.
+  `leathermale`) w tej samej skali, na kaflu mapy; histogram jasności/nasycenia z ostrzeżeniem, gdy zasób odstaje
+  od reszty projektu.
+- **Test w grze:** trzy modele z różnych paczek (space-kit, station-kit, ludzik Mixamo) wypalone jednym profilem stoją
+  obok siebie na mapie TestSkryptow; Maniek ocenia, czy wyglądają jak z jednej gry. Potem to samo z profilem FT obok
+  prawdziwych sprajtów FT.
+- **Gotowe gdy:** profil da się wybrać, zmienić i wszystko przepalić jednym przyciskiem; wynik powtarzalny.
 
 ### 4. Importy standardowe + raport importu [ ]
 - **Zakres:** GLB/glTF, OBJ+MTL, FBX, DAE (loadery three), potem STL, PLY. Opcje: skala, osie, optymalizacja.
@@ -198,4 +227,4 @@ Przeczytaj „Stan” i „Zasada kompatybilności” wyżej, potem PLAN.md punk
 Zrób punkt 1: w `gui/studio_assets.cpp` (`SetInfo`) rozpoznaj zestaw `<nazwa>_N/NE/E/SE/S/SW/W/NW.png`
 (`build/studio_home/Kenney/kenney_space-kit/Isometric/`), przelicz kolejność na naszą (0 = lewo-góra, co 45°),
 zbuduj `tools\studio.ps1 -NoRun`, sprawdź zrzutem, test w TestSkryptow (obrót co 1 s), zapytaj Mańka o ocenę,
-commit lokalny, zaktualizuj „Stan”, napisz notatkę na start punktu 2 i zapytaj o decyzje D1–D4.
+commit lokalny, zaktualizuj „Stan” i napisz notatkę na start punktu 2 (decyzje D1–D4 już są – patrz „Stan”).
