@@ -316,9 +316,12 @@ Na konsoli niesprawdzone (nie wgrane).
    (`_1`, `_2`...). Test w grze [x]: TestSkryptow `Animacja.cs` (`AnimZasob`, `OdtwarzaczAnim` z `NaZdarzenie`, `Stwor :
    MapObject` sortowany jak postać), `skrypty/Pokaz.cs` (szpon śmierci w sali chodzi, obraca się co 2 s, `krok L/P` do
    dziennika); `Zasob.cs` (kursory) czyta ten sam format. `MS_STUDIO_ZASOBY_EXPORT` z `_SEL` = eksport tego jednego.
-   **Do poprawy:** PNG duże (nasz koder `lib_png_encode` ma tylko stałe kody Huffmana: szpon ~30 MB w 6 arkuszach) – lepszy
-   deflate albo arkusze na animację (gra ładuje tylko potrzebne); eksport blokuje okno (bdc ~5 s na PC, na Switchu ~7× dłużej)
-   – pasek postępu / w tle; `Stwor.Update` woła na razie `Pokaz` (obiekty spoza mapy nie są w `skryptowe`).
+   **Rozmiar [x] (2026-12-14):** wybór animacji do eksportu (PC: „ta w eksporcie”, Wszystkie/Żadna; konsola: Y przełącza
+   bieżącą; test: `MS_STUDIO_ZASOBY_ANIM="Stand,StandWalk,..."`), arkusze osobno na kolekcję w podfolderze sprajta
+   (`critters/deathclaw.json` + `critters/deathclaw/<kolekcja>.png`), eksport po kawałku (≤25 ms na klatkę) z paskiem
+   postępu. Szpon: wszystkie 71 animacji 30,8 MB → 7 potrzebnych 4,6 MB (bezstratnie). Do decyzji Mańka: stratna paleta
+   256 kolorów (~5× mniej). Dalej: lepszy deflate w `lib_png_encode` (ma tylko stałe kody Huffmana, ~15% do zysku);
+   `Stwor.Update` woła na razie `Pokaz` (obiekty spoza mapy nie są w `skryptowe`).
    Dalej: reszta GUI FT (okna `gui/back`, przyciski `gui/btn`), PNG w archiwum, paczki Kenney. Opis pierwotny: Dokończyć import: `.spr` w przeglądarce (animacje, kierunki), reszta GUI FT (okna `gui/back`, przyciski `gui/btn` Up/Dn),
    PNG w archiwum, paczki Kenney.
 3. **Edytor animacji** (dla wszystkich zasobów, nie tylko FT): klatki, **linia czasu**, **zdarzenia przypięte do klatki jak w
