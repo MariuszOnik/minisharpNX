@@ -1,0 +1,10 @@
+{
+  "Nazwa": "ft",
+  "Wersja": 1,
+  "Opis": "Fallout Tactics: swiat iso jak w grze TestSkryptow (mapy/*/iso.json), skala postaci FT",
+  "Iso": { "Kafel": 6, "Proporcja": 0.5, "Kat": 45, "JednostkaZ": 7 },
+  "PikseliNaMetr": 40,
+  "Kierunki": 8,
+  "Swiatlo": { "Kierunek": [-0.55, 0.25, 0.8], "Sila": 0.75, "Otoczenie": 0.55 },
+  "Material": "lambert"
+}

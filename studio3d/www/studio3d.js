@@ -1,0 +1,436 @@
+// MiniSharpNX Studio 3D (PLAN-3D.md, punkt 2): model .glb/.gltf -> N kierunkow kamera swiata iso -> format neutralny.
+// Kamera, skala i swiatlo tylko z profilu stylu (studio3d/style/<nazwa>.json); ustawienia modelu w <nazwa>.3d.json obok zasobu.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { swiatIso, komorkiNaEkran, kamera, katKierunku, NAZWY8 } from './iso.js';
+
+THREE.ColorManagement.enabled = false;      // swiatlo liczone na wartosciach sRGB, jak w M3D (kolory Kenney to sRGB)
+const $ = id => document.getElementById(id);
+
+// ---------- serwer ----------
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+async function lista(d) { const r = await fetch('/api/lista?d=' + encodeURIComponent(d)); return r.ok ? r.json() : null; }
+async function czytajJson(rel) { const r = await fetch('/pliki/' + enc(rel)); if (!r.ok) return null; try { return await r.json(); } catch { return null; } }
+async function czytajTekst(rel) { const r = await fetch('/pliki/' + enc(rel)); return r.ok ? r.text() : null; }
+async function zapisz(rel, dane) {
+    const r = await fetch('/api/zapisz?p=' + encodeURIComponent(rel), { method: 'POST', body: dane });
+    if (!r.ok) throw new Error('zapis ' + rel + ': ' + await r.text());
+}
+function log(t) { console.log(t); fetch('/api/log', { method: 'POST', body: t }).catch(() => {}); }
+function status(t, rodzaj = '') { $('status').textContent = t; $('status').className = rodzaj; }
+window.addEventListener('error', e => { log('BLAD: ' + e.message); status('Błąd: ' + e.message, 'blad'); });
+window.addEventListener('unhandledrejection', e => { log('BLAD: ' + (e.reason && e.reason.message || e.reason)); status('Błąd: ' + (e.reason && e.reason.message || e.reason), 'blad'); });
+
+// ---------- stan ----------
+let styl = null, stylNazwa = 'ft', w = null;
+const ust = { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 } };   // ustawienia biezacego modelu
+let modelSciezka = null;                     // wzgledna w studio_home
+let wysokoscM = 0;                           // wysokosc modelu po skali (m)
+let pudlo = { X: 1, Y: 1, Z: 1 }, pudloAuto = { X: 1, Y: 1, Z: 1 };
+let theta = 0, zoom = 3, kZoom = 3;
+let wypalone = null;                         // ostatnie klatki: [{canvas, px, py}]
+
+// scena (mapa: X, Y, Z w gore; metry)
+const scena = new THREE.Scene();
+const swAmb = new THREE.AmbientLight(0xffffff, 1), swSlonce = new THREE.DirectionalLight(0xffffff, 1);
+scena.add(swAmb, swSlonce, swSlonce.target);
+const gKier = new THREE.Group(), gCentrum = new THREE.Group(), gPrzod = new THREE.Group(), gOs = new THREE.Group();
+gOs.rotation.x = Math.PI / 2;                 // glTF: Y w gore -> Z w gore
+gKier.add(gCentrum); gCentrum.add(gPrzod); gPrzod.add(gOs); scena.add(gKier);
+let siatka = null, drut = null;
+
+const podRen = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+podRen.outputColorSpace = THREE.LinearSRGBColorSpace;
+podRen.setPixelRatio(1);
+podRen.setClearColor(0x000000, 0);
+$('podglad').appendChild(podRen.domElement);
+let wypRen = null;                            // renderer do wypalania (bufor zachowany do odczytu)
+
+// ---------- profil stylu ----------
+const POLA = [['sKafel', s => s.Iso, 'Kafel'], ['sProporcja', s => s.Iso, 'Proporcja'], ['sKat', s => s.Iso, 'Kat'],
+              ['sJednostkaZ', s => s.Iso, 'JednostkaZ'], ['sPx', s => s, 'PikseliNaMetr'],
+              ['sOtoczenie', s => s.Swiatlo, 'Otoczenie'], ['sSila', s => s.Swiatlo, 'Sila']];
+async function wczytajStyl(n) {
+    const s = await (await fetch('/style/' + n + '.json', { cache: 'no-store' })).json();
+    s.Iso = s.Iso || { Kafel: 6, Proporcja: 0.5, Kat: 45, JednostkaZ: 7 };
+    s.Swiatlo = s.Swiatlo || { Kierunek: [-0.55, 0.25, 0.8], Sila: 0.75, Otoczenie: 0.55 };
+    s.Kierunki = s.Kierunki || 8; s.PikseliNaMetr = s.PikseliNaMetr || 40; s.Material = s.Material || 'lambert';
+    styl = s; stylNazwa = n;
+    for (const [id, o, k] of POLA) $(id).value = o(s)[k];
+    log('profil stylu ' + n + ': ' + JSON.stringify(s.Iso) + ' ' + s.PikseliNaMetr + ' px/m');
+    przelicz();
+}
+for (const [id, o, k] of POLA) $(id).addEventListener('input', () => {
+    const v = parseFloat($(id).value);
+    if (!isFinite(v) || v <= 0 && k !== 'Kat') return;
+    o(styl)[k] = v; przelicz();
+});
+$('styl').addEventListener('change', () => wczytajStyl($('styl').value));
+$('zapiszStyl').addEventListener('click', async () => {
+    const r = await fetch('/api/styl?n=' + encodeURIComponent(stylNazwa), { method: 'POST', body: JSON.stringify(styl, null, 2) + '\n' });
+    status(r.ok ? 'Zapisano profil studio3d/style/' + stylNazwa + '.json' : 'Nie zapisano profilu: ' + await r.text(), r.ok ? 'ok' : 'blad');
+});
+
+// ---------- przegladarka plikow ----------
+let folder = localStorage.getItem('s3d.folder') || 'Kenney/kenney_space-kit/Models/GLTF format';
+async function pokazFolder(d) {
+    let l = await lista(d);
+    if (!l) { d = ''; l = await lista(''); }
+    folder = d; localStorage.setItem('s3d.folder', d);
+    $('sciezka').textContent = 'studio_home/' + d;
+    const p = $('pliki'); p.innerHTML = '';
+    const dodaj = (tekst, kl, fn) => { const e = document.createElement('div'); e.textContent = tekst; e.className = kl; e.onclick = fn; p.appendChild(e); return e; };
+    if (d) dodaj('..', 'folder', () => pokazFolder(d.split('/').slice(0, -1).join('/')));
+    for (const f of l.foldery) dodaj(f, 'folder', () => pokazFolder(d ? d + '/' + f : f));
+    for (const f of l.pliki) if (/\.(glb|gltf)$/i.test(f)) {
+        const rel = d ? d + '/' + f : f;
+        const e = dodaj(f, 'model' + (rel === modelSciezka ? ' wybrany' : ''), () => {
+            for (const x of p.querySelectorAll('.wybrany')) x.classList.remove('wybrany');
+            e.classList.add('wybrany'); wczytajModel(rel);
+        });
+    }
+}
+
+// ---------- model ----------
+const loader = new GLTFLoader();
+function naLambert(m) {
+    const t = m.map; if (t) t.colorSpace = THREE.NoColorSpace;
+    return new THREE.MeshLambertMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: t || null, vertexColors: !!m.vertexColors,
+        transparent: !!m.transparent, opacity: m.opacity ?? 1, alphaTest: m.alphaTest || 0, side: m.side });
+}
+async function wczytajModel(rel) {
+    status('Wczytuję ' + rel + '…');
+    const g = await loader.loadAsync('/pliki/' + enc(rel));
+    gOs.clear();
+    const sc = g.scene;
+    let siatek = 0, troj = 0;
+    sc.traverse(o => {
+        if (!o.isMesh) return;
+        siatek++; troj += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+        if (styl.Material === 'lambert') o.material = Array.isArray(o.material) ? o.material.map(naLambert) : naLambert(o.material);
+        else for (const m of [].concat(o.material)) if (m.map) m.map.colorSpace = THREE.NoColorSpace;
+    });
+    gOs.add(sc);
+    modelSciezka = rel;
+    const nazwa = rel.split('/').pop().replace(/\.(glb|gltf)$/i, '');
+    $('nazwa').value = nazwa;
+    // ustawienia modelu: z <projekt>/<folder>/<nazwa>.3d.json, jesli juz wypalany
+    Object.assign(ust, { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 } });
+    const zap = await czytajJson(sciezkaWyniku() + '.3d.json');
+    if (zap && zap.Model === rel) { ust.Skala = zap.Skala ?? 1; ust.Przod = zap.Przod ?? 0; ust.Poprawka = Object.assign({ X: 0, Y: 0, Z: 0 }, zap.Poprawka); }
+    $('mSkala').value = ust.Skala; $('mPrzod').value = String(ust.Przod);
+    $('modelInfo').textContent = nazwa + ': siatek ' + siatek + ', trójkątów ' + troj + ', klipów ' + g.animations.length + (zap && zap.Model === rel ? ' (ustawienia z ' + nazwa + '.3d.json)' : '');
+    log('model ' + rel + ': siatek ' + siatek + ', trojkatow ' + troj + ', klipow ' + g.animations.length);
+    wypalone = null; $('klatki').innerHTML = '';
+    status('');
+    przelicz();
+}
+$('mSkala').addEventListener('input', () => { const v = parseFloat($('mSkala').value); if (v > 0) { ust.Skala = v; przelicz(); } });
+$('mWys').addEventListener('change', () => {
+    const v = parseFloat($('mWys').value);
+    if (v > 0 && wysokoscM > 0) { ust.Skala = +(ust.Skala * v / wysokoscM).toFixed(4); $('mSkala').value = ust.Skala; przelicz(); }
+});
+$('mPrzod').addEventListener('change', () => { ust.Przod = parseInt($('mPrzod').value); przelicz(); });
+
+// polozenie modelu: srodek podstawy w (0, 0, 0); pudelko z prostopadloscianu modelu (w kierunku 0, bez obrotu)
+function ustawModel() {
+    gOs.scale.setScalar(ust.Skala);
+    gPrzod.rotation.z = ust.Przod * Math.PI / 180;
+    gKier.rotation.z = 0; gCentrum.position.set(0, 0, 0);
+    scena.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(gCentrum, true);
+    if (b.isEmpty()) { wysokoscM = 0; return new THREE.Vector3(); }
+    const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3());
+    gCentrum.position.set(-c.x, -c.y, -b.min.z);
+    wysokoscM = r.z;
+    return r;
+}
+
+function przelicz() {
+    if (!styl) return;
+    w = swiatIso(styl);
+    const L = new THREE.Vector3(...styl.Swiatlo.Kierunek).normalize();
+    swSlonce.position.copy(L); swSlonce.target.position.set(0, 0, 0);
+    swAmb.intensity = styl.Swiatlo.Otoczenie * Math.PI;         // three dzieli przez pi (BRDF Lamberta)
+    swSlonce.intensity = styl.Swiatlo.Sila * Math.PI;
+    $('stylInfo').textContent = 'komórka mapy: ' + w.komXY.toFixed(3) + ' m, jednostka Z: ' + w.komZ.toFixed(3) +
+        ' m, kamera ' + (w.e * 180 / Math.PI).toFixed(1) + '° w dół, osie pod ' + styl.Iso.Kat + '°, kierunków: ' + styl.Kierunki;
+    const r = ustawModel();
+    pudloAuto = { X: Math.max(1, Math.ceil(Math.max(r.x, r.y) / w.komXY - 1e-6)), Y: Math.max(1, Math.ceil(r.z / w.komZ - 1e-6)) };
+    pudloAuto.Z = pudloAuto.X;
+    for (const k of ['X', 'Y', 'Z']) pudlo[k] = Math.max(1, pudloAuto[k] + (ust.Poprawka[k] || 0));
+    if (document.activeElement !== $('mWys')) $('mWys').value = wysokoscM ? wysokoscM.toFixed(2) : '';
+    pokazPudlo();
+    budujPomoce();
+    rysujPodglad();
+}
+
+function pokazPudlo() {
+    const p = $('pudlo'); p.innerHTML = '';
+    const opis = { X: 'X (szerokość)', Y: 'Y (wysokość)', Z: 'Z (głębokość)' };
+    for (const k of ['X', 'Y', 'Z']) {
+        const l = document.createElement('span'); l.textContent = opis[k]; l.className = 'info';
+        const v = document.createElement('b'); v.textContent = pudlo[k];
+        const a = document.createElement('span'); a.className = 'info';
+        const po = ust.Poprawka[k] || 0; a.textContent = 'auto ' + pudloAuto[k] + (po ? (po > 0 ? ' +' : ' ') + po : '');
+        const m = document.createElement('button'); m.textContent = '−'; m.onclick = () => { ust.Poprawka[k] = (ust.Poprawka[k] || 0) - 1; przelicz(); };
+        const pl = document.createElement('button'); pl.textContent = '+'; pl.onclick = () => { ust.Poprawka[k] = (ust.Poprawka[k] || 0) + 1; przelicz(); };
+        p.append(l, a, m, v, pl);
+    }
+}
+
+// rog pudelka na ziemi (min X, min Y) = punkt rysowania w grze (Stwor/OdtwarzaczAnim: ToScreen(X, Y, Z) -> PX, PY)
+function rogPudla() { return new THREE.Vector3(-pudlo.X * w.komXY / 2, -pudlo.Z * w.komXY / 2, 0); }
+
+function budujPomoce() {
+    for (const o of [siatka, drut]) if (o) { scena.remove(o); o.geometry.dispose(); }
+    const A = rogPudla(), n = 4, pts = [];
+    for (let i = -n; i <= n + pudlo.X; i++) pts.push(A.x + i * w.komXY, A.y - n * w.komXY, 0, A.x + i * w.komXY, A.y + (n + pudlo.Z) * w.komXY, 0);
+    for (let j = -n; j <= n + pudlo.Z; j++) pts.push(A.x - n * w.komXY, A.y + j * w.komXY, 0, A.x + (n + pudlo.X) * w.komXY, A.y + j * w.komXY, 0);
+    const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    siatka = new THREE.LineSegments(gs, new THREE.LineBasicMaterial({ color: 0x55606e }));
+    const sx = pudlo.X * w.komXY, sy = pudlo.Z * w.komXY, sz = pudlo.Y * w.komZ;
+    drut = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sx, sy, sz)), new THREE.LineBasicMaterial({ color: 0xffd54a }));
+    drut.position.set(A.x + sx / 2, A.y + sy / 2, sz / 2);
+    scena.add(siatka, drut);
+}
+
+// promien (px) wokol rogu pudla, w ktorym miesci sie model w kazdym kierunku
+function promienPx() {
+    const b = new THREE.Box3().setFromObject(gCentrum, true);
+    if (b.isEmpty()) return 32;
+    const rxy = Math.max(Math.hypot(b.min.x, b.min.y), Math.hypot(b.max.x, b.min.y), Math.hypot(b.min.x, b.max.y), Math.hypot(b.max.x, b.max.y));
+    const A = rogPudla();
+    return Math.ceil(w.k * (Math.hypot(A.x, A.y) + rxy + Math.max(b.max.z, pudlo.Y * w.komZ))) + 2;
+}
+
+// ---------- podglad ----------
+function rysujPodglad() {
+    if (!w) return;
+    gKier.rotation.z = Math.PI - theta;
+    siatka.visible = $('pokSiatka').checked; drut.visible = $('pokPudlo').checked;
+    const R = Math.max(60, promienPx()), W = 2 * R, H = 2 * R;
+    const cam = kamera(w, rogPudla(), W, H, R, R, 1000);
+    podRen.setSize(W, H, false);
+    podRen.domElement.style.width = W * zoom + 'px'; podRen.domElement.style.height = H * zoom + 'px';
+    podRen.render(scena, cam);
+    $('zoomTxt').textContent = zoom + '×';
+    let st = ((theta * 180 / Math.PI) % 360 + 360) % 360;
+    $('katTxt').textContent = 'obrót ' + st.toFixed(0) + '° (0° = przód na +Y mapy)' + (wysokoscM ? ', wysokość ' + wysokoscM.toFixed(2) + ' m = ' + Math.round(wysokoscM * w.k * Math.cos(w.e)) + ' px' : '');
+}
+function przyciskiKierunkow() {
+    const p = $('kierunki'); p.innerHTML = '';
+    const n = styl ? styl.Kierunki : 8;
+    for (let d = 0; d < n; d++) {
+        const b = document.createElement('button'); b.textContent = d + (n === 8 ? ' ' + NAZWY8[d] : '');
+        b.onclick = () => { theta = d * 2 * Math.PI / n; rysujPodglad(); };
+        p.appendChild(b);
+    }
+}
+{
+    let ciag = null;
+    const el = $('podglad');
+    el.addEventListener('pointerdown', e => { ciag = e.clientX; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; });
+    el.addEventListener('pointermove', e => { if (ciag === null) return; theta += (e.clientX - ciag) * 0.01; ciag = e.clientX; rysujPodglad(); });
+    el.addEventListener('pointerup', () => { ciag = null; el.style.cursor = ''; });
+    el.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(1, Math.min(10, zoom + (e.deltaY < 0 ? 1 : -1))); rysujPodglad(); }, { passive: false });
+}
+$('zMinus').onclick = () => { zoom = Math.max(1, zoom - 1); rysujPodglad(); };
+$('zPlus').onclick = () => { zoom = Math.min(10, zoom + 1); rysujPodglad(); };
+$('pokPudlo').onchange = $('pokSiatka').onchange = rysujPodglad;
+
+// ---------- wypalanie ----------
+function sciezkaWyniku() { return $('projekt').value + '/' + $('folder').value.replace(/^\/+|\/+$/g, '') + '/' + $('nazwa').value.trim(); }
+
+async function licencja(rel) {
+    const cz = rel.split('/');
+    for (let i = cz.length - 1; i > 0; i--) {
+        const d = cz.slice(0, i).join('/'), l = await lista(d);
+        const f = l && l.pliki.find(n => /^licen[cs]e/i.test(n));
+        if (f) {
+            const t = (await czytajTekst(d + '/' + f)) || '';
+            const cc0 = /CC0|Creative Commons Zero/i.test(t), kenney = /kenney/i.test(t);
+            return (cc0 ? 'CC0' : 'zobacz ' + f) + (kenney ? ' (Kenney, www.kenney.nl)' : '') + ' – ' + d + '/' + f;
+        }
+    }
+    return 'nieznana';
+}
+
+function wycinek(ctx, W, H) {
+    const d = ctx.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return { x: 0, y: 0, w: 1, h: 1, pusta: true };
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+$('wypal').addEventListener('click', async () => {
+    if (!modelSciezka) return status('Najpierw wybierz model.', 'blad');
+    const nazwa = $('nazwa').value.trim();
+    if (!/^[\w\- ]+$/.test(nazwa)) return status('Nazwa: tylko litery, cyfry, - i _.', 'blad');
+    const N = styl.Kierunki, R = promienPx(), W = 2 * R, H = 2 * R;
+    if (!wypRen) { wypRen = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true }); wypRen.outputColorSpace = THREE.LinearSRGBColorSpace; wypRen.setPixelRatio(1); wypRen.setClearColor(0, 0); }
+    wypRen.setSize(W, H, false);
+    const cam = kamera(w, rogPudla(), W, H, R, R, 1000);
+    siatka.visible = drut.visible = false;
+    const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
+    const tctx = tmp.getContext('2d', { willReadFrequently: true });
+    const klatki = [];
+    for (let d = 0; d < N; d++) {
+        gKier.rotation.z = katKierunku(d, N);
+        wypRen.render(scena, cam);
+        tctx.clearRect(0, 0, W, H); tctx.drawImage(wypRen.domElement, 0, 0);
+        const r = wycinek(tctx, W, H);
+        const c = document.createElement('canvas'); c.width = r.w; c.height = r.h;
+        if (!r.pusta) c.getContext('2d').drawImage(tmp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+        klatki.push({ canvas: c, px: R - r.x, py: R - r.y });
+    }
+    // arkusze: klatki w rzedach, najwyzej 2048 x 2048
+    const MAX = 2048, ramki = [], arkusze = [];
+    let ark = null, x = 0, y = 0, rzad = 0;
+    const nowy = () => { ark = { w: 0, h: 0, el: [] }; arkusze.push(ark); x = 0; y = 0; rzad = 0; };
+    nowy();
+    for (const k of klatki) {
+        const kw = k.canvas.width, kh = k.canvas.height;
+        if (x + kw > MAX) { x = 0; y += rzad; rzad = 0; }
+        if (y + kh > MAX) nowy();
+        ark.el.push([k, x, y]);
+        ramki.push({ A: arkusze.length - 1, X: x, Y: y, W: kw, H: kh, PX: k.px, PY: k.py });
+        x += kw; rzad = Math.max(rzad, kh); ark.w = Math.max(ark.w, x); ark.h = Math.max(ark.h, y + rzad);
+    }
+    const wynik = sciezkaWyniku(), folderWyn = wynik.slice(0, wynik.lastIndexOf('/') + 1);
+    const plikiArk = [];
+    for (let i = 0; i < arkusze.length; i++) {
+        const a = arkusze[i], c = document.createElement('canvas'); c.width = a.w; c.height = a.h;
+        const ctx = c.getContext('2d');
+        for (const [k, ax, ay] of a.el) ctx.drawImage(k.canvas, ax, ay);
+        const plik = nazwa + '/Obiekt' + (i ? '_' + i : '') + '.png';
+        await zapisz(folderWyn + plik, await new Promise(ok => c.toBlob(ok, 'image/png')));
+        plikiArk.push(plik);
+    }
+    const lic = await licencja(modelSciezka);
+    const j = '{"Wersja":1,"Zrodlo":' + JSON.stringify(modelSciezka) + ',"Licencja":' + JSON.stringify(lic) +
+        ',"Styl":{"Nazwa":' + JSON.stringify(stylNazwa) + ',"Wersja":' + (styl.Wersja || 1) + '},\n"Arkusze":' + JSON.stringify(plikiArk) +
+        ',\n"Ramki":[' + ramki.map(r => JSON.stringify(r)).join(',') + '],\n"Pudlo":' + JSON.stringify({ X: pudlo.X, Y: pudlo.Y, Z: pudlo.Z }) +
+        ',\n"Animacje":[\n' + JSON.stringify({ Nazwa: 'Obiekt', Kierunki: N, Ramek: 1, Pierwsza: 0, Petla: true, Skok: 0, Kroki: [{ Klatka: 0, Czas: 100 }] }) + ']}\n';
+    await zapisz(wynik + '.json', j);
+    await zapisz(wynik + '.3d.json', JSON.stringify({ Model: modelSciezka, Skala: ust.Skala, Przod: ust.Przod, Poprawka: ust.Poprawka, Styl: stylNazwa }, null, 2) + '\n');
+    log('wypalono ' + wynik + '.json: ' + N + ' kierunkow, pudlo ' + JSON.stringify(pudlo) + ', ramki ' + JSON.stringify(ramki));
+    wypalone = klatki;
+    pokazKlatki();
+    status('Zapisano ' + wynik + '.json (+ ' + plikiArk.join(', ') + ', ' + nazwa + '.3d.json)\nPudło ' + pudlo.X + '×' + pudlo.Y + '×' + pudlo.Z + ', licencja: ' + lic, 'ok');
+    rysujPodglad();
+});
+
+// klatki z nakladka: pudelko i punkt liczone wzorem gry (iso_to_screen), nie kamera three - widac, czy sie zgadzaja
+function pokazKlatki() {
+    const p = $('klatki'); p.innerHTML = '';
+    $('kZoomTxt').textContent = kZoom + '×';
+    if (!wypalone) return;
+    const N = wypalone.length, nak = $('nakladka').checked;
+    const rog = [];
+    for (let i = 0; i < 8; i++) rog.push(komorkiNaEkran(w, (i & 1) ? pudlo.X : 0, (i & 2) ? pudlo.Z : 0, (i & 4) ? pudlo.Y : 0));
+    wypalone.forEach((k, d) => {
+        const kw = k.canvas.width, kh = k.canvas.height;
+        let x0 = 0, y0 = 0, x1 = kw, y1 = kh;
+        if (nak) for (const [sx, sy] of rog) { x0 = Math.min(x0, k.px + sx - 1); y0 = Math.min(y0, k.py + sy - 1); x1 = Math.max(x1, k.px + sx + 1); y1 = Math.max(y1, k.py + sy + 1); }
+        x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1);
+        const c = document.createElement('canvas'), s = kZoom;
+        c.width = (x1 - x0) * s; c.height = (y1 - y0) * s;
+        const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(k.canvas, -x0 * s, -y0 * s, kw * s, kh * s);
+        if (nak) {
+            ctx.strokeStyle = 'rgba(255,213,74,.9)'; ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let a = 0; a < 8; a++) for (const b of [1, 2, 4]) if (!(a & b)) {
+                const P = rog[a], Q = rog[a | b];
+                ctx.moveTo((k.px + P[0] - x0) * s, (k.py + P[1] - y0) * s); ctx.lineTo((k.px + Q[0] - x0) * s, (k.py + Q[1] - y0) * s);
+            }
+            ctx.stroke();
+            ctx.fillStyle = '#ff3b3b'; ctx.fillRect((k.px - x0) * s - 2, (k.py - y0) * s - 2, 4, 4);
+        }
+        const box = document.createElement('div'); box.className = 'klatka';
+        const pod = document.createElement('div'); pod.textContent = d + (N === 8 ? ' ' + NAZWY8[d] : '') + '  ' + kw + '×' + kh + ' p(' + k.px + ',' + k.py + ')';
+        const rzad = document.createElement('div'); rzad.style.display = 'flex'; rzad.style.gap = '4px'; rzad.style.alignItems = 'flex-end';
+        rzad.appendChild(c);
+        if ($('porownaj').checked && N === 8 && /\/Models\/[^/]+\/[^/]+$/.test(modelSciezka)) {
+            // gotowy render Kenney przyciety do sylwetki, w tej samej wysokosci co nasza klatka
+            const kc = document.createElement('canvas'); kc.title = 'gotowy render Kenney (Isometric/…_' + NAZWY8[d] + '.png)';
+            const im = new Image();
+            im.onload = () => {
+                const t = document.createElement('canvas'); t.width = im.width; t.height = im.height;
+                const tc = t.getContext('2d', { willReadFrequently: true }); tc.drawImage(im, 0, 0);
+                const r = wycinek(tc, im.width, im.height);
+                const h = kh * s; kc.height = h; kc.width = Math.max(1, Math.round(r.w * h / r.h));
+                const kx = kc.getContext('2d'); kx.imageSmoothingEnabled = true; kx.drawImage(t, r.x, r.y, r.w, r.h, 0, 0, kc.width, kc.height);
+                rzad.appendChild(kc);
+            };
+            im.src = '/pliki/' + enc(modelSciezka.replace(/\/Models\/[^/]+\/([^/]+)\.(glb|gltf)$/i, '/Isometric/$1_' + NAZWY8[d] + '.png'));
+        }
+        box.append(rzad, pod); p.appendChild(box);
+    });
+}
+$('nakladka').onchange = $('porownaj').onchange = pokazKlatki;
+$('kMinus').onclick = () => { kZoom = Math.max(1, kZoom - 1); pokazKlatki(); };
+$('kPlus').onclick = () => { kZoom = Math.min(8, kZoom + 1); pokazKlatki(); };
+
+// ---------- projekty i mapy ----------
+async function projekty() {
+    const l = await lista(''), wyn = [];
+    for (const f of l.foldery) {
+        if (['Kenney', 'FT', 'build', 'lib', 'mapy'].includes(f)) continue;
+        const z = await lista(f);
+        if (z && (z.pliki.includes('start.json') || z.foldery.includes('zasoby') || z.foldery.includes('mapy'))) wyn.push(f);
+    }
+    return wyn;
+}
+async function wypelnijMapy() {
+    const pr = $('mapaProjekt').value, l = await lista(pr + '/mapy'), s = $('mapaNazwa');
+    s.innerHTML = '';
+    for (const m of (l ? l.foldery : [])) { const o = document.createElement('option'); o.textContent = m; s.appendChild(o); }
+    pokazIso();
+}
+async function pokazIso() {
+    const j = await czytajJson($('mapaProjekt').value + '/mapy/' + $('mapaNazwa').value + '/iso.json');
+    $('mapaInfo').textContent = j ? 'Kafel ' + j.Kafel + ', Proporcja ' + j.Proporcja + ', Kąt ' + j.Kat + ', JednostkaZ ' + j.JednostkaZ : 'brak iso.json';
+    return j;
+}
+$('zMapy').onclick = async () => {
+    const s = $('mapaProjekt'); s.innerHTML = '';
+    for (const p of await projekty()) { const o = document.createElement('option'); o.textContent = p; s.appendChild(o); }
+    s.value = $('projekt').value; await wypelnijMapy(); $('dlgMapa').showModal();
+};
+$('mapaProjekt').onchange = wypelnijMapy;
+$('mapaNazwa').onchange = pokazIso;
+$('mapaAnuluj').onclick = () => $('dlgMapa').close();
+$('mapaOk').onclick = async () => {
+    const j = await pokazIso();
+    if (j) {
+        for (const k of ['Kafel', 'Proporcja', 'Kat', 'JednostkaZ']) if (typeof j[k] === 'number') styl.Iso[k] = j[k];
+        for (const [id, o, k] of POLA) $(id).value = o(styl)[k];
+        log('swiat z mapy ' + $('mapaProjekt').value + '/' + $('mapaNazwa').value + ': ' + JSON.stringify(styl.Iso));
+        przelicz();
+        status('Wzięto świat z mapy ' + $('mapaNazwa').value + ' (Zapisz profil, żeby zapamiętać).', 'ok');
+    }
+    $('dlgMapa').close();
+};
+
+// ---------- start ----------
+(async () => {
+    const st = await (await fetch('/api/style')).json();
+    for (const n of st) { const o = document.createElement('option'); o.textContent = n; $('styl').appendChild(o); }
+    const pr = await projekty();
+    for (const p of pr) { const o = document.createElement('option'); o.textContent = p; $('projekt').appendChild(o); }
+    $('projekt').value = localStorage.getItem('s3d.projekt') || (pr.includes('TestSkryptow') ? 'TestSkryptow' : pr[0]);
+    $('projekt').onchange = () => localStorage.setItem('s3d.projekt', $('projekt').value);
+    $('folder').onchange = () => localStorage.setItem('s3d.folderWyn', $('folder').value);
+    $('folder').value = localStorage.getItem('s3d.folderWyn') || 'zasoby/3d';
+    $('styl').value = st.includes('ft') ? 'ft' : st[0];
+    await wczytajStyl($('styl').value);
+    przyciskiKierunkow();
+    await pokazFolder(folder);
+    const q = new URLSearchParams(location.search).get('model');
+    if (q) await wczytajModel(q);
+    log('Studio 3D gotowe');
+    if (q && new URLSearchParams(location.search).get('wypal')) { $('wypal').click(); }   // test bez klikania (tools/studio3d.ps1 -Test)
+})();

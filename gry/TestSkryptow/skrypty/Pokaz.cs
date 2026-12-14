@@ -8,7 +8,7 @@ using IsoMapa;
 class Pokaz : GameScript
 {
     const string Plik = "zasoby/critters/deathclaw";
-    Stwor stwor, ludzik, lazik, astronauta;
+    Stwor stwor, ludzik, lazik, astronauta, lazik3d, astronauta3d;
     float obrot, atak, sekunda;
     int kroki;
 
@@ -36,6 +36,9 @@ class Pokaz : GameScript
         // PLAN-3D punkt 1: zestawy 8-kierunkowe z space-kit (Zasoby -> Kenney/kenney_space-kit/Isometric -> Eksportuj)
         lazik = Kenney("zasoby/Isometric/rover", 8, 10);           // same skosy: kierunek nieparzysty = poprzedni
         astronauta = Kenney("zasoby/Isometric/astronautA", 8, 12);  // pelne 8 kierunkow
+        // PLAN-3D punkt 2: te same modele z .glb przez Studio 3D (tools\studio3d.ps1 -> Wypal -> zasoby/3d), z pudelkiem
+        lazik3d = Kenney("zasoby/3d/rover", 16, 6);
+        astronauta3d = Kenney("zasoby/3d/astronautA", 16, 12);
     }
 
     Stwor Kenney(string plik, float x, float y)
@@ -60,6 +63,8 @@ class Pokaz : GameScript
             sekunda = 0;
             if (lazik != null) lazik.Kierunek = (lazik.Kierunek + 1) % 8;
             if (astronauta != null) astronauta.Kierunek = (astronauta.Kierunek + 1) % 8;
+            if (lazik3d != null) lazik3d.Kierunek = (lazik3d.Kierunek + 1) % 8;
+            if (astronauta3d != null) astronauta3d.Kierunek = (astronauta3d.Kierunek + 1) % 8;
             if (astronauta != null) Game.Say("Kenney: kierunek " + astronauta.Kierunek, 1);
         }
         atak += Time.Delta();

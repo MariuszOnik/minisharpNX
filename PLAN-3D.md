@@ -20,6 +20,17 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy punkt bez [x] → jego
   same skosy (150 modeli space-kit) → też 8 kierunków, nieparzysty = ten sam prostokąt arkusza co poprzedni
   parzysty; punkt space-kit (512×512) = (256, 315) zmierzony na `terrain_NE.png`. **Decyzja Mańka: pudełko
   postaci z pozy stojącej** (nie maksimum z animacji). **Następny: punkt 2.**
+- 2026-12-14: **punkt 2 – kod gotowy, czeka na test Mańka** (gra + Zasoby + edytor animacji). Studio 3D:
+  `tools\studio3d.ps1` → http://127.0.0.1:8642/. **Prośba Mańka: nic na sztywno** – kamera i skala tylko z profilu
+  stylu, który ma pola świata iso jak `IsoWorld`/`iso.json` (`Kafel`, `Proporcja`, `Kat`, `JednostkaZ`) +
+  `PikseliNaMetr`; „Weź z mapy…” kopiuje je z `mapy/<m>/iso.json`. Wzory w `studio3d/www/iso.js`, test
+  `node studio3d/test_rzut.mjs` (kamera three = `iso_to_screen` co do 1e-12 px, też dla innych ustawień).
+  Ustalenia: komórka FT = 0,212 m, jednostka Z = 0,202 m (40 px/m) → człowiek 1,8 m = 9 jednostek Z, tyle samo co
+  `Pudlo.Y` szpona FT (3×9×3). Kenney GLB patrzą na −Z → „Przód modelu” 180° (zapis w `<nazwa>.3d.json`), wtedy
+  kierunki pokrywają się z ich renderami `Isometric/*_NW..W.png` (porównanie na dole strony). Kolory Kenney = sRGB,
+  metallic 1 → materiał z profilu `"Material":"lambert"`, światło liczone na wartościach sRGB jak w M3D.
+  Wypalone do gry (lokalnie, `zasoby/` ignorowane): `TestSkryptow/zasoby/3d/astronautA` (6×9×6), `rover` (4×5×4),
+  w `skrypty/Pokaz.cs` na (16,12) i (16,6).
 
 ---
 
@@ -33,6 +44,10 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy punkt bez [x] → jego
 2. Kierunki i punkt jak dziś: kierunek 0 = postać idzie w lewo w górę ekranu, co 45° (jak FT i `.spr`);
    PX/PY = rzut środka podstawy na ziemi. Kamera = kamera FT (równoległa, 30° w dół, osie mapy pod 45°) – ta sama co
    w module M3D. Skala do ustalenia w punkcie 2 (D3), wzorzec: postać FT 128×128, stopy w (64, 90), 1 px ≈ 1/40 m.
+   **Sprawdzone w punkcie 2:** gra (`OdtwarzaczAnim.Rysuj`, kafle `KotwicaX/Y`) kładzie PX/PY w `ToScreen(X, Y, Z)`
+   = **przedni dolny róg pudełka** (min X, min Y), nie w środku podstawy. Studio 3D stawia model środkiem podstawy na
+   środku pudełka i zapisuje PX/PY = rzut tego rogu, żeby obraz i pudełko w grze się pokrywały.
+   `"Pudlo"` jak w FT: X = szerokość (oś X mapy), **Y = wysokość**, Z = głębokość (oś Y mapy) – tak czyta `Stwor`.
 3. Wynik 3D przechodzi przez to, co już jest: **Zasoby** (podgląd, Paleta 256, eksport do projektu) → **edytor
    animacji** (zdarzenia, dźwięki, kroki) → **gra** (`AnimZasob`, `OdtwarzaczAnim`, `Stwor`). Zdarzeń nie dublujemy
    w narzędziu 3D – zostają w edytorze animacji; ponowne wypalenie **nie kasuje** zdarzeń (scalanie po nazwie animacji
@@ -231,7 +246,24 @@ zasób – jak poprzednie. Dziś każdy model ma swoje materiały, tekstury i ja
 
 ---
 
-## Notatka na start punktu 2 (dla nowej sesji)
+## Notatka na start punktu 3 (dla nowej sesji)
+
+Najpierw zapytaj Mańka o wynik testu punktu 2 (lista „Do sprawdzenia” niżej); poprawki przed punktem 3.
+Studio 3D: `studio3d/serwer.mjs` (API: `/api/lista`, `/pliki/…`, `/api/zapisz` – nie do `Kenney/`, `FT/`;
+`/api/style`, `/api/styl`, `/api/log` = dziennik strony w konsoli serwera), strona `studio3d/index.html` +
+`www/studio3d.js` + `www/iso.js`. Test bez klikania: `…/?model=<ścieżka w studio_home>&wypal=1` w Chrome
+`--headless=new --use-angle=swiftshader --screenshot` (Edge nie ma). Punkt 3 dokłada do profilu: presety kamery,
+dowolne N kierunków (dziś pole `"Kierunki"` w profilu, przyciski już z niego), cień, kadr, supersampling.
+Dziś: render 1:1 bez wygładzania (twarde krawędzie), klatka przycięta do sylwetki, arkusz w rzędach ≤ 2048.
+Pudełko auto ma podstawę kwadratową z pełnego obrysu (szersze niż FT, które liczy samo miejsce na stopy) – może
+Maniek będzie chciał inną regułę.
+
+Do sprawdzenia przez Mańka (punkt 2): (1) `tools\studio3d.ps1`, wybór modelu, obrót myszą, pudełko −/+;
+(2) gra TestSkryptow: `zasoby/3d/astronautA` i `rover` na (16,12)/(16,6) obracają się co 1 s obok wersji z PNG,
+stoją w swoich pudełkach, zasłaniają się z postacią; (3) Studio → Zasoby → `zasoby/3d/astronautA.json` i edytor
+animacji otwierają plik bez błędu.
+
+## Notatka na start punktu 2 (archiwum)
 
 Przeczytaj „Stan” i „Zasada kompatybilności” wyżej, potem punkt 2 (w tym akapit „Pudełko”). Studia 3D jeszcze
 **nie ma** – punkt 2 je zakłada (`studio3d/`, Three.js + `serwer.mjs`, `tools/studio3d.ps1`). Maniek pytał, czy

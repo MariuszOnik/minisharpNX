@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>MiniSharpNX – Studio 3D</title>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<style>
+  :root { --tlo:#1e1f22; --panel:#2b2d31; --ramka:#3c3f45; --tekst:#dcdde0; --szary:#9a9ca3; --akcent:#4a9eff; --blad:#ff6b6b; --ok:#6bd68a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--tlo); color:var(--tekst); font:13px/1.4 system-ui, "Segoe UI", sans-serif; display:grid;
+         grid-template-columns: 340px 1fr; grid-template-rows: 1fr auto; height:100vh; }
+  #lewy { grid-row: 1 / 3; background:var(--panel); border-right:1px solid var(--ramka); overflow-y:auto; padding:8px 10px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--szary); margin:14px 0 6px; }
+  h2:first-child { margin-top:2px; }
+  button, select, input { font:inherit; color:var(--tekst); background:#1f2023; border:1px solid var(--ramka); border-radius:4px; padding:3px 6px; }
+  button { cursor:pointer; } button:hover { border-color:var(--akcent); }
+  button.glowny { background:var(--akcent); border-color:var(--akcent); color:#fff; font-weight:600; padding:6px 10px; width:100%; }
+  button.wl { border-color:var(--akcent); color:var(--akcent); }
+  input[type=number] { width:68px; }
+  .pole { display:flex; align-items:center; gap:6px; margin:3px 0; }
+  .pole label { flex:1; color:var(--szary); }
+  .info { color:var(--szary); font-size:12px; margin:4px 0; }
+  #sciezka { font-size:12px; color:var(--szary); word-break:break-all; margin-bottom:4px; }
+  #pliki { max-height:240px; overflow-y:auto; border:1px solid var(--ramka); border-radius:4px; background:#1f2023; }
+  #pliki div { padding:2px 6px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #pliki div:hover { background:#34373d; } #pliki div.wybrany { background:#2f4b6e; }
+  #pliki .folder::before { content:"📁 "; } #pliki .model::before { content:"🧊 "; }
+  #srodek { position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  #pasek { display:flex; gap:6px; align-items:center; padding:6px 8px; border-bottom:1px solid var(--ramka); background:var(--panel); flex-wrap:wrap; }
+  #podglad { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#26282c; cursor:grab; }
+  #podglad canvas { image-rendering: pixelated; }
+  #dol { grid-column:2; background:var(--panel); border-top:1px solid var(--ramka); padding:6px 8px; max-height:44vh; overflow:auto; }
+  #klatki { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  .klatka { text-align:center; font-size:11px; color:var(--szary); }
+  .klatka canvas { image-rendering: pixelated; background:#3a3d42; display:block; margin:auto; border:1px solid var(--ramka); }
+  #status { margin-top:6px; font-size:12px; white-space:pre-wrap; }
+  #status.blad { color:var(--blad); } #status.ok { color:var(--ok); }
+  .wiersz { display:flex; gap:4px; flex-wrap:wrap; }
+  .pudlo { display:grid; grid-template-columns: auto 1fr auto auto auto; gap:2px 6px; align-items:center; }
+  .pudlo b { text-align:center; min-width:22px; }
+  dialog { background:var(--panel); color:var(--tekst); border:1px solid var(--ramka); border-radius:6px; }
+</style>
+</head>
+<body>
+<div id="lewy">
+  <h2>Model</h2>
+  <div id="sciezka"></div>
+  <div id="pliki"></div>
+  <div class="info" id="modelInfo">Wybierz plik .glb / .gltf</div>
+
+  <h2>Profil stylu</h2>
+  <div class="pole"><label>Profil</label><select id="styl"></select></div>
+  <div class="info">Świat iso jak <code>new IsoWorld(Kafel, Proporcja, Kat, JednostkaZ)</code> / <code>iso.json</code> mapy.</div>
+  <div class="pole"><label>Kafel (px)</label><input type="number" id="sKafel" step="1" min="1"></div>
+  <div class="pole"><label>Proporcja</label><input type="number" id="sProporcja" step="0.05" min="0.05" max="0.99"></div>
+  <div class="pole"><label>Kąt (°)</label><input type="number" id="sKat" step="1"></div>
+  <div class="pole"><label>Jednostka Z (px)</label><input type="number" id="sJednostkaZ" step="1" min="1"></div>
+  <div class="pole"><label>Pikseli na metr</label><input type="number" id="sPx" step="1" min="1"></div>
+  <div class="pole"><label>Światło: otoczenie</label><input type="number" id="sOtoczenie" step="0.05" min="0"></div>
+  <div class="pole"><label>Światło: słońce</label><input type="number" id="sSila" step="0.05" min="0"></div>
+  <div class="info" id="stylInfo"></div>
+  <div class="wiersz"><button id="zMapy">Weź z mapy…</button><button id="zapiszStyl">Zapisz profil</button></div>
+
+  <h2>Ten model</h2>
+  <div class="pole"><label>Skala</label><input type="number" id="mSkala" step="0.1" min="0.001"></div>
+  <div class="pole"><label>Wysokość (m)</label><input type="number" id="mWys" step="0.05" min="0.01"></div>
+  <div class="pole"><label>Przód modelu</label><select id="mPrzod"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
+  <div class="info">Pudełko (komórki mapy, jak FT: X, Y = wysokość, Z = głębokość); auto z prostopadłościanu modelu, podstawa kwadratowa (model się obraca).</div>
+  <div class="pudlo" id="pudlo"></div>
+
+  <h2>Wypal</h2>
+  <div class="pole"><label>Projekt</label><select id="projekt"></select></div>
+  <div class="pole"><label>Folder</label><input id="folder" value="zasoby/3d" style="width:150px"></div>
+  <div class="pole"><label>Nazwa</label><input id="nazwa" style="width:150px"></div>
+  <button class="glowny" id="wypal">Wypal kierunki → format neutralny</button>
+  <div id="status"></div>
+</div>
+
+<div id="srodek">
+  <div id="pasek">
+    <span>Kierunek:</span><span class="wiersz" id="kierunki"></span>
+    <span style="margin-left:10px">Powiększenie:</span><button id="zMinus">−</button><span id="zoomTxt"></span><button id="zPlus">+</button>
+    <label><input type="checkbox" id="pokPudlo" checked> pudełko</label>
+    <label><input type="checkbox" id="pokSiatka" checked> siatka</label>
+    <span class="info" id="katTxt"></span>
+  </div>
+  <div id="podglad"></div>
+</div>
+
+<div id="dol">
+  <div class="wiersz" style="align-items:center;gap:12px">
+    <b>Wypalone klatki</b>
+    <label><input type="checkbox" id="nakladka" checked> pudełko i punkt (wzór gry)</label>
+    <label><input type="checkbox" id="porownaj" checked> obok gotowy render Kenney (jeśli jest)</label>
+    <span class="info">Powiększenie klatek: <button id="kMinus">−</button> <span id="kZoomTxt"></span> <button id="kPlus">+</button></span>
+  </div>
+  <div id="klatki"></div>
+</div>
+
+<dialog id="dlgMapa">
+  <h3 style="margin-top:0">Weź parametry świata z mapy</h3>
+  <div class="pole"><label>Projekt</label><select id="mapaProjekt"></select></div>
+  <div class="pole"><label>Mapa</label><select id="mapaNazwa"></select></div>
+  <div class="info" id="mapaInfo"></div>
+  <div class="wiersz" style="justify-content:flex-end"><button id="mapaAnuluj">Anuluj</button><button id="mapaOk" class="wl">Weź</button></div>
+</dialog>
+
+<script type="module" src="/studio3d.js"></script>
+</body>
+</html>

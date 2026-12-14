@@ -26,3 +26,7 @@ sdk/examples/EksportFT/FT/
 
 # paczki Kenney (CC0) - lokalnie, 126 MB; studio widzi je przez build/studio_home/Kenney (junction)
 Keny grafiki/
+
+# Studio 3D: three.js z npm (tools/studio3d.ps1 instaluje sam)
+studio3d/node_modules/
+studio3d/package-lock.json
