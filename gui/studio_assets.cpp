@@ -115,9 +115,24 @@ bool zar_decode(const std::vector<uint8_t>& d, std::vector<uint8_t>& px, int* w,
 }
 
 /* ---------- the place shown: a folder, or a folder inside an archive ---------- */
-enum Kind { K_UP, K_DIR, K_ARCHIVE, K_IMAGE, K_SPRITE, K_ANIM, K_OTHER };   /* K_ANIM = .json (the neutral format) */
-bool showable(Kind k) { return k == K_IMAGE || k == K_SPRITE; }
+enum Kind { K_UP, K_DIR, K_ARCHIVE, K_IMAGE, K_SPRITE, K_SET, K_ANIM, K_OTHER };   /* K_ANIM = .json (the neutral format) */
+bool showable(Kind k) { return k == K_IMAGE || k == K_SPRITE || k == K_SET; }
 struct Ent { std::string name; Kind kind; };
+
+/* A set (Kenney's isometric packs): pictures of one thing named by its direction, shown and exported as one asset.
+     <base>_N.png, _E, _S, _W                 -> 4 directions, one frame ("Obiekt")
+     <base>_<0-7>_<Anim><frame>.png           -> directions x animations x frames (Human_2_Run3.png)
+   The point: one for all the frames (the pictures have the same size), at first the middle of a ground diamond as
+   wide as the picture at its bottom (Kenney: 256 x 512 -> 128, 447); a tap on the picture moves it. */
+struct SetInfo {
+    bool seq = false;
+    std::vector<std::string> dirs;
+    std::vector<std::pair<std::string, int>> anims;     /* name, frames */
+    std::string file(const std::string& base, int d, int a, int k) const {
+        return seq ? base + "_" + dirs[d] + "_" + anims[a].first + std::to_string(k) + ".png" : base + "_" + dirs[d] + ".png";
+    }
+};
+std::map<std::string, SetInfo> g_sets;      /* by the entry's name (the base) */
 
 SDL_Renderer* g_ren;
 std::string g_appDir, g_dir;            /* the folder on the disk / card */
@@ -154,7 +169,7 @@ std::string g_sndDir;                       /* "" = not found */
 std::vector<std::string> g_sndFiles;        /* lowercase names without .wav */
 bool g_sndListed;
 char g_sndPrefix[64];                       /* the shown sprite's creature part */
-const char* SND_ACTS[] = { "attack", "death", "hit", "walk", "run", "fidget", "getup", "magic", "climb", "pickup", "dodge" };
+const char* SND_ACTS[] = { "attack", "death", "hit", "walk", "run", "fidget", "getup", "magic", "climb", "pickup", "dodge", "open", "close" };
 
 std::string strip_digits(std::string s) { while (!s.empty() && isdigit((unsigned char)s.back())) s.pop_back(); return s; }
 void sound_list() {
@@ -190,6 +205,9 @@ std::string sound_prefix_guess(const std::string& sprite) {
         }
     }
     for (const std::string& p : prefixes) if (p == b) return b;
+    for (const std::string& p : prefixes)                   /* the sprite's name starts with it: jailcelldoor -> jailcell */
+        if (p.size() >= 3 && b.compare(0, p.size(), p) == 0 && p.size() > best.size()) best = p;
+    if (!best.empty()) return best;
     for (const std::string& p : prefixes) {
         if (p.empty() || b.empty() || p[0] != b[0]) continue;
         size_t k = 0;
@@ -205,6 +223,8 @@ std::string sound_for(const std::string& prefix, const std::string& anim) {
     if (a.find("attack") != std::string::npos) act = "attack";
     else if (a.find("death") != std::string::npos) act = "death";
     else if (a.find("recoil") != std::string::npos) act = "hit";
+    else if (a.find("opening") != std::string::npos) act = "open";       /* doors: OpeningIn / ClosingOut */
+    else if (a.find("closing") != std::string::npos) act = "close";
     else for (const char* x : SND_ACTS) if (a.find(x) != std::string::npos) { act = x; break; }
     if (act.empty() || !sound_has(prefix + act)) return "";
     return prefix + act;
@@ -248,8 +268,24 @@ void find_projects() {
     }
     std::sort(g_projects.begin(), g_projects.end());
     g_proj = 0;
-    for (size_t i = 0; i < g_projects.size(); i++) if (g_projects[i] == "TestSkryptow") g_proj = (int)i;
+    std::string want = "TestSkryptow";
+    if (FILE* f = fopen((g_appDir + "/zasoby.cfg").c_str(), "rb")) {      /* the project chosen last time */
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            std::string l = line;
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+            if (l.compare(0, 8, "projekt=") == 0) want = l.substr(8);
+        }
+        fclose(f);
+    }
+    for (size_t i = 0; i < g_projects.size(); i++) if (g_projects[i] == want) g_proj = (int)i;
 }
+void choose_project(int i) {
+    if (g_projects.empty()) return;
+    g_proj = (i % (int)g_projects.size() + (int)g_projects.size()) % (int)g_projects.size();
+    if (FILE* f = fopen((g_appDir + "/zasoby.cfg").c_str(), "wb")) { fprintf(f, "projekt=%s\n", g_projects[g_proj].c_str()); fclose(f); }
+}
+std::string g_editAfter;                    /* "Eksportuj i edytuj": the editor opens this file when the export is done */
 
 Kind kind_of(const std::string& name) {
     std::string e = ext_of(name);
@@ -315,6 +351,45 @@ void list_place() {
     std::sort(dirs.begin(), dirs.end(), by);
     std::sort(files.begin(), files.end(), by);
     for (const Ent& e : dirs) g_ents.push_back(e);
+    /* the sets: before the single pictures */
+    g_sets.clear();
+    std::map<std::string, std::map<std::string, std::map<std::string, int>>> seq;    /* base -> dir -> anim -> frames */
+    std::map<std::string, std::vector<std::string>> four;
+    auto digits = [](const std::string& t) { if (t.empty()) return false; for (char c : t) if (!isdigit((unsigned char)c)) return false; return true; };
+    for (const Ent& e : files) {
+        if (e.kind != K_IMAGE || lower(ext_of(e.name)) != ".png") continue;
+        std::string n = e.name.substr(0, e.name.size() - 4);
+        size_t u = n.rfind('_');
+        if (u == std::string::npos || u == 0) continue;
+        std::string last = n.substr(u + 1), rest = n.substr(0, u);
+        if (last == "N" || last == "E" || last == "S" || last == "W") { four[rest].push_back(last); continue; }
+        size_t k = last.size();
+        while (k > 0 && isdigit((unsigned char)last[k - 1])) k--;
+        if (k == 0 || k == last.size()) continue;
+        size_t u2 = rest.rfind('_');
+        if (u2 == std::string::npos || u2 == 0 || !digits(rest.substr(u2 + 1))) continue;
+        int& fr = seq[rest.substr(0, u2)][rest.substr(u2 + 1)][last.substr(0, k)];
+        fr = std::max(fr, atoi(last.c_str() + k) + 1);
+    }
+    std::vector<Ent> sets;
+    for (auto& f : four) {
+        if (f.second.size() < 2) continue;
+        SetInfo si;
+        for (const char* d : { "N", "E", "S", "W" }) if (std::find(f.second.begin(), f.second.end(), d) != f.second.end()) si.dirs.push_back(d);
+        si.anims.push_back({ "Obiekt", 1 });
+        g_sets[f.first] = si; sets.push_back({ f.first, K_SET });
+    }
+    for (auto& b : seq) {
+        SetInfo si; si.seq = true;
+        std::map<std::string, int> an;
+        for (auto& d : b.second) { si.dirs.push_back(d.first); for (auto& a : d.second) an[a.first] = std::max(an[a.first], a.second); }
+        std::sort(si.dirs.begin(), si.dirs.end(), [](const std::string& x, const std::string& y) { return atoi(x.c_str()) < atoi(y.c_str()); });
+        for (auto& a : an) si.anims.push_back({ a.first, a.second });
+        if (si.dirs.size() * an.size() < 2 && an.begin()->second < 2) continue;
+        g_sets[b.first] = si; sets.push_back({ b.first, K_SET });
+    }
+    std::sort(sets.begin(), sets.end(), by);
+    for (const Ent& e : sets) g_ents.push_back(e);
     for (const Ent& e : files) if (e.kind != K_OTHER) g_ents.push_back(e);     /* pictures, sprites and archives first */
     for (const Ent& e : files) if (e.kind == K_OTHER) g_ents.push_back(e);
 }
@@ -473,6 +548,16 @@ void show(int i) {
     g_sel = i;
     if (i >= 0 && i < (int)g_ents.size() && g_ents[i].kind == K_SPRITE) {
         if (!open_sprite(g_ents[i].name, &g_err)) { if (g_tex) SDL_DestroyTexture(g_tex); g_tex = nullptr; g_isSpr = false; }
+        return;
+    }
+    bool set = i >= 0 && i < (int)g_ents.size() && g_ents[i].kind == K_SET;
+    if (set) {                                  /* a set: its first picture, the point shared by all */
+        const SetInfo& si = g_sets[g_ents[i].name];
+        if (!decode(si.file(g_ents[i].name, 0, 0, 0), g_px, &g_w, &g_h, &g_err)) { g_px.clear(); return; }
+        g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, g_w, g_h);
+        if (g_tex) { SDL_UpdateTexture(g_tex, nullptr, g_px.data(), g_w * 4); SDL_SetTextureBlendMode(g_tex, SDL_BLENDMODE_BLEND); }
+        g_hasPoint = true; g_px0 = g_w / 2; g_py0 = g_h - g_w / 4 - 1;
+        g_fit = true;
         return;
     }
     if (i < 0 || i >= (int)g_ents.size() || g_ents[i].kind != K_IMAGE) return;
@@ -687,6 +772,7 @@ struct Job {
     std::vector<NAnim> anims;
     std::vector<int> colls;
     std::string snd;                        /* the creature part of its sounds */
+    bool isSet = false; SetInfo set; int setPX = 0, setPY = 0;      /* a set instead of an FT sprite */
     int sounds = 0;                         /* sound files copied */
     size_t ci = 0;
     std::vector<std::string> sheets;
@@ -703,17 +789,14 @@ std::string file_safe(const std::string& n) {
     return r.empty() ? std::string("x") : r;
 }
 
-/* one collection into its sheets */
-bool pack_collection(Job& j, int c, std::string* why) {
-    const int MAXW = 2048, MAXH = 2048;
-    if (!ft_spr_decode(j.s, c, why)) return false;
-    const FtColl& k = j.s.colls[c];
-    if (k.cellW > MAXW || k.cellH > MAXH) { *why = "klatka wieksza niz arkusz: " + k.name; return false; }
-    j.firstOf[c] = (int)j.frames.size();
-    std::string sub = j.base + "/" + file_safe(k.name.empty() ? "kolekcja" + std::to_string(c) : k.name);
-    std::vector<uint8_t> sheet((size_t)MAXW * MAXH * 4, 0);
+/* frames into sheets of at most 2048 x 2048: <dir>/<sub>.png, <sub>_1.png...; each frame cut to its seen pixels */
+struct SheetPacker {
+    static const int MAXW = 2048, MAXH = 2048;
+    Job& j; std::string sub;
+    std::vector<uint8_t> sheet;
     int sx = 0, sy = 0, rowH = 0, usedW = 0, usedH = 0, part = 0;
-    auto flush = [&]() -> bool {
+    SheetPacker(Job& job, const std::string& s) : j(job), sub(s), sheet((size_t)MAXW * MAXH * 4, 0) {}
+    bool flush(std::string* why) {
         if (usedW == 0) return true;
         std::vector<uint8_t> cut((size_t)usedW * usedH * 4);
         for (int y = 0; y < usedH; y++) memcpy(&cut[(size_t)y * usedW * 4], &sheet[(size_t)y * MAXW * 4], (size_t)usedW * 4);
@@ -724,36 +807,77 @@ bool pack_collection(Job& j, int c, std::string* why) {
         sx = sy = rowH = usedW = usedH = 0;
         std::fill(sheet.begin(), sheet.end(), 0);
         return true;
-    };
+    }
+    /* a cell cw x ch at c0 (rows `stride` pixels apart), its point (px, py) in the cell */
+    bool add(const uint8_t* c0, int stride, int cw0, int ch0, int px, int py, std::string* why) {
+        if (cw0 > MAXW || ch0 > MAXH) { *why = "klatka wieksza niz arkusz: " + sub; return false; }
+        int x0 = cw0, y0 = ch0, x1 = 0, y1 = 0;
+        for (int y = 0; y < ch0; y++)
+            for (int x = 0; x < cw0; x++)
+                if (c0[((size_t)y * stride + x) * 4 + 3]) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 1); y1 = std::max(y1, y + 1); }
+        if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 1; }
+        int cw = x1 - x0, ch = y1 - y0;
+        if (sx + cw > MAXW) { sx = 0; sy += rowH; rowH = 0; }
+        if (sy + ch > MAXH) { if (!flush(why)) return false; }
+        for (int y = 0; y < ch; y++)
+            memcpy(&sheet[((size_t)(sy + y) * MAXW + sx) * 4], c0 + ((size_t)(y0 + y) * stride + x0) * 4, (size_t)cw * 4);
+        OFrame o; o.a = (int)j.sheets.size(); o.x = sx; o.y = sy; o.w = cw; o.h = ch; o.hasP = true;
+        o.px = px - x0; o.py = py - y0;
+        j.frames.push_back(o);
+        sx += cw; rowH = std::max(rowH, ch);
+        usedW = std::max(usedW, sx); usedH = std::max(usedH, sy + rowH);
+        return true;
+    }
+};
+
+/* one collection into its sheets */
+bool pack_collection(Job& j, int c, std::string* why) {
+    if (!ft_spr_decode(j.s, c, why)) return false;
+    const FtColl& k = j.s.colls[c];
+    j.firstOf[c] = (int)j.frames.size();
+    SheetPacker pk(j, j.base + "/" + file_safe(k.name.empty() ? "kolekcja" + std::to_string(c) : k.name));
     int sw = k.cellW * k.frames;
-    for (int d = 0; d < k.dirs; d++)
-        for (int f = 0; f < k.frames; f++) {
-            const uint8_t* c0 = &k.strip[((size_t)d * k.cellH * sw + (size_t)f * k.cellW) * 4];
-            int x0 = k.cellW, y0 = k.cellH, x1 = 0, y1 = 0;
-            for (int y = 0; y < k.cellH; y++)
-                for (int x = 0; x < k.cellW; x++)
-                    if (c0[((size_t)y * sw + x) * 4 + 3]) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 1); y1 = std::max(y1, y + 1); }
-            if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 1; }
-            int cw = x1 - x0, ch = y1 - y0;
-            if (sx + cw > MAXW) { sx = 0; sy += rowH; rowH = 0; }
-            if (sy + ch > MAXH) { if (!flush()) return false; }
-            for (int y = 0; y < ch; y++)
-                memcpy(&sheet[((size_t)(sy + y) * MAXW + sx) * 4], c0 + ((size_t)(y0 + y) * sw + x0) * 4, (size_t)cw * 4);
-            OFrame o; o.a = (int)j.sheets.size(); o.x = sx; o.y = sy; o.w = cw; o.h = ch; o.hasP = true;
-            j.s.pivot(c, f, d, &o.px, &o.py);
-            o.px -= x0; o.py -= y0;
-            j.frames.push_back(o);
-            sx += cw; rowH = std::max(rowH, ch);
-            usedW = std::max(usedW, sx); usedH = std::max(usedH, sy + rowH);
+    bool r = true;
+    for (int d = 0; d < k.dirs && r; d++)
+        for (int f = 0; f < k.frames && r; f++) {
+            int px, py;
+            j.s.pivot(c, f, d, &px, &py);
+            r = pk.add(&k.strip[((size_t)d * k.cellH * sw + (size_t)f * k.cellW) * 4], sw, k.cellW, k.cellH, px, py, why);
         }
-    bool r = flush();
+    r = r && pk.flush(why);
     ft_spr_forget(j.s, c);
     return r;
 }
 
+/* one animation of a set: all its directions x frames into <base>/<anim>.png */
+bool pack_set_anim(Job& j, int a, std::string* why) {
+    j.firstOf[a] = (int)j.frames.size();
+    SheetPacker pk(j, j.base + "/" + file_safe(j.set.anims[a].first));
+    for (size_t d = 0; d < j.set.dirs.size(); d++)
+        for (int k = 0; k < j.set.anims[a].second; k++) {
+            std::vector<uint8_t> px; int w = 0, h = 0;
+            if (!decode(j.set.file(j.base, (int)d, a, k), px, &w, &h, why)) return false;
+            if (!pk.add(px.data(), w, w, h, j.setPX, j.setPY, why)) return false;
+        }
+    return pk.flush(why);
+}
+bool job_set(Job& j, const std::string& name, int px, int py) {
+    j.name = name; j.base = name;
+    j.set = g_sets[name]; j.isSet = true; j.setPX = px; j.setPY = py;
+    j.anims.clear(); j.colls.clear(); j.sheets.clear(); j.frames.clear(); j.firstOf.clear(); j.ci = 0;
+    for (size_t a = 0; a < j.set.anims.size(); a++) {
+        NAnim n; n.name = j.set.anims[a].first; n.coll = (int)a; n.loop = true;
+        for (int k = 0; k < j.set.anims[a].second; k++) { NStep st; st.frame = k; st.ms = j.set.anims[a].second > 1 ? 67 : 100; n.steps.push_back(st); }
+        j.anims.push_back(n); j.colls.push_back((int)a);
+    }
+    make_dirs(j.dir + "/" + j.base);
+    j.spr = true;
+    return true;
+}
+
 /* starts a sprite: data = its file's bytes, use = which animations (empty = all) */
 bool job_sprite(Job& j, const std::string& name, std::vector<uint8_t>&& data, const std::vector<bool>& use, const std::string& snd, std::string* why) {
-    j.spr = false;
+    j.spr = false; j.isSet = false;
     j.s = FtSpr();
     j.s.data = std::move(data);
     if (!ft_spr_open(j.s, why)) return false;
@@ -767,7 +891,14 @@ bool job_sprite(Job& j, const std::string& name, std::vector<uint8_t>&& data, co
         if (!on) continue;
         j.anims.push_back(convert(j.s, a));
         for (NStep& st : j.anims.back().steps)      /* "dzwiek" -> its file by FT's names */
-            for (NEvent& e : st.ev) if (e.name == "dzwiek" && e.file.empty()) e.file = sound_for(snd, a.name);
+            for (NEvent& e : st.ev) {
+                if (e.name == "dzwiek" && e.file.empty()) e.file = sound_for(snd, a.name);
+                /* steps: FT has <creature>walk / run.wav for some (dog, wolf, robots); others stay silent */
+                if ((e.name == "krok L" || e.name == "krok P") && e.file.empty()) {
+                    std::string f = sound_for(snd, a.name);
+                    if (f.size() > 4 && (f.compare(f.size() - 4, 4, "walk") == 0 || f.compare(f.size() - 3, 3, "run") == 0)) e.file = f;
+                }
+            }
         if (std::find(j.colls.begin(), j.colls.end(), a.coll) == j.colls.end()) j.colls.push_back(a.coll);
     }
     if (j.anims.empty()) { *why = name + ": nie wybrano zadnej animacji"; return false; }
@@ -778,6 +909,7 @@ bool job_sprite(Job& j, const std::string& name, std::vector<uint8_t>&& data, co
 bool job_sprite_end(Job& j, std::string* why) {
     std::vector<OAnim> out;
     for (const NAnim& n : j.anims) {
+        if (j.isSet) { out.push_back({ &n, (int)j.set.dirs.size(), j.set.anims[n.coll].second, j.firstOf[n.coll] }); continue; }
         const FtColl& k = j.s.colls[n.coll];
         out.push_back({ &n, k.dirs, k.frames, j.firstOf[n.coll] });
     }
@@ -791,7 +923,7 @@ bool job_sprite_end(Job& j, std::string* why) {
                     done.push_back(e.file);
                     sound_copy(e.file, to, &j.sounds);
                 }
-    bool r = write_asset_json(j.dir + "/" + j.base + ".json", source_of(j.name), j.sheets, j.frames, out, &j.s, why);
+    bool r = write_asset_json(j.dir + "/" + j.base + ".json", source_of(j.name), j.sheets, j.frames, out, j.isSet ? nullptr : &j.s, why);
     j.s = FtSpr();
     return r;
 }
@@ -814,8 +946,8 @@ void job_step() {
     while (SDL_GetTicks() - t0 < 25) {
         if (j.spr) {
             if (j.ci < j.colls.size()) {
-                j.what = j.name + ": " + j.s.colls[j.colls[j.ci]].name;
-                if (!pack_collection(j, j.colls[j.ci], &why)) { j.spr = false; j.bad++; j.last = why; j.doneItems++; continue; }
+                j.what = j.name + ": " + (j.isSet ? j.set.anims[j.colls[j.ci]].first : j.s.colls[j.colls[j.ci]].name);
+                if (!(j.isSet ? pack_set_anim(j, j.colls[j.ci], &why) : pack_collection(j, j.colls[j.ci], &why))) { j.spr = false; j.bad++; j.last = why; j.doneItems++; continue; }
                 j.ci++;
             } else {
                 if (job_sprite_end(j, &why)) j.ok++; else { j.bad++; j.last = why; }
@@ -828,6 +960,11 @@ void job_step() {
             g_status = "zapisano " + std::to_string(j.ok) + " do " + j.dir.substr(g_appDir.size() + 1);
             if (j.sounds) g_status += ", dzwiekow " + std::to_string(j.sounds) + " do zasoby/dzwieki";
             if (j.bad) g_status += ", bledow " + std::to_string(j.bad) + " (" + j.last + ")";
+            if (!g_editAfter.empty()) {
+                std::string why, e = g_editAfter;
+                g_editAfter.clear();
+                if (j.ok && exists(e) && !anim_edit_open(g_ren, e, &why)) g_status = why;
+            }
             return;
         }
         int i = j.queue.front();
@@ -842,6 +979,17 @@ void job_step() {
             else if (!file_bytes(name, data, &why)) { j.bad++; j.last = why; j.doneItems++; continue; }
             std::string snd = i == g_sel && g_isSpr ? std::string(g_sndPrefix) : sound_prefix_guess(base_of(name));
             if (!job_sprite(j, name, std::move(data), use, lower(snd), &why)) { j.bad++; j.last = why; j.doneItems++; }
+            continue;
+        }
+        if (g_ents[i].kind == K_SET) {
+            int x = 0, y = 0;
+            if (i == g_sel && g_hasPoint) { x = g_px0; y = g_py0; }       /* the point set by hand */
+            else {
+                std::vector<uint8_t> px; int w = 0, h = 0;
+                if (!decode(g_sets[name].file(name, 0, 0, 0), px, &w, &h, &why)) { j.bad++; j.last = why; j.doneItems++; continue; }
+                x = w / 2; y = h - w / 4 - 1;
+            }
+            job_set(j, name, x, y);
             continue;
         }
         if (g_ents[i].kind == K_IMAGE) {
@@ -869,12 +1017,17 @@ void job_ui(float h) {
 
 void export_shown() {
     if (g_projects.empty() || g_sel < 0 || g_job.on) return;
-    if (g_isSpr || g_ents[g_sel].kind == K_IMAGE) job_start({ g_sel });
+    if (g_isSpr || g_ents[g_sel].kind == K_IMAGE || g_ents[g_sel].kind == K_SET) job_start({ g_sel });
 }
 void export_folder() {
     if (g_projects.empty() || g_job.on) return;
     std::vector<int> e;
-    for (int i = 0; i < (int)g_ents.size(); i++) if (showable(g_ents[i].kind)) e.push_back(i);
+    std::map<std::string, bool> inSet;              /* the pictures of a set go only with the set */
+    for (auto& st : g_sets)
+        for (size_t d = 0; d < st.second.dirs.size(); d++)
+            for (size_t a = 0; a < st.second.anims.size(); a++)
+                for (int k = 0; k < st.second.anims[a].second; k++) inSet[st.second.file(st.first, (int)d, (int)a, k)] = true;
+    for (int i = 0; i < (int)g_ents.size(); i++) if (showable(g_ents[i].kind) && !(g_ents[i].kind == K_IMAGE && inSet.count(g_ents[i].name))) e.push_back(i);
     job_start(e);
 }
 
@@ -983,7 +1136,7 @@ bool console_do(int id, bool* open) {
         case H_EXPORT: export_shown(); break;
         case H_FOLDER: export_folder(); break;
         case H_PANEL: g_panel = g_panel == P_LIST ? P_PICTURE : P_LIST; g_pointMode = false; break;
-        case H_PROJECT: if (!g_projects.empty()) g_proj = (g_proj + 1) % (int)g_projects.size(); break;
+        case H_PROJECT: choose_project(g_proj + 1); break;
         case H_CLOSE: *open = false; break;
         case H_ZOOM: g_scale = g_scale >= 12 ? 1 : g_scale + 1; break;
         case H_POINT: if (g_tex) { g_pointMode = !g_pointMode; if (g_pointMode && !g_hasPoint) { g_hasPoint = true; g_px0 = g_w / 2; g_py0 = g_h / 2; } } break;
@@ -1075,10 +1228,11 @@ bool console_ui() {
         int go = -1;
         for (int i = 0; i < (int)g_ents.size(); i++) {
             const Ent& e = g_ents[i];
-            std::string l = e.kind == K_UP ? "\xe2\x86\x90 .. (wyżej)" : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" : e.name;
+            std::string l = e.kind == K_UP ? "\xe2\x86\x90 .. (wyżej)" : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" :
+                            e.kind == K_SET ? e.name + "  <" + std::to_string(g_sets[e.name].dirs.size()) + " kier.>" : e.name;
             ImGui::PushID(i);
             if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            else if (e.kind == K_SPRITE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
+            else if (e.kind == K_SPRITE || e.kind == K_SET) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
         else if (e.kind == K_ANIM) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.4f, 1));
             else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
             if (i == g_sel) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.24f, 0.36f, 0.56f, 1));
@@ -1185,7 +1339,9 @@ void assets_open(const std::string& appDir) {
             std::string all = std::string(",") + l + ",";
             for (size_t k = 0; k < g_nanims.size(); k++) g_use[k] = all.find("," + g_nanims[k].name + ",") != std::string::npos;
         }
-        if (getenv("MS_STUDIO_ZASOBY_PAL")) g_pal256 = true;  /* 256-color palette sheets */
+        if (getenv("MS_STUDIO_ZASOBY_PAL")) g_pal256 = true;
+        if (const char* pr = getenv("MS_STUDIO_ZASOBY_PROJ"))      /* the project for this run only (not remembered) */
+            for (size_t i = 0; i < g_projects.size(); i++) if (g_projects[i] == pr) g_proj = (int)i;  /* 256-color palette sheets */
         if (getenv("MS_STUDIO_ZASOBY_EXPORT")) { if (getenv("MS_STUDIO_ZASOBY_SEL")) export_shown(); else export_folder(); }
     }
     if (const char* a = getenv("MS_STUDIO_ANIM")) {          /* the animation editor at the start (screenshots) */
@@ -1199,6 +1355,22 @@ void assets_pad(int dx, int dy) {
     if (studio_compact()) return;       /* the console layout reads the pad itself (padui.h) */
     if (dx) next_image(dx);
     else if (dy) next_image(dy);
+}
+
+/* "Edytuj animacje" (the game's file is there) or "Eksportuj i edytuj" */
+void edit_button(float big) {
+    std::string js = export_dir() + "/" + base_of(g_ents[g_sel].name) + ".json";
+    ImGui::Spacing();
+    bool there = exists(js);
+    ImGui::BeginDisabled(g_job.on);
+    if (ImGui::Button(there ? "Edytuj animacje" : "Eksportuj i edytuj", ImVec2(-1, big))) {
+        std::string why;
+        if (there) { if (!anim_edit_open(g_ren, js, &why)) g_status = why; }
+        else { g_editAfter = js; export_shown(); }
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s\n%s", there ? "Edytor animacji, plik gry:" : "Najpierw eksport, potem edytor; plik gry:", js.substr(g_appDir.size() + 1).c_str());
 }
 
 bool assets_ui() {
@@ -1224,10 +1396,11 @@ bool assets_ui() {
     int go = -1;
     for (int i = 0; i < (int)g_ents.size(); i++) {
         const Ent& e = g_ents[i];
-        std::string l = e.kind == K_UP ? "\xe2\x86\x90 .." : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" : e.name;
+        std::string l = e.kind == K_UP ? "\xe2\x86\x90 .." : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" :
+                            e.kind == K_SET ? e.name + "  <" + std::to_string(g_sets[e.name].dirs.size()) + " kier.>" : e.name;
         ImGui::PushID(i);
         if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        else if (e.kind == K_SPRITE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
+        else if (e.kind == K_SPRITE || e.kind == K_SET) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
         else if (e.kind == K_ANIM) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.4f, 1));
         else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
         if (ImGui::Selectable(l.c_str(), i == g_sel, 0, ImVec2(0, fs * 1.5f)) && e.kind != K_OTHER) go = i;
@@ -1254,6 +1427,12 @@ bool assets_ui() {
         if (g_isSpr) {
             ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
             ImGui::TextDisabled("%s", sprite_line().c_str());
+        } else if (g_tex && g_ents[g_sel].kind == K_SET) {
+            const SetInfo& si = g_sets[g_ents[g_sel].name];
+            std::string an;
+            for (auto& a : si.anims) an += (an.empty() ? "" : ", ") + a.first + " " + std::to_string(a.second);
+            ImGui::Text("%s  (zestaw: %d kier., %s)", g_ents[g_sel].name.c_str(), (int)si.dirs.size(), an.c_str());
+            ImGui::TextDisabled("punkt %d, %d dla wszystkich klatek (stuknij obrazek, by zmienic)", g_px0, g_py0);
         } else if (g_tex) {
             ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
             if (g_hasPoint) ImGui::TextDisabled("punkt %d, %d (stuknij obrazek, by zmienic)", g_px0, g_py0);
@@ -1269,12 +1448,21 @@ bool assets_ui() {
     ImGui::BeginChild("zasoby_pasek", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
     if (g_projects.empty()) ImGui::TextWrapped("Brak projektu gry (folder z Program.cs) - nie ma dokad eksportowac.");
     else {
-        ImGui::TextDisabled("do projektu:");
-        if (ImGui::Button(g_projects[g_proj].c_str(), ImVec2(-1, big))) g_proj = (g_proj + 1) % (int)g_projects.size();
+        /* where to: the game's project and its folder (zasoby/<the source folder>/) */
+        ImGui::TextDisabled("Eksportuj do projektu:");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##projekt", g_projects[g_proj].c_str())) {
+            for (int i = 0; i < (int)g_projects.size(); i++) if (ImGui::Selectable(g_projects[i].c_str(), i == g_proj)) choose_project(i);
+            ImGui::EndCombo();
+        }
+        ImGui::PushTextWrapPos();
+        ImGui::TextDisabled("do folderu %s/", export_dir().substr(g_appDir.size() + 1 + g_projects[g_proj].size() + 1).c_str());
+        ImGui::PopTextWrapPos();
         ImGui::Spacing();
         ImGui::BeginDisabled(!g_tex || g_job.on);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.22f, 1));
-        if (ImGui::Button("Eksportuj", ImVec2(-1, big))) export_shown();
+        std::string ex = "Eksportuj \xe2\x86\x92 " + g_projects[g_proj];
+        if (ImGui::Button(ex.c_str(), ImVec2(-1, big))) export_shown();
         ImGui::PopStyleColor();
         ImGui::EndDisabled();
         bool anyImg = false;
@@ -1310,17 +1498,9 @@ bool assets_ui() {
                 ImGui::SetTooltip("%s\nplikow %s*.wav: %d\n(zdarzenie \"dzwiek\" dostaje <ten tekst><akcja>, np. attack)",
                                   g_sndDir.empty() ? "nie ma folderu z dzwiekami FT" : g_sndDir.substr(g_appDir.size() + 1).c_str(), pre.c_str(), n);
             }
-            std::string js = export_dir() + "/" + base_of(g_ents[g_sel].name) + ".json";
-            struct stat st;
-            ImGui::Spacing();
-            ImGui::BeginDisabled(stat(js.c_str(), &st) != 0 || g_job.on);
-            if (ImGui::Button(stat(js.c_str(), &st) == 0 ? "Edytuj animacje" : "Edytuj (po eksporcie)", ImVec2(-1, big))) { std::string why; if (!anim_edit_open(g_ren, js, &why)) g_status = why; }
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                if (stat(js.c_str(), &st) == 0) ImGui::SetTooltip("Otwiera w edytorze animacji plik gry:\n%s", js.substr(g_appDir.size() + 1).c_str());
-                else ImGui::SetTooltip("Edytor zmienia plik gry, nie oryginal z FT.\nTen sprajt nie jest jeszcze w grze - kliknij najpierw Eksportuj,\npowstanie %s", js.substr(g_appDir.size() + 1).c_str());
-            }
+            edit_button(big);
         } else {
+            if (g_sel >= 0 && g_ents[g_sel].kind == K_SET) edit_button(big);
             ImGui::BeginDisabled(!g_hasPoint);
             if (ImGui::Button("Bez punktu", ImVec2(-1, big))) g_hasPoint = false;
             ImGui::EndDisabled();

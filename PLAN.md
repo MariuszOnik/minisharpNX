@@ -340,6 +340,15 @@ Na konsoli niesprawdzone (nie wgrane).
    do `zasoby/dzwieki/` (Zasoby PC: pole „dzwieki stwora” do poprawki ręcznej). Edytor: lista dźwięków projektu + ▶,
    podgląd gra dźwięki kroków. Gra: `Dzwieki.Zagraj` (Animacja.cs), `NaZdarzenie(AnimZdarzenie)`; test `Pokaz`: co 6 s
    atak → „dzwiek: deathclawattack”, „trafienie”, potem chód.
+   **Eksport do projektu [x]**: na górze paska „Eksportuj do projektu:” (lista, zapamiętana w `<appDir>/zasoby.cfg`)
+   + folder docelowy; przycisk „Eksportuj → <projekt>”; „Eksportuj i edytuj”, gdy pliku gry jeszcze nie ma.
+   `MS_STUDIO_ZASOBY_PROJ` = projekt tylko na ten przebieg (testy). Drzwi FT: Opening/Closing → `<przedrostek>open/close`
+   (jailcelldoor → jailcell), kroki → `<stwór>walk/run`, gdy FT taki ma (szpon nie ma).
+   **Kenney [x]**: `Keny grafiki/` (w .gitignore) → `build/studio_home/Kenney` (junction). Zestawy w Zasobach:
+   `<nazwa>_N/E/S/W.png` (4 kier., „Obiekt”) i `<nazwa>_<0-7>_<Anim><klatka>.png` (Human: 8 kier., Idle/Pickup/Run) →
+   jeden zasób w formacie neutralnym; punkt wspólny = środek rombu szerokości obrazka u dołu (256×512 → 128, 447).
+   Wspólny `SheetPacker` (FT i zestawy). Test w grze: `Pokaz` – ludzik Kenney (Skala 0.3) biega obok gracza (piwnica).
+   `Stwor.Nowy`: ciało od razu na miejscu (MoveTo z (0,0,0) zatrzymywał się na przeszkodzie).
    **UI PC [x]**: kolumny Zasobów i edytora z przeciąganą granicą (`gui/splitter.h`); na PC styl pod mysz (bez
    ScaleAllSizes 1.4, cienkie paski) i okno 90% pulpitu; konsola bez zmian. Rozmiar liter: Menu → A−/A+ (studio.cfg).
    **Paleta 256 [x]**: opcja eksportu (median cut + k-means, PNG z paletą `lib_png_encode_indexed`), szpon 4,6 → 1,3 MB.

@@ -23,3 +23,6 @@ sdk/examples/MapaFT/mission*/
 *.mis
 *.bos
 sdk/examples/EksportFT/FT/
+
+# paczki Kenney (CC0) - lokalnie, 126 MB; studio widzi je przez build/studio_home/Kenney (junction)
+Keny grafiki/

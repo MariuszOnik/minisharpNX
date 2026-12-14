@@ -131,6 +131,7 @@ class OdtwarzaczAnim
     public AnimZasob Zasob;
     public AnimOpis Anim;
     public bool Koniec;                     // animacja bez petli doszla do ostatniego kroku
+    public float Skala = 1;                 // Kenney rysuje pole 256 px szerokie, FT duzo mniejsze
     public Action<AnimZdarzenie> NaZdarzenie;   // zdarzenie z kroku, ktory sie wlasnie zaczal (dzwiek z Plik gra sam)
     int krok;
     float czas;                             // ms w biezacym kroku
@@ -178,7 +179,7 @@ class OdtwarzaczAnim
         if (Anim == null) return;
         int d = ((kierunek % Anim.Kierunki) + Anim.Kierunki) % Anim.Kierunki;
         Vector2 p = w.ToScreen(x, y, z);
-        Zasob.Rysuj(Anim.Pierwsza + d * Anim.Ramek + Anim.Kroki[krok].Klatka, p.x, p.y, w.Zoom);
+        Zasob.Rysuj(Anim.Pierwsza + d * Anim.Ramek + Anim.Kroki[krok].Klatka, p.x, p.y, w.Zoom * Skala);
     }
 }
 
@@ -197,9 +198,9 @@ class Stwor : MapObject
         o.Odt = new OdtwarzaczAnim(z);
         if (z.Plik.Pudlo != null) { o.bx = z.Plik.Pudlo.X; o.by = z.Plik.Pudlo.Y; o.bz = z.Plik.Pudlo.Z; }
         o.X = x; o.Y = y; o.Z = zz;
-        o.Body = mapa.Swiat.Add(0, 0, 0, o.bx - 0.4f, o.bz - 0.4f, o.by, true);
+        // cialo od razu na miejscu (MoveTo z (0,0,0) zatrzymuje sie na pierwszej przeszkodzie po drodze)
+        o.Body = mapa.Swiat.Add(x + 0.2f, y + 0.2f, zz + 1.05f, o.bx - 0.4f, o.bz - 0.4f, o.by, true);
         o.Body.Tag = o;
-        o.Body.MoveTo(x + 0.2f, y + 0.2f, zz + 1.05f);  // jak Postac
         return o;
     }
 

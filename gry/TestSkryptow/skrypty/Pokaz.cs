@@ -2,12 +2,13 @@
 // Na mapie "sala" stawia szpona smierci, ktory chodzi w miejscu i co 2 s obraca sie o 45 stopni,
 // a co 6 s atakuje (StandAttackUnarmedOne) - zdarzenie "dzwiek" z Plik gra zasoby/dzwieki/deathclawattack<N>.wav.
 // Zdarzenia przypiete do klatek (krok L / krok P / dzwiek) ida do dziennika (X) i na dol ekranu.
+// Obok ludzik z paczki Kenney (zestaw Human_<kier>_<Anim><klatka>.png -> zasoby/Human): biegnie w miejscu i sie obraca.
 using IsoMapa;
 
 class Pokaz : GameScript
 {
     const string Plik = "zasoby/critters/deathclaw";
-    Stwor stwor;
+    Stwor stwor, ludzik;
     float obrot, atak;
     int kroki;
 
@@ -25,6 +26,13 @@ class Pokaz : GameScript
             Game.Say("Szpon: " + n + "  (zdarzen: " + kroki + ")", 1);
         };
         if (!stwor.Odt.Graj("StandWalk")) Game.Warn("Pokaz: brak animacji StandWalk");
+        AnimZasob k = AnimZasob.Wczytaj("zasoby/Human/Human");
+        if (k != null)
+        {
+            ludzik = Stwor.Nowy(Game.Map, k, 10, 8, 1);
+            ludzik.Odt.Skala = 0.3f;
+            ludzik.Odt.Graj("Run");
+        }
     }
 
     public override void Update()
@@ -32,7 +40,8 @@ class Pokaz : GameScript
         if (stwor == null || stwor.Map != Game.Map) return;
         stwor.Update();
         obrot += Time.Delta();
-        if (obrot >= 2) { obrot = 0; stwor.Kierunek = (stwor.Kierunek + 1) % 8; }
+        if (obrot >= 2) { obrot = 0; stwor.Kierunek = (stwor.Kierunek + 1) % 8; if (ludzik != null) ludzik.Kierunek = (ludzik.Kierunek + 1) % 8; }
+        if (ludzik != null) ludzik.Update();
         atak += Time.Delta();
         if (atak >= 6) { atak = 0; stwor.Odt.Graj("StandAttackUnarmedOne"); }
         else if (stwor.Odt.Koniec) stwor.Odt.Graj("StandWalk");     // po ataku z powrotem chod
