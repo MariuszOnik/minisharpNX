@@ -30,9 +30,10 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
    astronautA`), a do gry trafia dopiero przez „Dodaj do projektu”. Dziś (przed krokiem 1) Studio 3D ma pole
    „Projekt / Folder” – w kroku 1 zastępuje je wybór miejsca w Bibliotece. Ponowne wypalenie nadpisuje zasób
    w Bibliotece (to jego źródło), a kopie w projektach zostają nietknięte, dopóki ktoś nie wybierze „Przywróć
-   z Biblioteki”. Świat iso i wygląd bierze z **profilu stylu** (`studio3d/style/*.json`), a nie z projektu; zasób
-   zapisuje nazwę profilu (`"Styl"`), a Ustawienia projektu wskazują, który profil pasuje do gry (ostrzeżenie przy
-   „Dodaj do projektu”, gdy profil zasobu jest inny niż profil projektu). Studio 3D czeka na krok 1.
+   z Biblioteki”. **Parametry świata iso (Kafel, Proporcja, Kąt, JednostkaZ, px/m) edytuje się w samym Studiu 3D**
+   (pola w panelu „Profil stylu”, zapis w `studio3d/style/*.json` – już są), nie w Ustawieniach projektu
+   (Maniek 2026-12-14). **Prace nad Studiem 3D zawieszone do czasu przebudowy Studia na wzór Unity**
+   (wracają po kroku 1).
 
 ---
 
@@ -66,9 +67,9 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
 4. **Inspektor czyta publiczne pola skryptu** (`public string cel; public float zasieg = 6;`) przez refleksję
    kompilatora i zapisuje wartości w scenie – zamiast ręcznych „właściwości”. Typy na start: liczby, tekst, bool,
    enum, odwołanie do obiektu sceny (lista nazw), zdarzenie/zmienna (lista z ustawień projektu).
-5. **Ustawienia projektu** (jedno okno): scena startowa, świat iso (Kafel, Proporcja, Kąt, JednostkaZ – jak
-   `IsoWorld`), zdarzenia i zmienne gry, profil stylu Studia 3D, **zmienne globalne** przeżywające zmianę sceny
-   (gracz, ekwipunek).
+5. **Ustawienia projektu** (jedno okno): scena startowa, świat iso gry (Kafel, Proporcja, Kąt, JednostkaZ – jak
+   `IsoWorld`), zdarzenia i zmienne gry, **zmienne globalne** przeżywające zmianę sceny (gracz, ekwipunek).
+   (Studio 3D ma własne pola świata iso – decyzja 8.)
 6. **Precyzja układania** (z dokumentu Mańka `docs/hej musimy przemyslec na nowo edytor map…docx`): strzałki/D-pad
    po **osiach iso**, przyciąganie do siatki **dopasowanej do pudełka** wybranego kafla, **warstwy wysokości** (krok
    ustawiany, np. 10 jednostek) z ukrywaniem tego, co powyżej/poniżej, **pudełka nie mogą się przecinać**, rysowanie
