@@ -7,3 +7,5 @@ zapis/
 *.bak
 # pisze edytor map przy każdym „Graj”
 start.json
+# eksport z przegladarki Zasoby (grafika FT - prywatna)
+zasoby/

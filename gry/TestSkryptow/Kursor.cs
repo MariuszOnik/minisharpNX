@@ -1,16 +1,39 @@
 // Kursor gry: CALY wyglad tego, co widac pod kursorem. Obiekt mowi tylko CO (Description = napis, CursorIcon = nazwa ikony),
 // tu sie decyduje JAK: jakie ikony, czy napis, gdzie. Zmiana stylu calej gry = zmiana tylko tego pliku.
-// Ikony sa narysowane kreskami; potem mozna je podmienic na obrazki (jedna tabela nazw tutaj).
+// Ikony sa narysowane kreskami albo (styl 3) sa to kursory FT wyeksportowane w Studiu (Menu -> Zasoby) do zasoby/cursor/.
 using IsoMapa;
+using System.IO;
 
 static class Kursor
 {
-    public static int Styl;                 // 0 = ikona + napis, 1 = sama ikona, 2 = sam napis (B przelacza, zeby porownac)
-    public static string[] Style = { "ikona + napis", "sama ikona", "sam napis" };
+    // 0 = ikona + napis, 1 = sama ikona, 2 = sam napis, 3 = kursor z obrazkow + napis (B przelacza, zeby porownac)
+    public static int Styl = File.Exists("zasoby/cursor/normal.png") ? 3 : 0;
+    public static string[] Style = { "ikona + napis", "sama ikona", "sam napis", "kursory FT + napis" };
+    public static string Folder = "zasoby/cursor/";
+    public static float Skala = 2;
 
-    // o = obiekt pod kursorem (albo null), (x, y) = czubek kursora
-    public static void Rysuj(MapObject o, float x, float y)
+    // styl 3 rysuje caly wskaznik sam (gra nie rysuje wtedy krzyzyka galki)
+    public static bool WlasnyWskaznik => Styl == 3;
+
+    // ikona z obiektu -> obrazek kursora (pliki z zasoby/cursor/; brak pliku = "normal")
+    static string Obrazek(string ikona)
     {
+        switch (ikona)
+        {
+            case "use": return "use";
+            case "look": return "select";
+            case "talk": return "speech";
+            case "door": return "use";
+            case "locked": return "useCancel";
+            case "go": return "climbDown";
+        }
+        return "normal";
+    }
+
+    // o = obiekt pod kursorem (albo null), (x, y) = czubek kursora, jest = kursor jest na ekranie (mysz albo galka)
+    public static void Rysuj(MapObject o, float x, float y, bool jest)
+    {
+        if (Styl == 3) { RysujObrazki(o, x, y, jest); return; }
         if (o == null) return;
         string ikona = o.CursorIcon() ?? "";
         string opis = o.Description();
@@ -27,6 +50,21 @@ static class Kursor
         float sz = Gfx.TextWidth(opis, 22) + 20;
         float tx = zIkona ? cx + 24 : x + 18, ty = zIkona ? cy - 17 : y - 44;
         tx = Mathf.Min(tx, Gfx.Width() - sz - 4); ty = Mathf.Max(ty, 4);
+        Gfx.Alpha(0.75f); Gfx.Rect(tx, ty, sz, 34, Color.Black); Gfx.Alpha(1);
+        Gfx.Text(tx + 10, ty + 5, opis, Color.White, 22);
+    }
+
+    static void RysujObrazki(MapObject o, float x, float y, bool jest)
+    {
+        if (!jest) return;
+        Zasob z = Zasob.Wez(Folder + Obrazek(o == null ? "" : o.CursorIcon() ?? ""));
+        if (z == null) z = Zasob.Wez(Folder + "normal");
+        if (z != null) z.Rysuj(x, y, Skala);
+        if (o == null) return;
+        string opis = o.Description();
+        if (opis == null || opis == "") opis = o.Script;
+        float sz = Gfx.TextWidth(opis, 22) + 20;
+        float tx = Mathf.Min(x + 30, Gfx.Width() - sz - 4), ty = Mathf.Max(y + 14, 4);
         Gfx.Alpha(0.75f); Gfx.Rect(tx, ty, sz, 34, Color.Black); Gfx.Alpha(1);
         Gfx.Text(tx + 10, ty + 5, opis, Color.White, 22);
     }

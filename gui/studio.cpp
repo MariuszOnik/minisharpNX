@@ -17,6 +17,7 @@
 #include "http.h"
 #include "studio_iso.h"
 #include "studio_map.h"
+#include "studio_assets.h"
 #include "studio_ai.h"
 #include "json_mini.h"
 #include <cfloat>
@@ -598,6 +599,7 @@ void insert_text(const char* s) {   /* through the clipboard: the editor has no 
 Osk g_osk;
 bool g_help;
 bool g_isoScreen;                       /* Menu -> Sprajty iso (studio_iso.cpp) */
+bool g_assetsScreen;                    /* Menu -> Zasoby (studio_assets.cpp) */
 bool g_aiScreen;                        /* Menu -> Asystent AI (studio_ai.cpp) */
 std::string g_aiModel;                  /* ai.model in studio.cfg; "" = the default */
 bool g_menuScreen;                      /* Menu over the whole screen (actions and files) */
@@ -721,6 +723,7 @@ void osk_events() {
             continue;
         }
         if (g_mapScreen) { if (e.kind == OSK_MOVE) map_editor_pad(e.dx, e.dy); continue; }
+        if (g_assetsScreen) { if (e.kind == OSK_MOVE) assets_pad(e.dx, e.dy); continue; }
         if (g_isoScreen) {          /* the on-screen keyboard types into the number field being edited */
             ImGuiIO& io = ImGui::GetIO();
             if (!io.WantTextInput) { if (e.kind == OSK_MOVE) iso_editor_pad(e.dx, e.dy); continue; }
@@ -936,22 +939,26 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     if (T("Zaznacz wszystko")) { g_ed.SelectAll(); done(); }
     if (T(g_showOut ? "Schowaj konsol\xc4\x99" : "Konsola")) { g_showOut = !g_showOut; done(); }
     if (T(g_osk.visible ? "Schowaj klawiatur\xc4\x99" : "Klawiatura")) { g_osk.visible = !g_osk.visible; if (g_osk.visible) g_showOut = false; done(); }
-    if (T("Pomoc")) { g_help = true; g_aiScreen = g_isoScreen = g_padScreen = g_mapScreen = false; done(); }
-    if (T("Asystent AI")) { g_aiScreen = true; g_isoScreen = g_help = g_padScreen = g_mapScreen = false; done(); }
+    if (T("Pomoc")) { g_help = true; g_aiScreen = g_isoScreen = g_padScreen = g_mapScreen = g_assetsScreen = false; done(); }
+    if (T("Asystent AI")) { g_aiScreen = true; g_isoScreen = g_help = g_padScreen = g_mapScreen = g_assetsScreen = false; done(); }
     std::string zl = std::string("A\xe2\x88\x92 ") + Z_LABELS[g_zoomOf], zp = std::string("A+ ") + Z_LABELS[g_zoomOf];
     if (T(zl.c_str())) zoom_by(-2);             /* stays open: the size is seen at once in the status */
     if (T(zp.c_str())) zoom_by(2);
-    if (T("Przyciski pada")) { g_padScreen = true; g_help = g_aiScreen = g_isoScreen = g_mapScreen = false; done(); }
+    if (T("Przyciski pada")) { g_padScreen = true; g_help = g_aiScreen = g_isoScreen = g_mapScreen = g_assetsScreen = false; done(); }
     if (T("Sprajty iso")) {     /* the boxes of isometric sprites, in the folder of the open file */
         std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
         iso_editor_open(d, g_cfg->appDir);
-        g_isoScreen = true; g_help = g_padScreen = g_aiScreen = g_mapScreen = false; done();
+        g_isoScreen = true; g_help = g_padScreen = g_aiScreen = g_mapScreen = g_assetsScreen = false; done();
+    }
+    if (T("Zasoby")) {          /* the asset browser: FT's archives and pictures -> PNG + JSON of a project */
+        assets_open(g_cfg->appDir);
+        g_assetsScreen = true; g_isoScreen = g_help = g_padScreen = g_aiScreen = g_mapScreen = false; done();
     }
     if (T("Edytor mapy")) {     /* the map of the open file's folder, or the first one found */
         std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
         if (d.size() > 8 && d.compare(d.size() - 8, 8, "/skrypty") == 0) d.resize(d.size() - 8);    /* a map's script: its map */
         if (!g_mapBack) map_editor_open(d, g_cfg->appDir);
-        g_mapScreen = true; g_isoScreen = g_help = g_padScreen = g_aiScreen = false; done();
+        g_mapScreen = true; g_isoScreen = g_help = g_padScreen = g_aiScreen = g_assetsScreen = false; done();
     }
     if (g_cfg->askText && T("Klaw. systemowa")) {
         done();
@@ -999,8 +1006,8 @@ void top_line() {
     bool newOut = !g_showOut && g_out.size() != g_outSeen;
     if (B(newOut ? "Konsola \xe2\x80\xa2" : "Konsola", g_showOut ? 1 : 0)) g_showOut = !g_showOut;
     if (g_lastError && !running() && B("AI: b\xc5\x82\xc4\x85" "d")) { g_aiScreen = true; g_help = false; ai_fix_error(); }
-    if (g_aiScreen || g_help || g_isoScreen || g_padScreen || g_mapScreen) {
-        if (B("\xe2\x86\x90 Kod")) g_aiScreen = g_help = g_isoScreen = g_padScreen = g_mapScreen = false;
+    if (g_aiScreen || g_help || g_isoScreen || g_padScreen || g_mapScreen || g_assetsScreen) {
+        if (B("\xe2\x86\x90 Kod")) g_aiScreen = g_help = g_isoScreen = g_padScreen = g_mapScreen = g_assetsScreen = false;
     } else if (g_mapBack && B("\xe2\x86\x90 Mapa")) g_mapScreen = true;
     ImGui::SameLine();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (bh - fs) * 0.5f);
@@ -1038,13 +1045,17 @@ bool frame_ui() {
             ImGui::EndChild();
         } else if (g_mapScreen) {
             ImGui::BeginChild("mapa_box", ImVec2(0, mainH));
-            if (!map_editor_ui(g_cfg->askText)) g_mapScreen = false;
+            if (!map_editor_ui(g_cfg->askText)) g_mapScreen = g_assetsScreen = false;
             std::string play;
-            if (map_editor_code_request(&play)) { open_file(play); g_mapScreen = false; g_mapBack = true; g_showOut = false; }
+            if (map_editor_code_request(&play)) { open_file(play); g_mapScreen = g_assetsScreen = false; g_mapBack = true; g_showOut = false; }
             if (map_editor_play_request(&play)) {
                 if (g_path.find("/skrypty/") != std::string::npos && modified()) save();   /* the map's script: as Run does */
                 run_file(play);             /* "Graj": Stop comes back to this screen */
             }
+            ImGui::EndChild();
+        } else if (g_assetsScreen) {
+            ImGui::BeginChild("zasoby_box", ImVec2(0, mainH));
+            if (!assets_ui()) g_assetsScreen = false;
             ImGui::EndChild();
         } else if (g_isoScreen) {
             ImGui::BeginChild("iso_box", ImVec2(0, mainH));
@@ -1254,6 +1265,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     game_init(ren);                     /* Gfx draws on the game screen (studio_game.cpp) */
     gui_init(cfg->askText);             /* Gui.* of programs (studio_gui.cpp) */
     iso_editor_init(ren);
+    assets_init(ren);
     map_editor_init(ren);
     ai_setup();
 #ifdef __SWITCH__
@@ -1278,6 +1290,7 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             if (const char* d = getenv("MS_STUDIO_AI_DEMO")) { ai_demo(); g_osk.visible = strcmp(d, "2") != 0; }   /* 2 = without the keyboard */
         }
         if (v == "mapa") { map_editor_open(getenv("MS_STUDIO_MAP") ? getenv("MS_STUDIO_MAP") : cfg->appDir, cfg->appDir); g_mapScreen = true; }
+        if (v == "zasoby") { assets_open(cfg->appDir); g_assetsScreen = true; }
         if (v == "iso") { iso_editor_open(getenv("MS_STUDIO_ISO") ? getenv("MS_STUDIO_ISO") : cfg->appDir, cfg->appDir); g_isoScreen = true; }
     }
     {   /* start with main.cs when it is there */

@@ -276,7 +276,7 @@ class Program
         if (Input.Pressed(Btn.R)) mapa.Zoom(Mathf.Clamp(w.Zoom * 1.25f, 0.1f, 6), Gfx.Width() / 2, Gfx.Height() / 2);
         if (Input.Pressed(Btn.Start)) pomoc = !pomoc;
         if (Input.Pressed(Btn.X)) dziennik = !dziennik;
-        if (Input.Pressed(Btn.B)) { Kursor.Styl = (Kursor.Styl + 1) % 3; Game.Say("Kursor: " + Kursor.Style[Kursor.Styl], 2); }
+        if (Input.Pressed(Btn.B)) { Kursor.Styl = (Kursor.Styl + 1) % Kursor.Style.Length; Game.Say("Kursor: " + Kursor.Style[Kursor.Styl], 2); }
         if (celCzas > 0) celCzas -= Time.Delta();
         if (Game.TextTime > 0) Game.TextTime -= Time.Delta();
         if (Game.WarningTime > 0) Game.WarningTime -= Time.Delta();
@@ -348,12 +348,12 @@ class Program
     // krzyzyk galki; opis i ikona obiektu pod kursorem: Kursor.cs
     static void RysujKursor()
     {
-        if (kurCzas > 0 && !Input.HasMouse())       // krzyzyk galki (mysz ma swoj kursor)
+        if (kurCzas > 0 && !Input.HasMouse() && !Kursor.WlasnyWskaznik)    // krzyzyk galki (mysz ma swoj kursor)
         {
             Gfx.Line(kurX - 14, kurY, kurX - 4, kurY, Color.White, 3); Gfx.Line(kurX + 4, kurY, kurX + 14, kurY, Color.White, 3);
             Gfx.Line(kurX, kurY - 14, kurX, kurY - 4, Color.White, 3); Gfx.Line(kurX, kurY + 4, kurX, kurY + 14, Color.White, 3);
         }
-        Kursor.Rysuj(mapa.Hovered, kurX, kurY);     // co pokazac, mowi obiekt; jak, decyduje Kursor.cs
+        Kursor.Rysuj(mapa.Hovered, kurX, kurY, kursor);     // co pokazac, mowi obiekt; jak, decyduje Kursor.cs
     }
 
     static void Napis(string t, float y, int tlo)

@@ -280,6 +280,32 @@ Kolejność propozycji (od najbardziej potrzebnych do gier i nauki):
 
 ## Następny krok
 
+**STAN 2026-12-14 (tu zacząć następną sesję) – ZASADA: rozwijamy STUDIO (narzędzia), gry iso to tylko poligon.**
+Decyzja Mańka 2026-12-14: projekt się rozjeżdżał (studio / gra iso / Gra3D). Odtąd MiniSharpNX = studio i narzędzia;
+**każda nowa opcja studia musi mieć test w grze iso** (TestSkryptow). Testy na grafice FT (prywatnie) **i** na darmowych
+paczkach Kenney CC0 (isometric-miniature-dungeon, isometric-miniature-prototype – Maniek pobiera zipy do
+`D:\Programowanie\assets\kenney\`, bo strona daje link dopiero skryptem; CC0 = wolno do repo i przykładów).
+Zrobione dziś: **przeglądarka zasobów [x]** (`gui/studio_assets.cpp`, Menu → „Zasoby”): foldery, archiwa `.bos`/`.zip`
+(spis ZIP + inflate ze stb), obrazki `.zar` (FT, własna paleta) i `.png`, podgląd na szachownicy z powiększeniem, stuknięcie =
+punkt (czubek kursora; z FT `gui/cursors.cfg` od razu), „Eksportuj” / „Cały folder” → **format neutralny**
+`<projekt>/zasoby/<folder źródła>/<nazwa>.png + .json {"Zrodlo","W","H","Punkt":{"X","Y"}}`. Na PC `gui_0.bos` skopiowane do
+`build/studio_home/FT/` (jak na karcie; na konsolę trzeba je wgrać do `FT/`, 13,8 MB – zapytać). Zrzuty: `MS_STUDIO_SCREEN=zasoby`,
+`MS_STUDIO_ZASOBY="FT|gui_0.bos|gui/cursor/"`, `MS_STUDIO_ZASOBY_SEL=use.zar`, `MS_STUDIO_ZASOBY_EXPORT=1` (cały folder).
+Test w grze [x]: TestSkryptow `Zasob.cs` (czyta format neutralny, `Zasob.Wez("zasoby/cursor/use")`, `Rysuj` w punkcie) i
+`Kursor.cs` styl 3 „kursory FT + napis” (domyślny, gdy są pliki; tabela ikona → plik; B przełącza style). `zasoby/` w .gitignore.
+Na konsoli niesprawdzone (nie wgrane).
+**Kolejność dalej (ustalona z Mańkiem 2026-12-14):**
+1. **Nowe UI studia na konsoli** (zgoda Mańka): pad najpierw, dotyk pomocniczo (nawigacja ImGui padem z ramką), **jeden
+   panel naraz** (L/R przełącza: lista ↔ obrazek ↔ przyciski), akcje pod przyciskami (X eksport, Y punkt…) z paskiem
+   podpowiedzi na dole; PC zostaje jak jest. Najpierw w „Zasoby”, potem edytor map i reszta.
+2. Dokończyć import: `.spr` w przeglądarce (animacje, kierunki), reszta GUI FT (okna `gui/back`, przyciski `gui/btn` Up/Dn),
+   PNG w archiwum, paczki Kenney.
+3. **Edytor animacji** (dla wszystkich zasobów, nie tylko FT): klatki, **linia czasu**, **zdarzenia przypięte do klatki jak w
+   Unity** (krok, strzał, dźwięk…), zapis w formacie neutralnym; test: animowany obiekt w TestSkryptow.
+4. Potem `lib/UI` (skórki z wyeksportowanych okien/przycisków) i okno ekwipunku.
+Niezacommitowane zmiany Mańka (nie ruszane): `skrypty/Automat.cs`, `Skrypty.cs`, mapa `sala`, `edytor.Pomysly.md` (pomysł:
+edytor map – D-pad po osiach iso, przyciąganie do pudełka sprajta). Automat się kompiluje (gra startuje).
+
 **STAN 2026-12-13 wieczór (tu zacząć następną sesję) – API skryptów po angielsku, zdarzenia, kursor, gry/TestSkryptow.**
 - **Decyzja użytkownika: nazwy API skryptów po angielsku** (komentarze i napisy w grze dalej po polsku). Zmienione:
   `IsoObiekt` → `MapObject`, `SkryptGlobalny` → `GameScript` (+ `Draw()`), `PoUzyciu/Dotkniety/PoPodejsciu/PoOdejsciu/
