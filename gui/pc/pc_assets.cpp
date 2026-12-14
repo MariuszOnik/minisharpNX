@@ -8,6 +8,7 @@
 #include "pc_assets.h"
 #include "pc_files.h"
 #include "json_mini.h"
+#include "pc_open.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <map>
@@ -328,6 +329,7 @@ std::string g_msg; bool g_msgErr;
 struct Copy { std::string from, to; };
 std::vector<Copy> g_plan; std::vector<std::string> g_conflicts;
 std::string g_text; const JVal* g_selJson;     /* podgląd tekstu / pól JSON */
+long long g_textTime; Uint32 g_textCheck;       /* plik zmieniony w VS Code: podgląd czyta go od nowa */
 std::string g_stateFor;                 /* Przywróć: stan sprawdzony dla zasobu */
 bool g_askOverwrite;                    /* otwórz pytanie „Nadpisać pliki?” */
 
@@ -356,6 +358,7 @@ void select_item(const Item& a, bool lib) {
     if (a.kind == K_SCRIPT || a.kind == K_TEXT || (e == ".json" && file_size(a.path) < 512 * 1024)) {
         g_text = read_file(a.path);
         if (g_text.size() > 200000) g_text = g_text.substr(0, 200000) + "\n…(ucięte)";
+        g_textTime = file_mtime(a.path);
     }
 }
 
@@ -397,11 +400,18 @@ void show_in_explorer(const std::string& p) {
     for (auto& c : d) if (c == '\\') c = '/';
     SDL_OpenURL(("file:///" + d).c_str());
 }
+/* skrypt projektu w edytorze kodu (VS Code), do kroku 6 */
+void edit_script(const std::string& path) {
+    std::string how;
+    if (pc_open_code(path, g_proj.empty() ? dir_of(path) : g_proj, &how)) { g_msg = "otwarto w " + how + ": " + name_of(path) + " – zapisz tam, ▶ Graj / Eksportuj biorą plik z dysku"; g_msgErr = false; }
+    else { g_msg = "nie otworzył " + path; g_msgErr = true; }
+}
 /* menu prawego klika na zasobie (kafelek) */
 void item_menu(const Item& a, const Browser& b) {
     if (!ImGui::BeginPopupContextItem("##menu")) return;
     ImGui::TextDisabled("%s", a.name.c_str());
     ImGui::Separator();
+    if (!b.lib && (a.kind == K_SCRIPT || a.kind == K_TEXT) && ImGui::MenuItem("Edytuj (VS Code)")) edit_script(a.path);
     if (ImGui::MenuItem("Kopiuj nazwę")) copy_text(a.kind == K_DIR ? a.name : stem_of(name_of(a.path)), "nazwę");
     if (!b.lib && a.kind != K_DIR && ImGui::MenuItem("Kopiuj ścieżkę do kodu")) copy_text(code_path(a, b.root), "ścieżkę do kodu");
     if (ImGui::MenuItem(b.lib ? "Kopiuj ścieżkę w Bibliotece" : "Kopiuj ścieżkę pliku")) copy_text(rel_to(b.root, a.path), "ścieżkę");
@@ -490,6 +500,7 @@ void browser_ui(Browser& b) {
                 bool hov = ImGui::IsItemHovered(), sel = g_has && g_selLib == b.lib && g_sel.path == a.path;
                 if (ImGui::IsItemClicked() || ImGui::IsItemClicked(ImGuiMouseButton_Right)) select_item(a, b.lib);
                 if (hov && ImGui::IsMouseDoubleClicked(0) && a.kind == K_DIR) navigate = a.path;
+                else if (hov && ImGui::IsMouseDoubleClicked(0) && !b.lib && (a.kind == K_SCRIPT || a.kind == K_TEXT)) edit_script(a.path);
                 item_menu(a, b);
                 if (sel || hov) dl->AddRectFilled(p, ImVec2(p.x + tile, p.y + cellH), sel ? IM_COL32(60, 90, 140, 255) : IM_COL32(255, 255, 255, 20), 4);
                 if (a.kind != K_DIR && !a.thumb.empty()) checker(dl, ImVec2(p.x + 4, p.y + 4), ImVec2(p.x + tile - 4, p.y + tile - 4), 8);
@@ -767,10 +778,8 @@ void inspector_body() {
         ImGui::Text("Kafli: %d   obrazów: %d", n, jarr(j, "Obrazy") ? (int)jarr(j, "Obrazy")->a.size() : 0);
         ImGui::Text("Kafel %g, Proporcja %g, Kąt %g, JednostkaZ %g", j->num("Kafel", 0), j->num("Proporcja", 0), j->num("Kat", 0), j->num("JednostkaZ", 0));
     } else if (a.kind == K_SCRIPT && !g_selLib) {
-        ImGui::BeginDisabled();
-        ImGui::Button("Edytuj skrypt");
-        ImGui::EndDisabled();
-        ImGui::SameLine(); ImGui::TextDisabled("(krok 6: edytor kodu)");
+        if (ImGui::Button("Edytuj skrypt")) edit_script(a.path);
+        ImGui::SameLine(); ImGui::TextDisabled("(w VS Code; dwuklik też; edytor w Studiu – krok 6)");
     } else if (a.kind == K_MODEL) ImGui::TextDisabled("Model 3D – źródło dla Studia 3D (wypalanie sprajtów).");
     else if (a.kind == K_SOUND) ImGui::TextDisabled(a.files.size() > 1 ? "Gra losuje jeden z plików." : "Dźwięk.");
 
@@ -831,6 +840,14 @@ void inspector_body() {
 
     /* zawartość: pola JSON / tekst */
     if (j && ImGui::CollapsingHeader("Pola JSON", a.kind == K_DATA ? ImGuiTreeNodeFlags_DefaultOpen : 0)) json_tree(name_of(a.path).c_str(), *j, 0);
+    if (!g_text.empty() && SDL_GetTicks() - g_textCheck > 1000) {
+        g_textCheck = SDL_GetTicks();
+        if (file_mtime(a.path) != g_textTime) {
+            g_text = read_file(a.path);
+            if (g_text.size() > 200000) g_text = g_text.substr(0, 200000) + "\n…(ucięte)";
+            g_textTime = file_mtime(a.path);
+        }
+    }
     if (!g_text.empty() && ImGui::CollapsingHeader("Treść", (a.kind == K_TEXT || a.kind == K_SCRIPT) ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
         ImGui::InputTextMultiline("##tresc", (char*)g_text.c_str(), g_text.size() + 1,
                                   ImVec2(-1, std::max(160.0f, ImGui::GetContentRegionAvail().y - 120)), ImGuiInputTextFlags_ReadOnly);
