@@ -48,11 +48,13 @@ $('podglad').appendChild(podRen.domElement);
 // ---------- profil stylu ----------
 const POLA = [['sKafel', s => s.Iso, 'Kafel'], ['sProporcja', s => s.Iso, 'Proporcja'], ['sKat', s => s.Iso, 'Kat'],
               ['sJednostkaZ', s => s.Iso, 'JednostkaZ'], ['sPx', s => s, 'PikseliNaMetr'],
-              ['sOtoczenie', s => s.Swiatlo, 'Otoczenie'], ['sSila', s => s.Swiatlo, 'Sila']];
+              ['sOtoczenie', s => s.Swiatlo, 'Otoczenie'], ['sSila', s => s.Swiatlo, 'Sila'],
+              ['sNasycenie', s => s.Kolor, 'Nasycenie'], ['sJasnosc', s => s.Kolor, 'Jasnosc'], ['sKontrast', s => s.Kolor, 'Kontrast']];
 async function wczytajStyl(n) {
     const s = await (await fetch('/style/' + n + '.json', { cache: 'no-store' })).json();
     s.Iso = s.Iso || { Kafel: 6, Proporcja: 0.5, Kat: 45, JednostkaZ: 7 };
     s.Swiatlo = s.Swiatlo || { Kierunek: [-0.55, 0.25, 0.8], Sila: 0.75, Otoczenie: 0.55 };
+    s.Kolor = Object.assign({ Nasycenie: 1, Jasnosc: 1, Kontrast: 1 }, s.Kolor);
     s.Kierunki = s.Kierunki || 8; s.PikseliNaMetr = s.PikseliNaMetr || 40; s.Material = s.Material || 'lambert';
     styl = s; stylNazwa = n;
     for (const [id, o, k] of POLA) $(id).value = o(s)[k];
@@ -127,6 +129,7 @@ async function wczytajModel(rel) {
     wypalone = null; $('klatki').innerHTML = '';
     status('');
     przelicz();
+    dopasuj();
 }
 // ---------- tekstury materialow (opcja A): plik powtarzalny + rzut z trzech stron ----------
 const tekstury = new Map();                  // sciezka -> THREE.Texture
@@ -164,30 +167,31 @@ function nazwyMaterialow() {
     return [...s];
 }
 // rodzaje materialow (PLAN-3D 3b): ustawienia w profilu stylu "Rodzaje", w modelu tylko przypisanie materialu
-const RODZAJE_DOMYSLNE = { matowy: {}, metal: { Szorstkosc: 0.25, Odbicie: 1.0, Jasnosc: 1.0, Niebo: 1.0, Horyzont: 0.45, Ziemia: 0.08, Slonce: 6 } };
+const RODZAJE_DOMYSLNE = { matowy: {}, metal: { Jasnosc: 1.0, Blysk: 0.8, Twardosc: 30, Odbicie: 0.35, Niebo: 1.0, Horyzont: 0.45, Ziemia: 0.15, Slonce: 3 } };
 let otoczenie = null;                        // mapa otoczenia (odbicia metalu), z rendererem podgladu
-// otoczenie do odbic metalu: kontrast niebo / horyzont / ziemia + jasna plama slonca (w pixel arcie metal = kontrast scian).
-// Budowane w ukladzie Y w gore (jak oczekuje PMREM), w materiale obracane do naszego Z w gore (envMapRotation).
+// Metal stylizowany (nie PBR: fizyczny metal bez odbic wychodzi czarny): kolor modelu oswietlony jak matowy
+// + blysk slonca (Phong) + domieszka odbicia otoczenia (kostka: niebo / horyzont / ziemia + slonce), w ukladzie Z w gore.
 async function mapaOtoczenia() {
     if (otoczenie) return otoczenie;
-    const r = rodzaj('metal'), niebo = r.Niebo ?? 1.0, horyzont = r.Horyzont ?? 0.45, ziemia = r.Ziemia ?? 0.08, slonce = r.Slonce ?? 6;
+    const r = rodzaj('metal'), niebo = r.Niebo ?? 1.0, horyzont = r.Horyzont ?? 0.45, ziemia = r.Ziemia ?? 0.15, slonce = r.Slonce ?? 3;
     const sc = new THREE.Scene();
     const g = new THREE.SphereGeometry(10, 64, 32), p = g.attributes.position, kol = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-        const y = p.getY(i) / 10;               // -1 dol .. 1 gora
-        const v = y > 0 ? horyzont + (niebo - horyzont) * Math.min(1, y * 2.5) : horyzont + (ziemia - horyzont) * Math.min(1, -y * 4);
+        const z = p.getZ(i) / 10;               // -1 dol .. 1 gora (kula obrocona tak, ze biegun = Z)
+        const v = z > 0 ? horyzont + (niebo - horyzont) * Math.min(1, z * 2.5) : horyzont + (ziemia - horyzont) * Math.min(1, -z * 4);
         kol[i * 3] = kol[i * 3 + 1] = kol[i * 3 + 2] = v;
     }
     g.setAttribute('color', new THREE.BufferAttribute(kol, 3));
     sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-    // slonce: kierunek swiatla z profilu (mapa X, Y, Z w gore) -> Y w gore: (X, Z, -Y)
     const L = new THREE.Vector3(...styl.Swiatlo.Kierunek).normalize();
-    const kula = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(slonce, slonce, slonce) }));
-    kula.position.set(L.x, L.z, -L.y).multiplyScalar(8);
+    const kula = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(slonce, slonce, slonce) }));
+    kula.position.copy(L).multiplyScalar(8);
     sc.add(kula);
-    const pm = new THREE.PMREMGenerator(podRen);
-    otoczenie = pm.fromScene(sc, 0).texture;
-    pm.dispose();
+    const rt = new THREE.WebGLCubeRenderTarget(128);
+    const cc = new THREE.CubeCamera(0.1, 100, rt);
+    cc.up.set(0, 0, 1);
+    cc.update(podRen, sc);
+    otoczenie = rt.texture;
     return otoczenie;
 }
 function rodzaj(n) { return Object.assign({}, RODZAJE_DOMYSLNE[n] || {}, (styl.Rodzaje || {})[n] || {}); }
@@ -203,10 +207,9 @@ function zastosujTekstury() {
         } else o.geometry = o.userData.geo0;
         if (z.Rodzaj === 'metal' && otoczenie) {
             const r = rodzaj('metal');
-            const m = new THREE.MeshStandardMaterial({ name: m0.name, color: m0.color.clone().multiplyScalar(r.Jasnosc), map: mapa || m0.map,
-                metalness: 1, roughness: r.Szorstkosc, envMap: otoczenie, envMapIntensity: r.Odbicie, side: m0.side });
-            m.envMapRotation.set(Math.PI / 2, 0, 0);          // RoomEnvironment ma Y w gore, my Z
-            o.material = m;
+            o.material = new THREE.MeshPhongMaterial({ name: m0.name, color: m0.color.clone().multiplyScalar(r.Jasnosc ?? 1), map: mapa || m0.map,
+                specular: new THREE.Color().setScalar(r.Blysk ?? 0.8), shininess: r.Twardosc ?? 30,
+                envMap: otoczenie, combine: THREE.MixOperation, reflectivity: r.Odbicie ?? 0.35, side: m0.side });
         } else if (mapa) {
             const m = m0.clone(); m.map = mapa; m.needsUpdate = true; o.material = m;
         } else o.material = m0;
@@ -323,19 +326,46 @@ function promienPx() {
 }
 
 // ---------- podglad ----------
+// Wypelnia okno; srodek modelu w srodku okna (+ przesuniecie myszka). Obraz liczony w pikselach gry i powiekszany
+// (zoom >= 1: pikselowo, jak w grze; < 1: pomniejszony, zeby zobaczyc duzy model). Punkt gry (rog pudla) na pelnym pikselu.
+const ZOOMY = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10];
+let panX = 0, panY = 0;                       // przesuniecie widoku (piksele ekranu)
+function srodekModelu() {
+    const b = new THREE.Box3().setFromObject(gCentrum, true);
+    return b.isEmpty() ? new THREE.Vector3() : b.getCenter(new THREE.Vector3());
+}
 function rysujPodglad() {
     if (!w) return;
     gKier.rotation.z = Math.PI - theta;
     siatka.visible = $('pokSiatka').checked; drut.visible = $('pokPudlo').checked;
-    const R = Math.max(60, promienPx()), W = 2 * R, H = 2 * R;
-    const cam = kamera(w, rogPudla(), W, H, R, R, 1000);
+    const okno = $('podglad'), OW = Math.max(100, okno.clientWidth), OH = Math.max(100, okno.clientHeight);
+    const W = Math.max(16, Math.floor(OW / zoom)), H = Math.max(16, Math.floor(OH / zoom));
+    const A = rogPudla(), C = srodekModelu();
+    const d = naEkranM(C.x - A.x, C.y - A.y, C.z - A.z);            // srodek modelu wzgledem rogu pudla (px gry)
+    const px = Math.round(W / 2 + panX / zoom - d[0]), py = Math.round(H / 2 + panY / zoom - d[1]);
+    const cam = kamera(w, A, W, H, px, py, 1000);
     podRen.setSize(W, H, false);
     podRen.domElement.style.width = W * zoom + 'px'; podRen.domElement.style.height = H * zoom + 'px';
+    podRen.domElement.style.imageRendering = zoom >= 1 ? 'pixelated' : 'auto';
+    podRen.domElement.style.filter = filtrCss();
     podRen.render(scena, cam);
     $('zoomTxt').textContent = zoom + '×';
     let st = ((theta * 180 / Math.PI) % 360 + 360) % 360;
-    $('katTxt').textContent = 'obrót ' + st.toFixed(0) + '° (0° = przód na +Y mapy)' + (wysokoscM ? ', wysokość ' + wysokoscM.toFixed(2) + ' m = ' + Math.round(wysokoscM * w.k * Math.cos(w.e)) + ' px' : '');
+    $('katTxt').textContent = 'obrót ' + st.toFixed(0) + '° (0° = przód na +Y mapy)' + (wysokoscM ? ', wysokość ' + wysokoscM.toFixed(2) + ' m = ' + Math.round(wysokoscM * w.k * Math.cos(w.e)) + ' px' : '') + '  |  lewy: obrót, prawy / Shift: przesuń, kółko: powiększ';
 }
+function naEkranM(x, y, z) { const c = komorkiNaEkran(w, x / w.komXY, y / w.komXY, z / w.komZ); return c; }
+// najwieksze powiekszenie, przy ktorym caly model (w kazdym kierunku) miesci sie w oknie
+function dopasuj() {
+    if (!w) return;
+    const okno = $('podglad'), R = promienPx() - 2;
+    const b = new THREE.Box3().setFromObject(gCentrum, true);
+    const hz = b.isEmpty() ? 0 : b.max.z * w.k * Math.cos(w.e);
+    const sz = 2 * Math.max(8, R - Math.hypot(rogPudla().x, rogPudla().y) * w.k), wys = sz * w.prop + hz + 8;
+    let z = ZOOMY[0];
+    for (const k of ZOOMY) if (sz * k <= okno.clientWidth * 0.9 && wys * k <= okno.clientHeight * 0.9) z = k;
+    zoom = z; panX = panY = 0; rysujPodglad();
+}
+function zmienZoom(o) { const i = ZOOMY.indexOf(zoom); zoom = ZOOMY[Math.max(0, Math.min(ZOOMY.length - 1, (i < 0 ? 2 : i) + o))]; rysujPodglad(); }
 function przyciskiKierunkow() {
     const p = $('kierunki'); p.innerHTML = '';
     const n = styl ? styl.Kierunki : 8;
@@ -346,15 +376,25 @@ function przyciskiKierunkow() {
     }
 }
 {
-    let ciag = null;
+    let tryb = null, ox = 0, oy = 0;
     const el = $('podglad');
-    el.addEventListener('pointerdown', e => { ciag = e.clientX; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; });
-    el.addEventListener('pointermove', e => { if (ciag === null) return; theta += (e.clientX - ciag) * 0.01; ciag = e.clientX; rysujPodglad(); });
-    el.addEventListener('pointerup', () => { ciag = null; el.style.cursor = ''; });
-    el.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(1, Math.min(10, zoom + (e.deltaY < 0 ? 1 : -1))); rysujPodglad(); }, { passive: false });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('pointerdown', e => {
+        tryb = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'przesun' : 'obroc';
+        ox = e.clientX; oy = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = tryb === 'przesun' ? 'move' : 'grabbing';
+    });
+    el.addEventListener('pointermove', e => {
+        if (!tryb) return;
+        if (tryb === 'obroc') theta += (e.clientX - ox) * 0.01; else { panX += e.clientX - ox; panY += e.clientY - oy; }
+        ox = e.clientX; oy = e.clientY; rysujPodglad();
+    });
+    el.addEventListener('pointerup', () => { tryb = null; el.style.cursor = ''; });
+    el.addEventListener('wheel', e => { e.preventDefault(); zmienZoom(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+    window.addEventListener('resize', () => rysujPodglad());
 }
-$('zMinus').onclick = () => { zoom = Math.max(1, zoom - 1); rysujPodglad(); };
-$('zPlus').onclick = () => { zoom = Math.min(10, zoom + 1); rysujPodglad(); };
+$('zMinus').onclick = () => zmienZoom(-1);
+$('zPlus').onclick = () => zmienZoom(1);
+$('dopasuj').onclick = dopasuj;
 $('pokPudlo').onchange = $('pokSiatka').onchange = rysujPodglad;
 
 // ---------- wypalanie ----------
@@ -374,6 +414,23 @@ async function licencja(rel) {
     return 'nieznana';
 }
 
+function filtrCss() { const k = styl.Kolor; return 'saturate(' + k.Nasycenie + ') brightness(' + k.Jasnosc + ') contrast(' + k.Kontrast + ')'; }
+function korektaKoloru(ctx, W, H) {
+    const k = styl.Kolor;
+    if (k.Nasycenie === 1 && k.Jasnosc === 1 && k.Kontrast === 1) return;
+    const im = ctx.getImageData(0, 0, W, H), d = im.data, s = k.Nasycenie;
+    const M = [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
+               0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
+               0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s];
+    const f = v => Math.max(0, Math.min(255, Math.round(((Math.max(0, Math.min(1, v)) * k.Jasnosc) - 0.5) * k.Kontrast * 255 + 127.5)));
+    for (let i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+        const r2 = M[0] * r + M[1] * g + M[2] * b, g2 = M[3] * r + M[4] * g + M[5] * b, b2 = M[6] * r + M[7] * g + M[8] * b;
+        d[i] = f(r2); d[i + 1] = f(g2); d[i + 2] = f(b2);
+    }
+    ctx.putImageData(im, 0, 0);
+}
 function wycinek(ctx, W, H) {
     const d = ctx.getImageData(0, 0, W, H).data;
     let x0 = W, y0 = H, x1 = -1, y1 = -1;
@@ -399,6 +456,7 @@ $('wypal').addEventListener('click', async () => {
         gKier.rotation.z = katKierunku(d, N);
         wypRen.render(scena, cam);
         tctx.clearRect(0, 0, W, H); tctx.drawImage(wypRen.domElement, 0, 0);
+        korektaKoloru(tctx, W, H);
         const r = wycinek(tctx, W, H);
         const c = document.createElement('canvas'); c.width = r.w; c.height = r.h;
         if (!r.pusta) c.getContext('2d').drawImage(tmp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);

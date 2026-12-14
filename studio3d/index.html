@@ -58,6 +58,9 @@
   <div class="pole"><label>Pikseli na metr</label><input type="number" id="sPx" step="1" min="1"></div>
   <div class="pole"><label>Światło: otoczenie</label><input type="number" id="sOtoczenie" step="0.05" min="0"></div>
   <div class="pole"><label>Światło: słońce</label><input type="number" id="sSila" step="0.05" min="0"></div>
+  <div class="pole"><label>Nasycenie</label><input type="number" id="sNasycenie" step="0.05" min="0"></div>
+  <div class="pole"><label>Jasność</label><input type="number" id="sJasnosc" step="0.05" min="0"></div>
+  <div class="pole"><label>Kontrast</label><input type="number" id="sKontrast" step="0.05" min="0"></div>
   <div class="info" id="stylInfo"></div>
   <div class="wiersz"><button id="zMapy">Weź z mapy…</button><button id="zapiszStyl">Zapisz profil</button></div>
 
@@ -82,7 +85,7 @@
 <div id="srodek">
   <div id="pasek">
     <span>Kierunek:</span><span class="wiersz" id="kierunki"></span>
-    <span style="margin-left:10px">Powiększenie:</span><button id="zMinus">−</button><span id="zoomTxt"></span><button id="zPlus">+</button>
+    <span style="margin-left:10px">Powiększenie:</span><button id="zMinus">−</button><span id="zoomTxt"></span><button id="zPlus">+</button><button id="dopasuj">Dopasuj</button>
     <label><input type="checkbox" id="pokPudlo" checked> pudełko</label>
     <label><input type="checkbox" id="pokSiatka" checked> siatka</label>
     <span class="info" id="katTxt"></span>

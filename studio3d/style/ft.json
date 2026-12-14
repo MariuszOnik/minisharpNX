@@ -6,9 +6,10 @@
   "PikseliNaMetr": 40,
   "Kierunki": 8,
   "Swiatlo": { "Kierunek": [-0.55, 0.25, 0.8], "Sila": 0.75, "Otoczenie": 0.55 },
+  "Kolor": { "Nasycenie": 1.0, "Jasnosc": 1.0, "Kontrast": 1.0 },
   "Material": "lambert",
   "Rodzaje": {
     "matowy": {},
-    "metal": { "Szorstkosc": 0.25, "Odbicie": 1.0, "Jasnosc": 1.0, "Niebo": 1.0, "Horyzont": 0.45, "Ziemia": 0.08, "Slonce": 6 }
+    "metal": { "Jasnosc": 1.0, "Blysk": 0.8, "Twardosc": 30, "Odbicie": 0.35, "Niebo": 1.0, "Horyzont": 0.45, "Ziemia": 0.15, "Slonce": 3 }
   }
 }
