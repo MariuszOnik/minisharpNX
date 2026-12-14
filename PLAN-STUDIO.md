@@ -213,8 +213,15 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Zakres:** wymaganie 6 (osie iso, przyciąganie do pudełka, warstwy wysokości, zakaz przecinania, rysowanie
   pudełka podstawa → wysokość, widok Sprajty/Pudła/Oba); okno Ustawień projektu (wymaganie 5, bez zmiennych
   globalnych – te w kroku 6).
+  **Szablony projektu, część 1** (Maniek 2026-12-14): przy „Nowy projekt” wybór szablonu – to tylko ustawienia
+  na start, nie typ projektu (decyzja 9), wszystko da się potem zmienić. Tu: **„Pusty”** (sam `Program.cs`, jak
+  dziś) i **„Iso” – ustawienia**: widok sceny Iso, świat iso w Ustawieniach projektu (Kafel, Proporcja, Kąt,
+  JednostkaZ – domyślnie jak FT albo z wybranego profilu stylu Studia 3D), `uses.txt` z `IsoMapa`, `Program.cs`
+  uruchamiający scenę startową, pusta scena startowa. Szablon = folder `szablony/<nazwa>/` (pliki do skopiowania
+  + `szablon.json` z opisem), żeby dało się dokładać nowe bez zmian w kodzie Studia.
 - **Test:** Maniek układa fragment ściany i podłogi w sali bez przestawiania ręcznego; warstwa 2 ukryta przy
-  edycji warstwy 1.
+  edycji warstwy 1. Nowy projekt z szablonu „Iso” od razu otwiera pustą scenę Iso z właściwą siatką i ▶ Graj
+  pokazuje ją w grze.
 
 ### 5. GameObject i komponenty [ ]
 - **Zakres:** nowy plik sceny (T4) z obiektami i komponentami (Sprajt, Animacja, Pudełko, Skrypt, Dźwięk);
@@ -223,8 +230,13 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   punkt 2c z PLAN-3D); „Dodaj komponent”, pusty GameObject; przeciąganie zasobu na scenę wg typu.
   Format i Transform od razu ogólne (wymaganie 11: `"Widok"`, x/y/z, obrót, skala, komponenty bez założenia iso), choć edytujemy na razie
   tylko sceny Iso.
+  **Szablony projektu, część 2:** szablon „Iso” dostaje obiekty (GameObjecty w scenie startowej): podłoga,
+  **Gracz** (sprajt/animacja + skrypt ruchu po osiach iso), **Kamera** śledząca gracza. Ten sam wybór szablonu przy
+  „Nowa scena” (scena Iso / pusta). Następne szablony dochodzą razem ze swoimi krokami: „2D platformówka” /
+  „roguelike” (krok 10), „Ekran / narzędzie” (krok 11).
 - **Test:** astronauta i łazik postawione w edytorze (bez `Pokaz.cs`) stoją w grze z kierunkiem i animacją;
-  stare obiekty sali działają jak przedtem.
+  stare obiekty sali działają jak przedtem. Nowy projekt z szablonu „Iso” → ▶ Graj: gracz chodzi po podłodze,
+  kamera za nim, bez pisania kodu.
 
 ### 6. Skrypty z inspektora [ ]
 - **Zakres:** „Nowy skrypt” (szablon klasy, od razu w edytorze kodu), „Edytuj skrypt”, powrót do sceny w tym samym
