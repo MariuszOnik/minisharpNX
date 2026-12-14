@@ -1,0 +1,4 @@
+# materiały oryginalnej gry (cudze, tylko referencja) i surowe obrazy z Fluxa (odtwarzalne: narzedzia/generuj_flux.py)
+*.pdf
+instrukcja.txt
+narzedzia/surowe/

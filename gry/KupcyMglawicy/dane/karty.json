@@ -1,0 +1,52 @@
+{
+  "Wiesci": [
+    { "Tytul": "Zaraza upraw", "Tekst": "Szara pleśń w szklarniach Ogrodu. Żywność w Ogrodzie drożeje o 6.",
+      "Obraz": "zaraza", "Efekt": "cena", "Uklad": "ogrod", "Towar": "zywnosc", "Ile": 6 },
+    { "Tytul": "Strajk górników", "Tekst": "Kuźnia stoi. Ruda w Kuźni drożeje o 5.",
+      "Obraz": "strajk", "Efekt": "cena", "Uklad": "kuznia", "Towar": "ruda", "Ile": 5 },
+    { "Tytul": "Nowe złoże lodu", "Tekst": "Odkryto lodową żyłę na Lodowcu. Lód tanieje tam o 3, w Zenicie o 2.",
+      "Obraz": "zloze", "Efekt": "cena2", "Uklad": "lodowiec", "Towar": "lod", "Ile": -3, "Uklad2": "zenit", "Ile2": -2 },
+    { "Tytul": "Gorączka chipów", "Tekst": "Giełda w Zenicie oszalała. Chipy w Zenicie drożeją o 8.",
+      "Obraz": "boom", "Efekt": "cena", "Uklad": "zenit", "Towar": "chipy", "Ile": 8 },
+    { "Tytul": "Festiwal Świateł", "Tekst": "Zenit świętuje. Żywność w Zenicie +4, Pył Snów +10.",
+      "Obraz": "festiwal", "Efekt": "cena2", "Uklad": "zenit", "Towar": "zywnosc", "Ile": 4, "Towar2": "pyl", "Uklad2": "zenit", "Ile2": 10 },
+    { "Tytul": "Burza jonowa", "Tekst": "Szlak Iglica – Ogród zamknięty do końca cyklu.",
+      "Obraz": "burza", "Efekt": "zamknij", "Uklad": "iglica", "Uklad2": "ogrod" },
+    { "Tytul": "Burza jonowa", "Tekst": "Szlak Zenit – Kuźnia zamknięty do końca cyklu.",
+      "Obraz": "burza", "Efekt": "zamknij", "Uklad": "zenit", "Uklad2": "kuznia" },
+    { "Tytul": "Obława", "Tekst": "Patrole w całym sektorze. W tym cyklu ochrona każdego układu +1.",
+      "Obraz": "oblawa", "Efekt": "oblawa", "Ile": 1 },
+    { "Tytul": "Piraci na Rubieży", "Tekst": "Każdy statek na Rubieży albo na Wraku traci 1/3 ładunku.",
+      "Obraz": "piraci", "Efekt": "piraci", "Uklad": "rubiez", "Uklad2": "wrak" },
+    { "Tytul": "Susza na Rubieży", "Tekst": "Studnie wyschły. Lód na Rubieży drożeje o 6.",
+      "Obraz": "zloze", "Efekt": "cena", "Uklad": "rubiez", "Towar": "lod", "Ile": 6 },
+    { "Tytul": "Nadprodukcja", "Tekst": "Fabryki Iglicy pracują na trzy zmiany. Chipy w Iglicy tanieją o 5.",
+      "Obraz": "boom", "Efekt": "cena", "Uklad": "iglica", "Towar": "chipy", "Ile": -5 },
+    { "Tytul": "Dotacja federalna", "Tekst": "Każdy kupiec z reputacją 5 lub wyższą dostaje 40 kr.",
+      "Obraz": "kontrakt", "Efekt": "dotacja", "Ile": 40 },
+    { "Tytul": "Spokojny cykl", "Tekst": "Nic się nie dzieje. Handlarze liczą kredyty.",
+      "Obraz": "boom", "Efekt": "nic" },
+    { "Tytul": "Głód w Kuźni", "Tekst": "Dostawy nie dotarły. Żywność w Kuźni drożeje o 5.",
+      "Obraz": "strajk", "Efekt": "cena", "Uklad": "kuznia", "Towar": "zywnosc", "Ile": 5 }
+  ],
+  "Kontrakty": [
+    { "Towar": "zywnosc", "Ile": 6, "Cel": "kuznia",   "Nagroda": 150, "Rep": 1, "MinRep": 0, "Termin": 4 },
+    { "Towar": "lod",     "Ile": 6, "Cel": "rubiez",   "Nagroda": 160, "Rep": 1, "MinRep": 0, "Termin": 4 },
+    { "Towar": "chipy",   "Ile": 4, "Cel": "ogrod",    "Nagroda": 190, "Rep": 1, "MinRep": 2, "Termin": 4 },
+    { "Towar": "ruda",    "Ile": 8, "Cel": "iglica",   "Nagroda": 210, "Rep": 1, "MinRep": 2, "Termin": 5 },
+    { "Towar": "lod",     "Ile": 8, "Cel": "zenit",    "Nagroda": 170, "Rep": 2, "MinRep": 3, "Termin": 5 },
+    { "Towar": "chipy",   "Ile": 6, "Cel": "lodowiec", "Nagroda": 260, "Rep": 2, "MinRep": 4, "Termin": 5 },
+    { "Towar": "ruda",    "Ile": 6, "Cel": "lodowiec", "Nagroda": 140, "Rep": 1, "MinRep": 0, "Termin": 4 },
+    { "Towar": "zywnosc", "Ile": 8, "Cel": "wrak",     "Nagroda": 200, "Rep": 0, "MinRep": 0, "Termin": 4 },
+    { "Towar": "zywnosc", "Ile": 10, "Cel": "zenit",   "Nagroda": 230, "Rep": 2, "MinRep": 5, "Termin": 6 },
+    { "Towar": "chipy",   "Ile": 5, "Cel": "rubiez",   "Nagroda": 210, "Rep": 1, "MinRep": 3, "Termin": 5 },
+    { "Towar": "lod",     "Ile": 5, "Cel": "iglica",   "Nagroda": 120, "Rep": 1, "MinRep": 0, "Termin": 3 },
+    { "Towar": "ruda",    "Ile": 10, "Cel": "zenit",   "Nagroda": 250, "Rep": 2, "MinRep": 4, "Termin": 6 }
+  ],
+  "Ulepszenia": [
+    { "Id": "ladownia", "Nazwa": "Ładownia +4",  "Cena": 120, "Opis": "Statek mieści 4 jednostki więcej." },
+    { "Id": "silnik",   "Nazwa": "Silnik skokowy", "Cena": 160, "Opis": "Zasięg ruchu +1 szlak." },
+    { "Id": "oslony",   "Nazwa": "Osłony",        "Cena": 90,  "Opis": "Piraci atakują rzadziej (ryzyko szlaku -1)." },
+    { "Id": "skrytka",  "Nazwa": "Skrytka",       "Cena": 80,  "Opis": "Kontrola celna rzadziej znajduje Pył (-2 do ochrony)." }
+  ]
+}

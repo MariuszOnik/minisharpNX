@@ -1,0 +1,53 @@
+{
+  "Towary": [
+    { "Id": "lod",     "Nazwa": "Lód",      "Min": 4,  "Max": 20, "Nielegalny": false, "Kolor": 9227263 },
+    { "Id": "ruda",    "Nazwa": "Ruda",     "Min": 6,  "Max": 24, "Nielegalny": false, "Kolor": 13668694 },
+    { "Id": "zywnosc", "Nazwa": "Żywność",  "Min": 5,  "Max": 22, "Nielegalny": false, "Kolor": 7652436 },
+    { "Id": "chipy",   "Nazwa": "Chipy",    "Min": 12, "Max": 40, "Nielegalny": false, "Kolor": 5296274 },
+    { "Id": "pyl",     "Nazwa": "Pył Snów", "Min": 20, "Max": 70, "Nielegalny": true,  "Kolor": 15160310 }
+  ],
+  "Uklady": [
+    { "Id": "zenit", "Nazwa": "Zenit", "Opis": "Stolica sektora. Port, stocznia, surowa policja.",
+      "Gx": 5, "Gy": 5, "Kolor": 4231398, "Ochrona": 4, "Stocznia": true,
+      "Rynki": [ { "Towar": "lod", "Cena": 12 }, { "Towar": "ruda", "Cena": 15 },
+                 { "Towar": "zywnosc", "Cena": 13 }, { "Towar": "chipy", "Cena": 24 },
+                 { "Towar": "pyl", "Cena": 55 } ] },
+    { "Id": "kuznia", "Nazwa": "Kuźnia", "Opis": "Planeta hut i kopalń. Tania ruda, głodni górnicy.",
+      "Gx": 2, "Gy": 2, "Kolor": 14251556, "Ochrona": 2, "Stocznia": false,
+      "Rynki": [ { "Towar": "ruda", "Cena": 8 }, { "Towar": "zywnosc", "Cena": 16 },
+                 { "Towar": "lod", "Cena": 13 } ] },
+    { "Id": "iglica", "Nazwa": "Iglica", "Opis": "Świat fabryk elektroniki. Druga stocznia sektora.",
+      "Gx": 5.5, "Gy": 1.5, "Kolor": 10044620, "Ochrona": 3, "Stocznia": true,
+      "Rynki": [ { "Towar": "chipy", "Cena": 17 }, { "Towar": "ruda", "Cena": 18 },
+                 { "Towar": "lod", "Cena": 14 }, { "Towar": "pyl", "Cena": 48 } ] },
+    { "Id": "ogrod", "Nazwa": "Ogród", "Opis": "Zielona planeta rolników. Żywności pod dostatkiem.",
+      "Gx": 8.5, "Gy": 4.5, "Kolor": 4565588, "Ochrona": 3, "Stocznia": false,
+      "Rynki": [ { "Towar": "zywnosc", "Cena": 7 }, { "Towar": "chipy", "Cena": 30 },
+                 { "Towar": "lod", "Cena": 11 } ] },
+    { "Id": "rubiez", "Nazwa": "Rubież", "Opis": "Pustynne pogranicze. Mało pytań, dużo potrzeb.",
+      "Gx": 8, "Gy": 8, "Kolor": 13405772, "Ochrona": 1, "Stocznia": false,
+      "Rynki": [ { "Towar": "lod", "Cena": 17 }, { "Towar": "zywnosc", "Cena": 15 },
+                 { "Towar": "chipy", "Cena": 28 }, { "Towar": "pyl", "Cena": 32 } ] },
+    { "Id": "wrak", "Nazwa": "Wrak", "Opis": "Rozbity księżyc. Czarny rynek, żadnej policji.",
+      "Gx": 4.5, "Gy": 8.5, "Kolor": 8421504, "Ochrona": 0, "Stocznia": false,
+      "Rynki": [ { "Towar": "ruda", "Cena": 9 }, { "Towar": "pyl", "Cena": 26 },
+                 { "Towar": "zywnosc", "Cena": 17 } ] },
+    { "Id": "lodowiec", "Nazwa": "Lodowiec", "Opis": "Skuty lodem świat wodny. Woda dla całego sektora.",
+      "Gx": 1.5, "Gy": 5.5, "Kolor": 11197951, "Ochrona": 2, "Stocznia": false,
+      "Rynki": [ { "Towar": "lod", "Cena": 6 }, { "Towar": "ruda", "Cena": 16 },
+                 { "Towar": "chipy", "Cena": 27 } ] }
+  ],
+  "Szlaki": [
+    { "A": "zenit", "B": "kuznia", "Ryzyko": 0 },
+    { "A": "zenit", "B": "iglica", "Ryzyko": 0 },
+    { "A": "zenit", "B": "ogrod", "Ryzyko": 0 },
+    { "A": "zenit", "B": "rubiez", "Ryzyko": 1 },
+    { "A": "zenit", "B": "lodowiec", "Ryzyko": 0 },
+    { "A": "kuznia", "B": "iglica", "Ryzyko": 0 },
+    { "A": "iglica", "B": "ogrod", "Ryzyko": 1 },
+    { "A": "ogrod", "B": "rubiez", "Ryzyko": 1 },
+    { "A": "rubiez", "B": "wrak", "Ryzyko": 2 },
+    { "A": "wrak", "B": "lodowiec", "Ryzyko": 2 },
+    { "A": "lodowiec", "B": "kuznia", "Ryzyko": 0 }
+  ]
+}
