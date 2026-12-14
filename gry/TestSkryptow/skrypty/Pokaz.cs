@@ -8,8 +8,8 @@ using IsoMapa;
 class Pokaz : GameScript
 {
     const string Plik = "zasoby/critters/deathclaw";
-    Stwor stwor, ludzik;
-    float obrot, atak;
+    Stwor stwor, ludzik, lazik, astronauta;
+    float obrot, atak, sekunda;
     int kroki;
 
     public override void Start()
@@ -33,6 +33,18 @@ class Pokaz : GameScript
             ludzik.Odt.Skala = 0.3f;
             ludzik.Odt.Graj("Run");
         }
+        // PLAN-3D punkt 1: zestawy 8-kierunkowe z space-kit (Zasoby -> Kenney/kenney_space-kit/Isometric -> Eksportuj)
+        lazik = Kenney("zasoby/Isometric/rover", 8, 10);           // same skosy: kierunek nieparzysty = poprzedni
+        astronauta = Kenney("zasoby/Isometric/astronautA", 8, 12);  // pelne 8 kierunkow
+    }
+
+    Stwor Kenney(string plik, float x, float y)
+    {
+        AnimZasob z = AnimZasob.Wczytaj(plik);
+        if (z == null) { Game.Warn("Pokaz: nie ma " + plik + ".json"); return null; }
+        Stwor s = Stwor.Nowy(Game.Map, z, x, y, 1);
+        s.Odt.Graj("Obiekt");
+        return s;
     }
 
     public override void Update()
@@ -42,6 +54,14 @@ class Pokaz : GameScript
         obrot += Time.Delta();
         if (obrot >= 2) { obrot = 0; stwor.Kierunek = (stwor.Kierunek + 1) % 8; if (ludzik != null) ludzik.Kierunek = (ludzik.Kierunek + 1) % 8; }
         if (ludzik != null) ludzik.Update();
+        sekunda += Time.Delta();
+        if (sekunda >= 1)
+        {
+            sekunda = 0;
+            if (lazik != null) lazik.Kierunek = (lazik.Kierunek + 1) % 8;
+            if (astronauta != null) astronauta.Kierunek = (astronauta.Kierunek + 1) % 8;
+            if (astronauta != null) Game.Say("Kenney: kierunek " + astronauta.Kierunek, 1);
+        }
         atak += Time.Delta();
         if (atak >= 6) { atak = 0; stwor.Odt.Graj("StandAttackUnarmedOne"); }
         else if (stwor.Odt.Koniec) stwor.Odt.Graj("StandWalk");     // po ataku z powrotem chod

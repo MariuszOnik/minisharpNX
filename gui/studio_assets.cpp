@@ -133,6 +133,13 @@ struct SetInfo {
     }
 };
 std::map<std::string, SetInfo> g_sets;      /* by the entry's name (the base) */
+/* the set's point at first: Kenney's miniature packs (256 x 512) -> the middle of a ground diamond as wide as the
+   picture at its bottom (128, 447); space-kit (512 x 512, square) -> the middle of its ground tile, measured on
+   terrain_NE.png: a flat diamond 130 x 64 with its corners at y 315 -> (256, 315), where the astronauts' feet are */
+void set_point(int w, int h, int* x, int* y) {
+    *x = w / 2;
+    *y = w == h ? h * 315 / 512 : h - w / 4 - 1;
+}
 
 SDL_Renderer* g_ren;
 std::string g_appDir, g_dir;            /* the folder on the disk / card */
@@ -362,7 +369,9 @@ void list_place() {
         size_t u = n.rfind('_');
         if (u == std::string::npos || u == 0) continue;
         std::string last = n.substr(u + 1), rest = n.substr(0, u);
-        if (last == "N" || last == "E" || last == "S" || last == "W") { four[rest].push_back(last); continue; }
+        if (last == "N" || last == "E" || last == "S" || last == "W" || last == "NE" || last == "SE" || last == "SW" || last == "NW") {
+            four[rest].push_back(last); continue;
+        }
         size_t k = last.size();
         while (k > 0 && isdigit((unsigned char)last[k - 1])) k--;
         if (k == 0 || k == last.size()) continue;
@@ -372,10 +381,19 @@ void list_place() {
         fr = std::max(fr, atoi(last.c_str() + k) + 1);
     }
     std::vector<Ent> sets;
+    /* Kenney's letters are directions on the screen (N = walks up the screen, its back to us; SE = its front to the
+       right and down). Ours: 0 = left-up (+Y of the map), then clockwise every 45 degrees -> NW N NE E SE S SW W.
+       Only the diagonals (most of space-kit: NE SE SW NW = the map's axes): still 8 directions, an odd one shows the
+       even one before it (the same rectangle of the sheet, no new pixels) - the game reads 8 like any other asset. */
     for (auto& f : four) {
-        if (f.second.size() < 2) continue;
+        auto has = [&](const char* d) { return std::find(f.second.begin(), f.second.end(), d) != f.second.end(); };
         SetInfo si;
-        for (const char* d : { "N", "E", "S", "W" }) if (std::find(f.second.begin(), f.second.end(), d) != f.second.end()) si.dirs.push_back(d);
+        if (has("NW") && has("N") && has("NE") && has("E") && has("SE") && has("S") && has("SW") && has("W"))
+            si.dirs = { "NW", "N", "NE", "E", "SE", "S", "SW", "W" };
+        else if (has("NW") && has("NE") && has("SE") && has("SW"))
+            si.dirs = { "NW", "NW", "NE", "NE", "SE", "SE", "SW", "SW" };
+        else for (const char* d : { "N", "E", "S", "W" }) if (has(d)) si.dirs.push_back(d);     /* as before */
+        if (si.dirs.size() < 2) continue;
         si.anims.push_back({ "Obiekt", 1 });
         g_sets[f.first] = si; sets.push_back({ f.first, K_SET });
     }
@@ -556,7 +574,7 @@ void show(int i) {
         if (!decode(si.file(g_ents[i].name, 0, 0, 0), g_px, &g_w, &g_h, &g_err)) { g_px.clear(); return; }
         g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, g_w, g_h);
         if (g_tex) { SDL_UpdateTexture(g_tex, nullptr, g_px.data(), g_w * 4); SDL_SetTextureBlendMode(g_tex, SDL_BLENDMODE_BLEND); }
-        g_hasPoint = true; g_px0 = g_w / 2; g_py0 = g_h - g_w / 4 - 1;
+        g_hasPoint = true; set_point(g_w, g_h, &g_px0, &g_py0);
         g_fit = true;
         return;
     }
@@ -853,8 +871,11 @@ bool pack_collection(Job& j, int c, std::string* why) {
 bool pack_set_anim(Job& j, int a, std::string* why) {
     j.firstOf[a] = (int)j.frames.size();
     SheetPacker pk(j, j.base + "/" + file_safe(j.set.anims[a].first));
+    int fr = j.set.anims[a].second;
     for (size_t d = 0; d < j.set.dirs.size(); d++)
-        for (int k = 0; k < j.set.anims[a].second; k++) {
+        for (int k = 0; k < fr; k++) {
+            size_t same = std::find(j.set.dirs.begin(), j.set.dirs.end(), j.set.dirs[d]) - j.set.dirs.begin();
+            if (same < d) { j.frames.push_back(j.frames[j.firstOf[a] + same * fr + k]); continue; }   /* the same picture */
             std::vector<uint8_t> px; int w = 0, h = 0;
             if (!decode(j.set.file(j.base, (int)d, a, k), px, &w, &h, why)) return false;
             if (!pk.add(px.data(), w, w, h, j.setPX, j.setPY, why)) return false;
@@ -987,7 +1008,7 @@ void job_step() {
             else {
                 std::vector<uint8_t> px; int w = 0, h = 0;
                 if (!decode(g_sets[name].file(name, 0, 0, 0), px, &w, &h, &why)) { j.bad++; j.last = why; j.doneItems++; continue; }
-                x = w / 2; y = h - w / 4 - 1;
+                set_point(w, h, &x, &y);
             }
             job_set(j, name, x, y);
             continue;

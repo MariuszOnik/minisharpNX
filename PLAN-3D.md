@@ -11,10 +11,15 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy punkt bez [x] → jego
 
 ## Stan (aktualizuj na końcu każdej sesji)
 
-- 2026-12-14: punkt 0 zrobiony (audyt + ten plan). **Następny: punkt 1.**
+- 2026-12-14: punkt 0 zrobiony (audyt + ten plan).
 - 2026-12-14: **decyzje Mańka:** D1 = Three.js + serwer Node; D2 = najpierw Kenney i standardowe formaty, Fallout
   potem; D3 = skala jak postacie FT (~40 px/m, dokładnie ustalić w punkcie 2); D4 = interfejs po polsku.
   Dodany punkt **3b – profil stylu** (spójność wszystkich sprajtów) – prośba Mańka.
+- 2026-12-14: **punkt 1 zrobiony** (test Mańka w sali: łazik i astronauta obracają się, stoją na polach, skala
+  1:1 pasuje do postaci FT). Litery Kenneya = kierunki **na ekranie** → nasze 0..7 = NW N NE E SE S SW W;
+  same skosy (150 modeli space-kit) → też 8 kierunków, nieparzysty = ten sam prostokąt arkusza co poprzedni
+  parzysty; punkt space-kit (512×512) = (256, 315) zmierzony na `terrain_NE.png`. **Decyzja Mańka: pudełko
+  postaci z pozy stojącej** (nie maksimum z animacji). **Następny: punkt 2.**
 
 ---
 
@@ -108,7 +113,7 @@ Każdy punkt: **Na start** (co przeczytać), **Zakres**, **Test w grze**, **Goto
 ### 0. Audyt i plan [x] (2026-12-14)
 Ten plik + kopia założeń.
 
-### 1. Szybka wygrana: gotowe rendery Kenney w 8 kierunkach [ ]
+### 1. Szybka wygrana: gotowe rendery Kenney w 8 kierunkach [x] (2026-12-14)
 - **Na start:** `gui/studio_assets.cpp` → `SetInfo` (detekcja zestawów K_SET); `Keny grafiki/kenney_space-kit/Isometric/`
   (`<nazwa>_N/NE/E/SE/S/SW/W/NW.png`, 153 modele).
 - **Zakres:** detekcja 8 kierunków obok 4; kolejność kierunków przeliczona na naszą (0 = lewo-góra); punkt wspólny.
@@ -122,6 +127,11 @@ Ten plik + kopia założeń.
   myszą, światło neutralne, „Wypal 8 kierunków” → arkusz PNG + `<nazwa>.json` (format neutralny + `"Wersja":1`,
   `"Zrodlo"`, `"Licencja"`). `"Pudlo"` liczone z wymiarów modelu. Kamera, światło i skala od początku czytane z pliku profilu stylu
   `studio3d/style/ft.json` (na razie tylko te pola; resztę dokłada punkt 3b). Skrypt `tools/studio3d.ps1` (start serwera + przeglądarka).
+- **Pudełko (prośba Mańka 2026-12-14):** w Studiu 3D `"Pudlo"` z prostopadłościanu modelu (`Box3` w metrach →
+  komórki mapy przez skalę z profilu), zaokrąglone w górę do komórki, rysowane jako druciak **tą samą kamerą FT** na
+  podglądzie i na wypalonych klatkach (widać dopasowanie przed eksportem); ręczna poprawka −/+ X/Y/Z albo gizmo, zapis
+  w profilu modelu; przy postaciach **poza stojąca** (decyzja Mańka 2026-12-14), nie maksimum ze wszystkich animacji.
+  Dzisiejsze narzędzie pudełek w Studiu (Zasoby) zostaje dla źródeł bez 3D (FT `.spr`, PNG Kenney).
 - **Porównanie:** ten sam model przez M3D i przez Three.js – sylwetki mają się pokrywać (kierunek obrotu, skala).
 - **Test w grze:** model z space-kit stoi na mapie TestSkryptow z poprawnym pudełkiem (zasłanianie z postacią).
 - **Gotowe gdy:** zasób z Studia 3D otwiera się w Zasobach i w edytorze animacji bez zmian w C++.
@@ -221,10 +231,13 @@ zasób – jak poprzednie. Dziś każdy model ma swoje materiały, tekstury i ja
 
 ---
 
-## Notatka na start punktu 1 (dla nowej sesji)
+## Notatka na start punktu 2 (dla nowej sesji)
 
-Przeczytaj „Stan” i „Zasada kompatybilności” wyżej, potem PLAN.md punkt 2 (format neutralny, zestawy Kenney).
-Zrób punkt 1: w `gui/studio_assets.cpp` (`SetInfo`) rozpoznaj zestaw `<nazwa>_N/NE/E/SE/S/SW/W/NW.png`
-(`build/studio_home/Kenney/kenney_space-kit/Isometric/`), przelicz kolejność na naszą (0 = lewo-góra, co 45°),
-zbuduj `tools\studio.ps1 -NoRun`, sprawdź zrzutem, test w TestSkryptow (obrót co 1 s), zapytaj Mańka o ocenę,
-commit lokalny, zaktualizuj „Stan” i napisz notatkę na start punktu 2 (decyzje D1–D4 już są – patrz „Stan”).
+Przeczytaj „Stan” i „Zasada kompatybilności” wyżej, potem punkt 2 (w tym akapit „Pudełko”). Studia 3D jeszcze
+**nie ma** – punkt 2 je zakłada (`studio3d/`, Three.js + `serwer.mjs`, `tools/studio3d.ps1`). Maniek pytał, czy
+w nim dobierze skalę, podgląd animacji i liczbę kierunków: skala – punkt 2 (profil `studio3d/style/ft.json`),
+liczba kierunków i kadr – punkt 3, podgląd i wypalanie animacji – punkt 5; powiedz mu, co z tego już działa.
+Wzorce z punktu 1: kolejność kierunków NW N NE E SE S SW W = 0..7 (kierunek 0 = lewo-góra ekranu = +Y mapy),
+punkt w środku pola (space-kit: `set_point` w `gui/studio_assets.cpp`); wypalone kierunki mają leżeć jak w
+`zasoby/Isometric/astronautA` (porównaj z tym samym modelem z `.glb` space-kit). Test w grze: `skrypty/Pokaz.cs`
+(skrypt całej gry, stawia obiekty na mapie startowej – do testu `start.json` → `mapy/sala/mapa.json`, X 21 Y 13 Z 1).
