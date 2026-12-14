@@ -356,7 +356,8 @@ Na konsoli niesprawdzone (nie wgrane).
    ScaleAllSizes 1.4, cienkie paski) i okno 90% pulpitu; konsola bez zmian. Rozmiar liter: Menu → A−/A+ (studio.cfg).
    **Paleta 256 [x]**: opcja eksportu (median cut + k-means, PNG z paletą `lib_png_encode_indexed`), szpon 4,6 → 1,3 MB.
 4. Potem `lib/UI` (skórki z wyeksportowanych okien/przycisków) i okno ekwipunku.
-5. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,
+5. **ZASTĄPIONE przez [PLAN-3D.md](PLAN-3D.md) (2026-12-14, nowy plan Mańka: studio sprajtów i animacji z 3D) – tam
+   zaczynać.** Stara notatka niżej zostaje jako materiał. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,
    ~1,8 ms/klatkę na PC; potem może `.glb`) → kamera iso jak w mapie → 8 kierunków × klatki animacji → arkusz PNG + JSON
    w formacie neutralnym (z punktami i zdarzeniami z edytora animacji). Bez karty graficznej, działa też na konsoli.
    **NOTATKA NA START (2026-12-14, osobna sesja – tu zacząć):** zakres ustalony z Mańkiem: generator sprajtów z modeli

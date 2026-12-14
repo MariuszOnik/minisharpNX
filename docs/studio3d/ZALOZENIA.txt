@@ -1,0 +1,825 @@
+# PROJECT: ISOMETRIC SPRITE & ANIMATION STUDIO
+
+## 1. Wizja projektu
+
+Rozwijamy zaawansowane, ale modułowe narzędzie do tworzenia izometrycznych sprite'ów 2D na podstawie modeli 3D.
+
+Głównym zastosowaniem będzie tworzenie assetów do gier taktycznych w stylu Fallout Tactics, ale narzędzie ma być uniwersalne i pozwalać na wykorzystanie w innych projektach.
+
+Chcę mieć możliwość:
+
+- importowania modeli 3D z różnych gier i formatów;
+- składania nowych postaci z istniejących elementów;
+- dodawania i wymieniania wyposażenia;
+- importowania animacji z Mixamo;
+- retargetingu animacji pomiędzy różnymi szkieletami;
+- tworzenia własnych zestawów animacji;
+- generowania sprite'ów w 4, 8 lub 16 kierunkach;
+- kontrolowania kamery, oświetlenia i jakości renderowania;
+- definiowania hitboxów, collision boxów i innych metadanych;
+- eksportowania kompletnych pakietów assetów.
+
+Nie jest to tylko konwerter 3D do PNG. Docelowo ma to być małe studio produkcyjne do tworzenia animowanych assetów do gier izometrycznych.
+
+## 2. Analiza istniejącego projektu
+
+Zanim zaczniesz implementację:
+
+1. Przeanalizuj cały aktualny kod.
+2. Zidentyfikuj istniejące funkcje renderera SDL.
+3. Sprawdź aktualny sposób importowania modeli.
+4. Sprawdź sposób generowania sprite'ów.
+5. Zidentyfikuj istniejące formaty danych i metadane.
+6. Wskaż elementy, które można zachować.
+7. Przygotuj plan rozszerzenia architektury.
+
+Nie usuwaj działających funkcji bez uzasadnienia.
+
+Rozważ zastosowanie Three.js jako głównego renderera 3D z wykorzystaniem WebGL.
+
+SDL może pozostać częścią systemu do testowania i wyświetlania wygenerowanych sprite'ów.
+
+Renderer, system animacji, edytor assetów i eksport powinny być niezależnymi modułami.
+
+## 3. Badanie formatów modeli z gier Fallout
+
+To jeden z najważniejszych etapów projektu.
+
+Chcę wykorzystywać modele i zasoby pochodzące z:
+
+- Fallout 3;
+- Fallout New Vegas;
+- Fallout Van Buren (materiały i zasoby dostępne z projektu).
+
+Nie zakładaj, że wszystkie te gry wykorzystują identyczne formaty.
+
+### 3.1. Dokumentacja techniczna
+
+Zbadaj i przygotuj dokumentację formatów:
+
+**Fallout 3 / Fallout New Vegas:**
+- NIF - geometria, hierarchia, węzły, szkielety i animacje;
+- DDS - tekstury;
+- KF - animacje i klipy, jeśli dotyczy danego zasobu;
+- EGM / EGt / inne powiązane formaty, jeśli okażą się przydatne;
+- ESP / ESM - struktura rekordów i odwołania do zasobów;
+- BSA - archiwizacja zasobów;
+- pozostałe formaty istotne dla importu modeli i wyposażenia.
+
+Sprawdź różnice pomiędzy wersjami formatów wykorzystywanymi w Fallout 3 i New Vegas.
+
+**Fallout Van Buren:**
+
+Zbadaj dostępne materiały techniczne, dokumentację, modele, tekstury i formaty zasobów.
+
+Nie zakładaj, że Van Buren używa formatów NIF.
+
+Ustal:
+- jakie zasoby rzeczywiście są dostępne;
+- jakie formaty można odczytać;
+- czy istnieją narzędzia społecznościowe;
+- czy możliwa jest konwersja modeli do formatu pośredniego.
+
+### 3.2. Źródła dokumentacji
+
+Poszukaj dokumentacji i narzędzi w szczególności:
+
+- NifTools / NifSkope;
+- dokumentacja Gamebryo / NetImmerse;
+- dokumentacja Blender NIF Add-on;
+- dokumentacja formatów Bethesda;
+- społeczność modderska Nexus Mods;
+- dokumentacja xEdit;
+- narzędzia do obsługi archiwów BSA;
+- dostępne materiały techniczne Van Buren.
+
+Nie ograniczaj się do pierwszego wyniku wyszukiwania.
+
+Przygotuj raport zawierający:
+- nazwę formatu;
+- wersję;
+- przeznaczenie;
+- strukturę danych;
+- dostępne biblioteki;
+- dostępne konwertery;
+- ograniczenia;
+- rekomendowany sposób importowania.
+
+Oddziel informacje potwierdzone dokumentacją od hipotez.
+
+### 3.3. Moduł importu Fallout
+
+Zaprojektuj osobny moduł Fallout Asset Importer.
+
+Powinien umożliwiać:
+- odczytywanie modeli;
+- importowanie tekstur;
+- odtwarzanie materiałów;
+- rozpoznawanie szkieletów;
+- importowanie wyposażenia;
+- zachowanie hierarchii obiektów;
+- konwersję do wspólnego formatu wewnętrznego.
+
+Preferowany format pośredni: GLB / glTF.
+
+Nie zakładaj, że zwykła konwersja NIF do GLB zachowa wszystkie właściwości. Wykrywaj i raportuj utracone informacje.
+
+## 4. Model Assembly Studio - składanie postaci z części
+
+To bardzo ważna funkcjonalność.
+
+Chcę mieć możliwość budowania nowych postaci na podstawie istniejących modeli i elementów wyposażenia.
+
+Przykład:
+
+1. Importuję model człowieka.
+2. Dodaję hełm z Fallout 3.
+3. Dodaję karabin z New Vegas.
+4. Dodaję łopatę z innego modelu.
+5. Zmieniam plecak.
+6. Dopasowuję pozycję i orientację elementów.
+7. Zapisuję nowy wariant postaci.
+
+### 4.1. Biblioteka elementów
+
+Stwórz bibliotekę Asset Browser z kategoriami:
+
+- Heads;
+- Bodies;
+- Hair;
+- Helmets;
+- Armor;
+- Clothing;
+- Weapons;
+- Melee Weapons;
+- Backpacks;
+- Accessories;
+- Tools;
+- Miscellaneous.
+
+Każdy element powinien mieć:
+- miniaturę;
+- nazwę;
+- źródło;
+- kategorię;
+- skalę;
+- pivot;
+- informacje o kompatybilności;
+- informacje o materiale;
+- informacje o punkcie mocowania.
+
+### 4.2. System socketów
+
+Zaprojektuj system mocowania elementów do postaci.
+
+Przykładowe sockety:
+
+- head;
+- helmet;
+- right_hand;
+- left_hand;
+- right_hand_weapon;
+- left_hand_weapon;
+- back;
+- backpack;
+- belt;
+- shoulder_left;
+- shoulder_right.
+
+Socket powinien mieć:
+- pozycję;
+- rotację;
+- skalę;
+- przypisaną kość;
+- offset lokalny.
+
+Elementy muszą podążać za animacją szkieletu.
+
+Przykład:
+Karabin przypięty do prawej dłoni musi poruszać się razem z dłonią podczas strzelania i przeładowywania.
+
+### 4.3. Dopasowywanie wyposażenia
+
+Dodaj:
+- automatyczne dopasowanie skali;
+- przesuwanie i obracanie elementu;
+- ręczną korektę pozycji;
+- zmianę punktu mocowania;
+- podgląd w czasie rzeczywistym;
+- zapisywanie konfiguracji postaci.
+
+Nie wszystkie modele będą miały identyczne szkielety i punkty mocowania. Musi istnieć możliwość ręcznego przypisania socketów.
+
+### 4.4. System wariantów postaci
+
+Jedna baza postaci powinna pozwalać na tworzenie wielu wariantów.
+
+Przykładowo:
+- Raider z karabinem;
+- Raider z łopatą;
+- NCR Ranger z hełmem;
+- żołnierz w pancerzu;
+- cywil z plecakiem.
+
+Nie duplikuj całej geometrii bez potrzeby. Przechowuj konfigurację wyposażenia jako osobny preset.
+
+## 5. Import animacji i Retargeting Studio
+
+Obsługa animacji 3D jest obowiązkowa.
+
+Preferowane formaty:
+- FBX;
+- GLB / GLTF;
+- KF i inne formaty gier, jeśli uda się opracować ich importer.
+
+Szczególnie ważna jest obsługa animacji z Mixamo.
+
+### 5.1. Import animacji Mixamo
+
+Chcę móc:
+1. Importować animację Mixamo FBX.
+2. Importować model docelowy.
+3. Automatycznie rozpoznawać kości.
+4. Dopasowywać szkielety.
+5. Wykonywać retargeting.
+6. Oglądać wynik.
+7. Zapisywać animację na modelu docelowym.
+
+### 5.2. Retargeting
+
+System musi uwzględniać:
+- automatyczne bone mapping;
+- ręczne przypisywanie kości;
+- różne nazewnictwo;
+- T-pose i A-pose;
+- różne proporcje ciała;
+- lokalne osie kości;
+- orientację szkieletu;
+- skalę;
+- root motion;
+- korektę stóp i dłoni;
+- możliwość zapisania profilu retargetingu.
+
+Wykorzystaj Three.js SkeletonUtils jako punkt wyjścia, ale zaprojektuj własną warstwę diagnostyczną i korekcyjną.
+
+Nie zakładaj, że samo przypisanie nazw kości wystarczy.
+
+### 5.3. Animation Editor
+
+Wymagane funkcje:
+- timeline;
+- odtwarzanie i pauza;
+- zmiana prędkości;
+- przycinanie klipów;
+- ustawianie FPS;
+- zapętlanie;
+- korekta root motion;
+- podgląd pozy referencyjnej;
+- porównanie animacji źródłowej i docelowej;
+- zapisywanie klipów.
+
+Dodatkowo:
+- foot IK;
+- ograniczanie ślizgania stóp;
+- korekta pozycji dłoni;
+- możliwość łączenia animacji górnej i dolnej części ciała.
+
+### 5.4. Animation Sets
+
+Przygotuj możliwość tworzenia zestawów:
+
+- idle;
+- walk;
+- run;
+- aim;
+- shoot;
+- reload;
+- melee;
+- hit;
+- death;
+- custom.
+
+Możliwość przypisania różnych animacji do różnych rodzajów broni.
+
+## 6. Kamera i renderowanie izometryczne
+
+Wykorzystaj kamerę ortograficzną.
+
+Konfigurowalne parametry:
+- azymut;
+- elewacja;
+- odległość;
+- skala;
+- kierunek obserwacji;
+- obrót modelu.
+
+Presety:
+- klasyczna izometria;
+- izometria 2:1;
+- widok taktyczny;
+- własne presety.
+
+Obsługa 4, 8, 16 i dowolnej liczby kierunków.
+
+Wszystkie kierunki muszą zachować:
+- identyczną skalę;
+- identyczny rozmiar kadru;
+- wspólny anchor;
+- spójne ustawienie pivotu.
+
+## 7. System oświetlenia
+
+Konfigurowalne:
+- światło kierunkowe;
+- ambient / hemisphere;
+- intensywność;
+- kolor;
+- kierunek;
+- cienie;
+- miękkość cieni.
+
+Presety:
+- neutralny;
+- dzienny;
+- nocny;
+- wnętrze;
+- ciemny;
+- własne ustawienia.
+
+Rendering musi być deterministyczny.
+
+Ten sam model i te same parametry powinny zawsze dawać taki sam wynik.
+
+## 8. Sprite Generator
+
+Możliwość ustawienia:
+- szerokości;
+- wysokości;
+- rozdzielczości;
+- proporcji;
+- paddingu;
+- przezroczystości;
+- automatycznego kadrowania;
+- anchor;
+- pivot;
+- supersamplingu;
+- sposobu downsamplingu.
+
+Przykładowe rozmiary:
+32x32, 48x48, 64x64, 96x96, 128x128, 256x256.
+
+Możliwość wpisania dowolnego rozmiaru.
+
+Oddziel:
+- rozmiar renderowanej grafiki;
+- wymiary obiektu w świecie gry;
+- obszar kolizji;
+- footprint na siatce.
+
+## 9. Animation Baking
+
+Generator musi umożliwiać automatyczne wypalanie animacji do sprite'ów.
+
+Przykładowo:
+
+Model + animacja walk + 8 kierunków + 12 FPS.
+
+Rezultat:
+96 klatek graficznych na sekundę animacji.
+
+Proces:
+1. Odtworzenie animacji na modelu.
+2. Ustawienie czasu klatki.
+3. Aktualizacja szkieletu.
+4. Aktualizacja wyposażenia i socketów.
+5. Renderowanie.
+6. Powtórzenie dla kolejnych klatek.
+7. Powtórzenie dla kolejnych kierunków.
+8. Eksport atlasu i metadanych.
+
+Obsługiwane FPS:
+6, 8, 10, 12, 15, 24, 30.
+
+Wszystkie klatki muszą mieć spójny anchor i kadrowanie.
+
+Możliwość zachowania oryginalnego modelu, animacji i profilu retargetingu, aby ponownie wygenerować sprite'y po zmianie parametrów.
+
+## 10. Metadane i JSON
+
+Każdy asset powinien mieć kompletny opis JSON.
+
+Metadane powinny obejmować:
+
+- ID;
+- nazwę;
+- kategorię;
+- źródłowy model;
+- źródłowe tekstury;
+- źródło gry;
+- rozmiar grafiki;
+- anchor;
+- pivot;
+- iso_box;
+- collision_box;
+- interaction_box;
+- selection_box;
+- footprint;
+- occlusion;
+- layers;
+- sockety;
+- animacje;
+- kierunki;
+- FPS;
+- liczbę klatek;
+- loop;
+- mapowanie klatek atlasu;
+- events.
+
+Oddzielaj dane opisujące wygląd od danych opisujących zachowanie w grze.
+
+Zdarzenia w JSON mają być deklaratywne. Nie wykonuj kodu zawartego w metadanych.
+
+Zaprojektuj wersjonowanie schematu JSON.
+
+## 11. Profile eksportu
+
+Profile:
+- Generic Isometric;
+- Fallout Tactics;
+- Custom Engine.
+
+Każdy profil powinien określać:
+- nazewnictwo kierunków;
+- kolejność klatek;
+- konwencję anchor;
+- strukturę atlasu;
+- format metadanych;
+- footprint;
+- warstwy;
+- zasady eksportu.
+
+Bardzo ważne: zbadaj rzeczywisty format zasobów Fallout Tactics.
+
+Nie zakładaj, że gra akceptuje zwykłe PNG i JSON.
+
+Sprawdź:
+- formaty grafiki;
+- formaty animacji;
+- indeksowanie klatek;
+- kierunki postaci;
+- palety kolorów, jeśli występują;
+- formaty map i obiektów;
+- sposób definiowania kolizji;
+- strukturę archiwów;
+- narzędzia modderskie.
+
+Przygotuj osobny raport kompatybilności.
+
+Jeśli wymagany jest konwerter do natywnego formatu gry, zaprojektuj go jako osobny moduł.
+
+## 12. Interfejs użytkownika
+
+Proponowany układ:
+
+LEWY PANEL:
+- Asset Browser;
+- lista modeli;
+- biblioteka wyposażenia;
+- zestawy postaci;
+- import.
+
+ŚRODEK:
+- viewport 3D;
+- obracanie modelu;
+- podgląd animacji;
+- kamera;
+- oświetlenie.
+
+PRAWY PANEL:
+- właściwości modelu;
+- ustawienia kamery;
+- oświetlenie;
+- sockety;
+- collision box;
+- iso box;
+- eksport.
+
+DODATKOWE ZAKŁADKI:
+- Model Assembly;
+- Rigging;
+- Animation Editor;
+- Sprite Generator;
+- Metadata Editor;
+- Export.
+
+## 13. Organizacja assetów
+
+Zaprojektuj strukturę katalogów umożliwiającą przechowywanie:
+
+- oryginalnych modeli;
+- oryginalnych tekstur;
+- modeli po konwersji;
+- szkieletów;
+- profili retargetingu;
+- animacji źródłowych;
+- animacji docelowych;
+- konfiguracji wyposażenia;
+- wygenerowanych sprite'ów;
+- atlasów;
+- metadanych.
+
+Powinno być możliwe ponowne wygenerowanie assetu bez ponownego importowania i konfigurowania wszystkiego.
+
+## 14. Wymagania techniczne
+
+- Three.js jako renderer 3D, jeśli analiza potwierdzi zasadność migracji.
+- GLB / glTF jako format pośredni.
+- SDL może pozostać jako niezależny moduł.
+- Modułowa architektura.
+- Wersjonowane metadane JSON.
+- Obsługa dużych bibliotek assetów.
+- Cache zaimportowanych modeli i animacji.
+- Powtarzalny rendering.
+- Diagnostyka błędów importu.
+- Możliwość rozbudowy o nowe formaty i profile eksportu.
+
+Nie twórz jednego ogromnego modułu realizującego wszystkie funkcje.
+
+## 15. Plan realizacji
+
+Pracuj etapami.
+
+### Etap 1: Audyt i dokumentacja
+- Analiza istniejącego kodu.
+- Badanie Three.js.
+- Badanie NIF, DDS, KF i BSA.
+- Badanie zasobów Van Buren.
+- Badanie Fallout Tactics.
+- Projekt architektury i JSON.
+
+### Etap 2: Podstawowy renderer
+- Import GLB.
+- Kamera ortograficzna.
+- Oświetlenie.
+- Podgląd modelu.
+- Generowanie 8 kierunków.
+
+### Etap 3: Model Assembly
+- Asset Browser.
+- Biblioteka elementów.
+- Sockety.
+- Dodawanie hełmów, broni, łopat, plecaków i innych części.
+- Zapisywanie presetów postaci.
+
+### Etap 4: Animation Studio
+- Import Mixamo FBX.
+- Import animacji GLB.
+- Skeleton Inspector.
+- Bone Mapping.
+- Retargeting.
+- Podgląd animacji.
+
+### Etap 5: Animation Baking
+- Renderowanie klatek.
+- Generowanie 8 kierunków.
+- Sprite Sheet.
+- JSON.
+- Ponowne generowanie.
+
+### Etap 6: Import Fallout
+- Import NIF.
+- Import tekstur DDS.
+- Obsługa animacji, jeśli możliwa.
+- Konwersja do formatu wewnętrznego.
+- Biblioteka Fallout Assets.
+
+### Etap 7: Eksport Fallout Tactics
+- Badanie natywnego formatu.
+- Adapter eksportu.
+- Testy w grze.
+- Dokumentacja instalowania moda.
+
+## 16. Zasady pracy
+
+Nie implementuj wszystkiego jednocześnie.
+
+Przed każdym etapem:
+1. Przeanalizuj istniejący kod.
+2. Określ zakres zmian.
+3. Zaproponuj rozwiązanie.
+4. Wskaż ryzyka techniczne.
+5. Zaimplementuj mały, działający fragment.
+6. Przetestuj go.
+7. Dopiero potem przejdź dalej.
+
+Nie twórz fikcyjnych importerów ani pozornie działających funkcji.
+
+Jeśli format nie jest rozpoznany, zgłoś to jasno.
+
+Nie pomijaj informacji o utraconych danych podczas konwersji.
+
+Priorytetem jest działające, rozszerzalne narzędzie, a nie duża liczba niedokończonych funkcji.
+
+## 17. Pierwsze zadanie
+
+Na początek NIE rozpoczynaj implementacji wszystkich modułów.
+
+Wykonaj:
+
+1. Audyt obecnego projektu.
+2. Research formatów Fallout 3, New Vegas, Van Buren i Fallout Tactics.
+3. Research bibliotek i narzędzi do retargetingu.
+4. Ocenę migracji SDL do Three.js.
+5. Propozycję architektury.
+6. Propozycję schematu JSON.
+7. Plan pierwszego działającego prototypu.
+
+Przygotuj raport z linkami do dokumentacji, narzędzi i źródeł.
+
+Wyraźnie oddziel fakty potwierdzone od przypuszczeń.
+
+Dopiero po zatwierdzeniu planu rozpocznij implementację.
+
+
+
+8. Dwie dodatkowe funkcje, które szczególnie polecam
+Modular Character Workshop
+
+Możliwość tworzenia całych wariantów postaci z części. Przykładowo jeden szkielet, pięć hełmów, dziesięć rodzajów broni i kilka pancerzy. Generator automatycznie wypala warianty.
+Weapon Animation Preview
+
+Podgląd postaci z bronią podczas całej animacji. Sprawdzanie, czy karabin nie przechodzi przez rękę, czy łopata jest prawidłowo trzymana i czy dłonie trafiają w odpowiednie miejsca.
+Jeszcze jedna ważna uwaga dotycząca modowania: zachowałbym w narzędziu informację o pochodzeniu każdego zasobu i licencji. Samo techniczne zaimportowanie modelu nie oznacza prawa do rozpowszechniania go w modzie. Najbezpieczniej przygotować narzędzie do pracy z lokalnie posiadanymi zasobami i nie dołączać oryginalnych plików gier do paczki moda bez odpowiednich uprawnień.
+
+Moim zdaniem największą wartością tego projektu będzie właśnie połączenie trzech rzeczy: składania postaci z części + retargetingu Mixamo + automatycznego renderowania animacji izometrycznych. To może być naprawdę użyteczne narzędzie, nie tylko do Fallouta. 😁
+
+
+# Research Task: Fallout Asset Formats & Importer Development
+
+Przeprowadź szczegółową analizę poniższych projektów i dokumentacji. Celem jest przygotowanie technicznej podstawy dla Isometric Sprite & Animation Studio.
+
+## Fallout 3 / New Vegas
+
+1. https://github.com/TES5Edit/fopdoc
+2. https://tes5edit.github.io/fopdoc/
+3. https://github.com/niftools/nifxml
+4. https://github.com/niftools/nifskope
+5. https://github.com/ousnius/nifly
+6. https://github.com/BadDogSkyrim/PyNifly
+7. https://github.com/BadDogSkyrim/BethesdaLibrary
+
+Zbadaj:
+- NIF geometry;
+- NiNode hierarchy;
+- NiTriShape;
+- NiSkinInstance;
+- NiSkinData;
+- NiSkinPartition;
+- skeleton hierarchy;
+- material and texture references;
+- DDS textures;
+- KF animation files;
+- animation controllers;
+- collision data;
+- model attachment points.
+
+Ustal dokładne wersje NIF używane przez Fallout 3 i New Vegas.
+
+## Archiwa Bethesda
+
+1. https://github.com/0xra0/BSA-Browser
+2. https://github.com/SulfurNitride/Rust-BSA-BA2-Handler
+3. https://github.com/jzebedee/bsasharp
+
+Zbadaj BSA v104, kompresję, strukturę katalogów, ścieżki zasobów i ekstrakcję plików.
+
+## Fallout Tactics
+
+1. https://github.com/APAmk2/FORT
+
+Zbadaj:
+- ZAR;
+- TIL;
+- grafikę i palety;
+- sprite'y;
+- animacje;
+- kierunki postaci;
+- formaty zasobów;
+- możliwość tworzenia nowych assetów;
+- możliwość integracji z natywnym formatem gry.
+
+Nie zakładaj, że FORT obsługuje wszystkie formaty gry. Sprawdź rzeczywisty kod i zakres implementacji.
+
+## Fallout Van Buren
+
+1. https://github.com/OpenJE/patterns
+2. https://github.com/OpenJE/openvb
+3. https://github.com/bsimser/Van-Buren-Explorer
+
+Zbadaj:
+- GRP;
+- B3D / G3D;
+- TGA;
+- SKEL;
+- ANIM;
+- CRITTER;
+- ITEM;
+- WEAPON;
+- ARMOR;
+- pozostałe formaty związane z modelami i animacjami.
+
+Wykorzystaj wzorce ImHex i dokumentację OpenVB.
+
+Określ, które formaty są rozpoznane, które częściowo rozpoznane, a które nadal wymagają reverse engineeringu.
+
+## Wynik badania
+
+Przygotuj:
+
+1. Tabelę wszystkich formatów i ich przeznaczenia.
+2. Informację o wersjach formatów.
+3. Linki do konkretnych plików źródłowych implementujących parsery.
+4. Informację o dostępnych bibliotekach.
+5. Ocenę możliwości wykorzystania bibliotek bezpośrednio w naszym projekcie.
+6. Wskazanie brakujących funkcji.
+7. Propozycję architektury importerów.
+8. Propozycję wspólnego formatu pośredniego GLB.
+9. Przykładowy pipeline importu modelu, tekstur i animacji.
+10. Listę testów porównujących wyniki z NifSkope, Blenderem i innymi narzędziami referencyjnymi.
+
+W przypadku nieznanych struktur nie zgaduj. Oznacz je jako nierozpoznane.
+
+Oddziel dokumentację potwierdzoną od hipotez wynikających z reverse engineeringu.
+
+Nie implementuj jeszcze całego importera. Najpierw przygotuj raport i plan prototypu.
+
+Zapisz wyniki w pliku FORMAT_RESEARCH.md w repozytorium projektu. Dodaj osobną tabelę COMPATIBILITY_MATRIX.md.
+
+7. Moja rekomendacja: od czego zacząć?
+Kolejność techniczna
+1. NIF + DDS
+   
+   Najpierw Fallout 3 i New Vegas. Masz dokumentację, Nifly i PyNifly.
+2. Model Assembly
+   
+   Zaimportuj człowieka, hełm, karabin i łopatę. Sprawdź sockety i mocowanie do kości.
+3. Mixamo Retargeting
+   
+   Przenieś chodzenie i strzelanie na model docelowy.
+4. Sprite Baking
+   
+   Wygeneruj 8 kierunków, animowane atlasowe PNG i JSON.
+5. Fallout Tactics
+   
+   Rozpracuj ZAR, TIL i natywne wymagania gry. Przygotuj adapter eksportu.
+6. Van Buren
+   
+   Osobny importer eksperymentalny na podstawie OpenJE.
+
+Jedna rzecz, która mnie szczególnie zainteresowała: OpenJE może dać Ci możliwość wykorzystania zasobów Van Buren, które normalnie trudno byłoby wprowadzić do współczesnego pipeline'u 3D.
+
+A FORT może pomóc z drugiej strony, czyli przy rozpoznaniu, jak Fallout Tactics przechowuje swoje grafiki.
+
+Masz więc potencjalnie trzy światy do połączenia: modele 3D Bethesdy, zasoby Van Buren i docelowy silnik graficzny Fallout Tactics. To już całkiem ambitny warsztat modderski. 😁
+
+
+czesc foramtow do fallout tactics już mamy , sprawdz proszę 
+
+### Standard 3D Model Formats
+
+The application must support importing common, standard 3D formats in addition to game-specific formats such as NIF.
+
+**Required import formats:**
+- **FBX (.fbx)**: static meshes, skeletal meshes, skeletons, skin weights, materials, textures and animations.
+- **glTF 2.0 / GLB (.gltf, .glb)**: meshes, PBR materials, textures, skeletons, skinning and animations. GLB should be preferred as the main internal interchange format.
+- **OBJ (.obj)**: static geometry, UV coordinates, normals and material references through MTL files. OBJ does not provide native skeletal animation support.
+
+**Additional formats worth considering:**
+- **DAE / Collada (.dae)**: geometry, materials, skeletons and animation where supported.
+- **STL (.stl)**: static geometry, mainly for simple mesh imports.
+- **PLY (.ply)**: static geometry and vertex attributes.
+
+### Import Pipeline Requirements
+
+1. All imported models must be converted into a common internal scene representation.
+2. Preserve mesh hierarchy, transforms, materials, texture references, UV coordinates and normals whenever the source format supports them.
+3. Preserve skeletons, bone hierarchies, skin weights and animation clips when available.
+4. Provide import options for scale, axis orientation, mesh optimization and material conversion.
+5. Detect missing textures and unresolved material references, and report them clearly.
+6. Allow importing multiple models and assembling them into a single character or object.
+7. Do not assume every format supports every feature. Clearly report which features were imported, unsupported or lost during conversion.
+
+### Recommended Architecture
+
+Use GLB/glTF 2.0 as the preferred internal interchange format, but do not make the application dependent on it as the only supported source format.
+
+Keep format-specific importers separate from the internal scene representation:
+
+`FBX / GLB / OBJ / DAE / NIF / Other Game Formats → Import Adapters → Common Scene Representation → Model Assembly / Animation / Sprite Baking`
+
+The standard formats must work independently of the Fallout-specific importers. A user should be able to import an ordinary FBX or GLB model, assemble it with other assets, apply animations and generate isometric sprites without needing any Fallout game files.
+
+
+rob plan , bo to duzy projekt. 
+
+co punkt komit lokalny i nowe okno czatu z notatka dla Ciebie ok ?
