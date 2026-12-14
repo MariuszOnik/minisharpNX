@@ -303,6 +303,16 @@ Na konsoli niesprawdzone (nie wgrane).
 3. **Edytor animacji** (dla wszystkich zasobów, nie tylko FT): klatki, **linia czasu**, **zdarzenia przypięte do klatki jak w
    Unity** (krok, strzał, dźwięk…), zapis w formacie neutralnym; test: animowany obiekt w TestSkryptow.
 4. Potem `lib/UI` (skórki z wyeksportowanych okien/przycisków) i okno ekwipunku.
+5. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,
+   ~1,8 ms/klatkę na PC; potem może `.glb`) → kamera iso jak w mapie → 8 kierunków × klatki animacji → arkusz PNG + JSON
+   w formacie neutralnym (z punktami i zdarzeniami z edytora animacji). Bez karty graficznej, działa też na konsoli.
+6. **Do decyzji: prawdziwe 3D przez `rlgl.h` z `D:\Programowanie\raylib-nx`** (port raylib na Switcha, OpenGL ES 2 przez
+   EGL). Wnioski 2026-12-14: całego raylib (rcore_nx) **nie da się** mieć obok SDL – oba chcą mieć własne okno/EGL na
+   Switchu. Sam `rlgl.h` to tylko warstwa nad GL i może działać w kontekście GL utworzonym przez SDL
+   (`SDL_GL_CreateContext`). Ale studio rysuje dziś przez `SDL_Renderer` (ImGui sdlrenderer2, `Gfx` w studio_game.cpp) –
+   mieszanie surowego GL z SDL_Renderer jest kruche (stan GL). Czysta droga: SDL = okno, wejście, dźwięk; GL = rysowanie
+   (ImGui backend opengl3 + `Gfx` i 3D na rlgl). To duża przebudowa rysowania – dopiero gdy generator sprajtów i narzędzia
+   będą gotowe; najpierw mały prototyp na PC: SDL + kontekst GL + rlgl (kostka 3D) + ImGui opengl3, potem to samo na konsoli.
 Niezacommitowane zmiany Mańka (nie ruszane): `skrypty/Automat.cs`, `Skrypty.cs`, mapa `sala`, `edytor.Pomysly.md` (pomysł:
 edytor map – D-pad po osiach iso, przyciąganie do pudełka sprajta). Automat się kompiluje (gra startuje).
 
