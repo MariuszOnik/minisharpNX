@@ -1,6 +1,7 @@
 // TestSkryptow (projekt gry): postac gracza, odchudzona kopia z Wykrywacza (bez wykrywacza, kopania i 3D).
-// Postac z Fallout Tactics na mapie: animacje z pliku .spr (rozpakowywane dopiero, gdy potrzebne), chodzenie po drodze
-// z Map.Droga, drabiny, 8 kierunkow. Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
+// Postac na mapie: animacje z zasobu (.json + arkusze PNG, Animacja.cs) albo prosto z pliku FT .spr (SprajtFT.cs) -
+// wybor rozszerzeniem pliku (Program.PostacPlik). Chodzenie po drodze z Map.Droga, drabiny, 8 kierunkow.
+// Rysuje sie w kolejnosci z obiektami mapy (pudelko a x a x wysokosc).
 using Iso;
 using IsoMapa;
 using System.IO;
@@ -18,7 +19,9 @@ class Postac : MapObject
     public int Bok = 3;                 // pol na bok (FT: czlowiek 3)
     public float Chod = 10, Bieg = 25, Wspinanie = 6;   // pol na sekunde (chod i bieg jak we FreeFT)
     public bool Biegnie;
-    OdtwarzaczFT odt;
+    OdtwarzaczFT odtFT;                 // postac z pliku .spr
+    OdtwarzaczAnim odtA;                // postac z zasobu .json (arkusze PNG)
+    int bx = 3, by = 9;                 // pudelko z pliku: szerokosc i wysokosc
     int kierunek;
     List<Odcinek> droga = new List<Odcinek>();
     float pudX, pudY;                   // na drabinie postac jest przy szczeblach, a pudelko pole przed nimi
@@ -29,12 +32,24 @@ class Postac : MapObject
     public bool Idzie => droga.Count > 0;
     public Vector3 Miejsce => new Vector3(X, Y, Z);
 
+    // plik: "zasoby/.../x.json" (zasob PNG) albo "zasoby/.../x.spr" (plik FT)
     public static Postac Nowa(Mapa mapa, string plik, Vector3 p)
     {
         var o = new Postac();
         o.Map = mapa;
         o.Script = "Postac";
-        o.odt = new OdtwarzaczFT(SprajtFT.Wczytaj(plik));
+        if (plik.EndsWith(".spr"))
+        {
+            o.odtFT = new OdtwarzaczFT(SprajtFT.Wczytaj(plik));
+            o.bx = o.odtFT.Sprajt.Spr.BoxX; o.by = o.odtFT.Sprajt.Spr.BoxY;
+        }
+        else
+        {
+            AnimZasob z = AnimZasob.Wczytaj(plik.Substring(0, plik.Length - 5));
+            if (z == null) throw new Exception("nie ma " + plik);
+            o.odtA = new OdtwarzaczAnim(z);
+            if (z.Plik.Pudlo != null) { o.bx = z.Plik.Pudlo.X; o.by = z.Plik.Pudlo.Y; }
+        }
         o.X = p.x; o.Y = p.y; o.Z = p.z;
         o.Wstaw();
         o.Graj("StandBreathe");
@@ -43,7 +58,7 @@ class Postac : MapObject
 
     void Wstaw()
     {
-        Body = Map.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, odt.Sprajt.Spr.BoxY, true);
+        Body = Map.Swiat.Add(0, 0, 0, Bok - 0.4f, Bok - 0.4f, by, true);
         Body.Tag = this;
         Przestaw();
     }
@@ -64,8 +79,9 @@ class Postac : MapObject
     // pudelko troche mniejsze i wyzej, zeby nie wchodzilo w schodki i sciany (sortowanie tego nie lubi)
     void Przestaw() { Body.MoveTo(X + 0.2f - pudX, Y + 0.2f - pudY, Z + 1.05f); }
 
-    public void Graj(string n) { odt.Graj(n); }
-    public void Wczytaj(string n) { odt.Sprajt.Wez(n); }       // animacja od razu, zeby gra potem nie stawala
+    public void Graj(string n) { if (odtFT != null) odtFT.Graj(n); else odtA.Graj(n); }
+    // animacja od razu, zeby gra potem nie stawala
+    public void Wczytaj(string n) { if (odtFT != null) odtFT.Sprajt.Wez(n); else odtA.Zasob.Przygotuj(n); }
 
     // kierunek sprajta FT: 0 = +Y mapy (w lewo w gore ekranu), dalej co 45 stopni przez +X
     static int Strona(float dx, float dy)
@@ -77,8 +93,9 @@ class Postac : MapObject
     public override void Draw()
     {
         if (!IsShown) return;
-        float m = (Bok - odt.Sprajt.Spr.BoxX) / 2f;     // wezsza postac (2 x 2) na srodku swojego pola
-        odt.Rysuj(Map.Swiat, X + m, Y + m, Z, kierunek);
+        float m = (Bok - bx) / 2f;                      // wezsza postac (2 x 2) na srodku swojego pola
+        if (odtFT != null) odtFT.Rysuj(Map.Swiat, X + m, Y + m, Z, kierunek);
+        else odtA.Rysuj(Map.Swiat, X + m, Y + m, Z, kierunek);
     }
 
     // odwraca sie w strone punktu mapy
@@ -145,7 +162,7 @@ class Postac : MapObject
         for (int straz = 0; straz < 8 && zostalo > 0 && droga.Count > 0; straz++) zostalo = Krok(droga[0], zostalo);
         if (droga.Count == 0) Graj("StandBreathe");
         Przestaw();
-        odt.Update(dt);
+        if (odtFT != null) odtFT.Update(dt); else odtA.Update(dt);
         if (Idzie)
         {
             // kroki co kawalek drogi: chod co 5 pol (ok. 1 m), bieg co 6, drabina co 2 szczeble

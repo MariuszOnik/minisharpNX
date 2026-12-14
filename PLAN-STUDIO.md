@@ -93,6 +93,10 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   podgląd mapy”; na konsoli zadziała tylko, jeśli na karcie jest `minisharpnx/FT`. W paczce są też stare
   `zasoby/critters/bdc_N.png`, `deathclaw_N.png` (~50 MB, sprajty używają już arkuszy z `"Arkusze"`) – widać je
   w „Największe pliki”; usunąć czy nie – decyzja Mańka.
+  **Rozstrzygnięte 2026-12-14:** postać gracza z FT `.spr` przez „Dołącz” (domyślnie), opcja PNG: `Program.cs`
+  `PostacPlik` – rozszerzenie wybiera format (`.spr` → `SprajtFT.cs`, `.json` → arkusze PNG, `Animacja.cs`), ścieżka
+  od „/” = w plikach FT, inna = w projekcie (`zasoby/characters/leathermale.json` + PNG, start na PC 25 ms zamiast
+  180 ms). Stare `bdc_4..6`, `deathclaw_N.png` usunięte (Kosz); zestaw `bdc` (14 MB, nieużywany) zostaje.
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
   - `studio_game.cpp` (Gfx, pad/klawiatura, dźwięk) i `studio_gui.cpp` (Gui.* gier) – już używane przez studio_pc.
   - `studio_map.cpp`, `studio_iso.cpp`, `studio_assets.cpp`, `studio_anim.cpp`: każdy rysuje się „w bieżącym oknie

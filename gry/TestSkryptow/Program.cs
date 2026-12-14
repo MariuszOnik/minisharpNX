@@ -19,7 +19,11 @@ class Start
 
 class Program
 {
-    const string PostacPlik = "/sprajty/characters/leathermale.spr";   // w plikach FT (SprajtFT.FolderFT)
+    // postac gracza - wybor rozszerzeniem: .spr = plik Fallout Tactics (rozpakowywany przy starcie, na konsoli ok. 1 s),
+    // .json = zasob z arkuszami PNG (szybszy start). Sciezka od "/" = w plikach FT (SprajtFT.FolderFT; w paczce przez
+    // "Dolacz"), inna = w projekcie.
+    const string PostacPlik = "/sprajty/characters/leathermale.spr";
+    // const string PostacPlik = "zasoby/characters/leathermale.json";
     static Mapa mapa;
     static Postac gracz;
     static bool sledz = true;
@@ -131,9 +135,9 @@ class Program
     // gracz na znaczniku startu albo w miejscu do stania najblizej srodka widoku
     static void Gracz(Start s)
     {
-        string ft = SprajtFT.FolderFT();
-        string plik = ft == null ? null : ft + PostacPlik;
-        if (plik == null || !File.Exists(plik)) { Game.Warn("Nie ma postaci " + PostacPlik + " (pliki FT) - tylko podglad mapy"); return; }
+        string plik = PostacPlik;
+        if (plik.StartsWith("/")) { string ft = SprajtFT.FolderFT(); plik = ft == null ? null : ft + plik; }
+        if (plik == null || !File.Exists(plik)) { Game.Warn("Nie ma postaci " + PostacPlik + " - tylko podglad mapy"); return; }
         Vector3 m = new Vector3(s.X, s.Y, s.Z);
         bool jest = s.Gracz && mapa.Swiat.NaviRegion(m) >= 0;
         if (!jest) jest = MiejsceNaSrodku(mapa, out m);

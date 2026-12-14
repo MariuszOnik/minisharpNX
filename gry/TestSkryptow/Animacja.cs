@@ -121,6 +121,18 @@ class AnimZasob
         return null;
     }
 
+    // arkusze animacji wczytane od razu (inaczej przy pierwszej klatce, a to na konsoli chwila)
+    public void Przygotuj(string nazwa)
+    {
+        AnimOpis a = Wez(nazwa);
+        if (a == null) return;
+        for (int i = a.Pierwsza; i < a.Pierwsza + a.Kierunki * a.Ramek && i < Plik.Ramki.Count; i++)
+        {
+            int k = Plik.Ramki[i].A;
+            if (obrazy[k] == 0) obrazy[k] = Gfx.LoadImage(folder + Plik.Arkusze[k]);
+        }
+    }
+
     // ramka i tak, zeby jej punkt byl w (x, y)
     public void Rysuj(int i, float x, float y, float s)
     {
