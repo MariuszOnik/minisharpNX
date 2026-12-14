@@ -231,6 +231,7 @@ char g_host[64] = "192.168.1.22:5000";
 
 std::string zip_path() { return g_home + "/eksport/" + g_name + ".zip"; }
 std::string host_file() { return g_home + "/eksport/konsola.txt"; }
+std::string sent_file() { return g_home + "/eksport/" + g_name + ".wyslano.txt"; }
 
 std::string json_esc(const std::string& s) {
     std::string o;
@@ -241,7 +242,9 @@ std::string gra_json() {
     time_t now = time(nullptr);
     char d[32]; strftime(d, sizeof d, "%Y-%m-%d %H:%M:%S", localtime(&now));
     return "{\n  \"Nazwa\": \"" + json_esc(g_name) + "\",\n  \"Wersja\": \"" + std::string(d, 16) + "\",\n  \"Data\": \"" + d +
-           "\",\n  \"ScenaStartowa\": \"" + json_esc(g_chk.start) + "\",\n  \"Studio\": \"MiniSharpNX Studio PC\"\n}\n";
+           "\",\n  \"ScenaStartowa\": \"" + json_esc(g_chk.start) + "\",\n  \"Pliki\": \"" + std::to_string(all_files().size() + 1) +
+           "\",\n  \"Dolaczone\": \"" + std::to_string(g_addSeen ? extra_files(nullptr).size() : 0) +
+           "\",\n  \"Studio\": \"MiniSharpNX Studio PC\"\n}\n";
 }
 
 int zip_thread(void*) {
@@ -286,6 +289,13 @@ int ftp_thread(void*) {
     curl_slist_free_all(post);
     curl_easy_cleanup(c);
     g_job.ok = r == CURLE_OK;
+    if (g_job.ok) {                     /* co jest na konsoli: Data paczki, kiedy, dokąd (okno eksportu to pokazuje) */
+        std::string j, why;
+        pack_read_text(g_job.zip, "gra.json", j, &why);
+        time_t now = time(nullptr);
+        char d[32]; strftime(d, sizeof d, "%Y-%m-%d %H:%M", localtime(&now));
+        write_file(sent_file(), pack_json_str(j, "Data") + "\n" + d + "\n" + g_job.host + "\n");
+    }
     g_job.msg = g_job.ok ? "wysłano na konsolę: sdmc:" + fin + " – w odtwarzaczu Y = odśwież, A = Graj"
                          : std::string("FTP: ") + curl_easy_strerror(r) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
     g_job.done = true;
@@ -344,6 +354,61 @@ void show_in_explorer(const std::string& p) {
 
 const ImVec4 RED(1, 0.45f, 0.4f, 1), GREEN(0.5f, 0.9f, 0.5f, 1), YELLOW(1, 0.8f, 0.35f, 1);
 
+/* ---------- co wiadomo o ostatniej paczce: gra.json z niej, czy starsza od projektu, co wysłano na konsolę ---------- */
+struct ZipInfo {
+    long long mtime = -1;               /* .zip na dysku (0 = nie ma) */
+    std::string data, pliki, dolaczone; /* z gra.json w paczce */
+    long long newest = 0; std::string newestName;   /* najnowszy plik źródłowy paczki */
+    std::string sentData, sentWhen, sentHost;
+    Uint32 checked = 0;
+} g_zi;
+std::string when_text(long long t) {
+    time_t tt = (time_t)t, now = time(nullptr);
+    char a[32], b[32];
+    strftime(a, sizeof a, "%Y-%m-%d", localtime(&tt)); strftime(b, sizeof b, "%Y-%m-%d", localtime(&now));
+    strftime(a, sizeof a, strcmp(a, b) ? "%d.%m %H:%M" : "%H:%M", localtime(&tt));
+    return a;
+}
+void zip_info_refresh() {
+    if (g_zi.checked && SDL_GetTicks() - g_zi.checked < 1000) return;
+    g_zi.checked = SDL_GetTicks() | 1;
+    std::string zp = zip_path();
+    long long mt = is_file(zp) ? file_mtime(zp) : 0;
+    if (mt != g_zi.mtime) {
+        g_zi.mtime = mt; g_zi.data.clear(); g_zi.pliki.clear(); g_zi.dolaczone.clear();
+        std::string j, why;
+        if (mt && pack_read_text(zp, "gra.json", j, &why)) {
+            g_zi.data = pack_json_str(j, "Data"); g_zi.pliki = pack_json_str(j, "Pliki"); g_zi.dolaczone = pack_json_str(j, "Dolaczone");
+        }
+    }
+    g_zi.newest = 0; g_zi.newestName.clear();
+    for (auto& f : all_files()) {
+        long long t = file_mtime(f.src);
+        if (t > g_zi.newest) { g_zi.newest = t; g_zi.newestName = f.name.compare(0, 8, "projekt/") == 0 ? f.name.substr(8) : f.name; }
+    }
+    std::string sf = read_file(sent_file());
+    size_t a = sf.find('\n'), b = a == std::string::npos ? a : sf.find('\n', a + 1);
+    g_zi.sentData = a == std::string::npos ? "" : sf.substr(0, a);
+    g_zi.sentWhen = b == std::string::npos ? "" : sf.substr(a + 1, b - a - 1);
+    g_zi.sentHost = b == std::string::npos ? "" : sf.substr(b + 1, sf.find('\n', b + 1) - b - 1);
+}
+void zip_info_ui() {
+    zip_info_refresh();
+    if (!g_zi.mtime) { ImGui::TextDisabled("Paczki jeszcze nie ma – Eksportuj .zip."); ImGui::TextDisabled("Na konsolę: nie wysyłana."); return; }
+    std::string t = "Paczka z " + (g_zi.data.empty() ? when_text(g_zi.mtime) : g_zi.data.substr(0, 16));
+    if (!g_zi.pliki.empty()) t += ", " + g_zi.pliki + " plików";
+    if (!g_zi.dolaczone.empty() && g_zi.dolaczone != "0") t += ", w tym " + g_zi.dolaczone + " dołączonych spoza projektu";
+    ImGui::TextUnformatted(t.c_str());
+    if (g_zi.newest > g_zi.mtime) {
+        ImGui::SameLine();
+        ImGui::TextColored(YELLOW, "– STARSZA niż projekt (%s %s): kliknij Eksportuj .zip", g_zi.newestName.c_str(), when_text(g_zi.newest).c_str());
+    }
+    if (g_zi.sentWhen.empty()) ImGui::TextDisabled("Na konsolę: nie wysyłana z tego Studia.");
+    else if (!g_zi.data.empty() && g_zi.sentData == g_zi.data)
+        ImGui::TextColored(GREEN, "Na konsoli ta sama paczka (wysłana %s na %s).", g_zi.sentWhen.c_str(), g_zi.sentHost.c_str());
+    else ImGui::TextColored(YELLOW, "Na konsoli starsza paczka (z %s, wysłana %s) – Wyślij na konsolę.", g_zi.sentData.substr(0, 16).c_str(), g_zi.sentWhen.c_str());
+}
+
 } // namespace
 
 void pc_export_init(const std::string& home) {
@@ -364,6 +429,7 @@ void pc_export_play_begin(const std::string& projDir) {
 
 void pc_export_open(const std::string& projDir, const std::string& name) {
     g_projDir = projDir; g_name = name; g_open = true;
+    g_zi = ZipInfo();
     g_lastMsg.clear();
     if (getenv("MS_STUDIO_PC_DOLACZ")) g_addSeen = true;     /* test: jak zaznaczone pole „Dołącz” */
     run_check();
@@ -397,7 +463,7 @@ void pc_export_window() {
     ImGui::TextDisabled("Paczka = tylko pliki projektu + biblioteki z 'using'. Na konsoli: sdmc:/minisharpnx/gry/%s.zip", g_name.c_str());
     ImGui::Separator();
 
-    float bottom = ImGui::GetFrameHeightWithSpacing() * 5 + 10;
+    float bottom = ImGui::GetFrameHeightWithSpacing() * 5 + ImGui::GetTextLineHeightWithSpacing() * 2 + 10;
     ImGui::BeginChild("##spr", ImVec2(0, -bottom), ImGuiChildFlags_Borders);
     if (c.compiled) ImGui::TextColored(GREEN, "✓ Kompilacja: bez błędów");
     else { ImGui::TextColored(RED, "✗ Kompilacja:"); ImGui::SameLine(); ImGui::TextWrapped("%s", c.compileMsg.c_str()); }
@@ -471,6 +537,7 @@ void pc_export_window() {
     bool have = is_file(zp);
     ImGui::Text("Plik: %s", zp.c_str());
     if (have) { ImGui::SameLine(); ImGui::TextDisabled("(%s)", size_text(file_size(zp)).c_str()); }
+    zip_info_ui();
     ImGui::BeginDisabled(job_busy() || !c.compiled);
     if (ImGui::Button("Eksportuj .zip", ImVec2(180, 0))) job_start(JOB_ZIP);
     ImGui::EndDisabled();
