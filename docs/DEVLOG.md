@@ -426,3 +426,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-14: Zasoby – wybór animacji do eksportu, arkusze na kolekcję w podfolderze sprajta, eksport po kawałku z paskiem postępu; szpon 30,8 MB → 4,6 MB (7 animacji), gra czyta nowy układ.
 - 2026-12-14: Paleta 256 kolorów jako opcja eksportu (szpon 1,3 MB) i edytor animacji (linia czasu, czasy kroków, zdarzenia przy kroku, zapis do JSON); test: zdarzenie dodane w edytorze widać w dzienniku gry.
 - 2026-12-14: Edytor animacji: nowa animacja z zaznaczonych kroków (też wspak), kopiowanie zdarzeń do innych animacji (po czasie), czas kroku przeciąganiem krawędzi.
+- 2026-12-14: Dźwięki zdarzeń: eksport FT uzupełnia „Plik” po nazwach FT i kopiuje WAV-y, edytor z odsłuchem, gra gra losowy wariant (test: atak szpona). UI PC: przeciągane kolumny, mniejszy styl, większe okno.

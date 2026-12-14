@@ -23,6 +23,33 @@ class AnimZdarzenie
 {
     public string Nazwa { get; set; }
     public List<int> P { get; set; }
+    public string Plik { get; set; }        // dzwiek: zasoby/dzwieki/<Plik>.wav albo <Plik>1.wav, <Plik>2.wav... (losowy)
+}
+
+// Dzwieki zdarzen: wczytane raz, wariant losowy (FT: deathclawattack1..3)
+static class Dzwieki
+{
+    public static string Folder = "zasoby/dzwieki/";
+    static Dictionary<string, List<int>> wczytane = new Dictionary<string, List<int>>();
+
+    // gra jeden wariant; zwraca nazwe pliku albo null, gdy nie ma zadnego
+    public static string Zagraj(string plik)
+    {
+        if (plik == null || plik == "") return null;
+        List<int> l;
+        if (!wczytane.TryGetValue(plik, out l))
+        {
+            l = new List<int>();
+            if (File.Exists(Folder + plik + ".wav")) l.Add(Audio.Load(Folder + plik + ".wav"));
+            for (int i = 1; i <= 9; i++)
+                if (File.Exists(Folder + plik + i + ".wav")) l.Add(Audio.Load(Folder + plik + i + ".wav"));
+            wczytane[plik] = l;
+        }
+        if (l.Count == 0) return null;
+        int k = Random.Next(l.Count);
+        Audio.Play(l[k]);
+        return plik + (l.Count > 1 ? "" + (k + 1) : "");
+    }
 }
 
 class AnimKrok
@@ -75,6 +102,10 @@ class AnimZasob
         while (k >= 0 && sciezka[k] != '/') k--;
         z.folder = k < 0 ? "" : sciezka.Substring(0, k + 1);
         z.obrazy = new int[z.Plik.Arkusze.Count];
+        // dzwieki leza obok folderu zasobu: zasoby/critters/x.json -> zasoby/dzwieki/
+        int j = k - 1;
+        while (j >= 0 && sciezka[j] != '/') j--;
+        Dzwieki.Folder = (j < 0 ? "" : sciezka.Substring(0, j + 1)) + "dzwieki/";
         return z;
     }
 
@@ -100,7 +131,7 @@ class OdtwarzaczAnim
     public AnimZasob Zasob;
     public AnimOpis Anim;
     public bool Koniec;                     // animacja bez petli doszla do ostatniego kroku
-    public Action<string> NaZdarzenie;      // zdarzenie z kroku, ktory sie wlasnie zaczal
+    public Action<AnimZdarzenie> NaZdarzenie;   // zdarzenie z kroku, ktory sie wlasnie zaczal (dzwiek z Plik gra sam)
     int krok;
     float czas;                             // ms w biezacym kroku
 
@@ -110,7 +141,7 @@ class OdtwarzaczAnim
     {
         AnimOpis a = Zasob.Wez(nazwa);
         if (a == null) return false;
-        if (a == Anim) return true;
+        if (a == Anim && !Koniec) return true;
         Anim = a; krok = 0; czas = 0; Koniec = false;
         Zdarzenia();
         return true;
@@ -119,8 +150,12 @@ class OdtwarzaczAnim
     void Zdarzenia()
     {
         List<AnimZdarzenie> l = Anim.Kroki[krok].Zdarzenia;
-        if (l == null || NaZdarzenie == null) return;
-        foreach (AnimZdarzenie e in l) NaZdarzenie(e.Nazwa);
+        if (l == null) return;
+        foreach (AnimZdarzenie e in l)
+        {
+            if (e.Plik != null && e.Plik != "") Dzwieki.Zagraj(e.Plik);
+            if (NaZdarzenie != null) NaZdarzenie(e);
+        }
     }
 
     public void Update(float dt)

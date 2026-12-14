@@ -5,6 +5,7 @@
 #include "ft_formats.h"
 #include "json_mini.h"
 #include "studio_anim.h"
+#include "splitter.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <string>
@@ -139,12 +140,90 @@ float g_scale = 4;
 bool g_fit = true;
 
 /* the sprite shown (.spr): its animations play in the preview, converted to the neutral steps (what the export writes) */
-struct NEvent { std::string name; std::vector<int> p; };
+struct NEvent { std::string name; std::vector<int> p; std::string file; };   /* file = "Plik": a sound (zasoby/dzwieki/<file>[N].wav) */
 struct NStep { int frame = 0, ms = 67; std::vector<NEvent> ev; };
 struct NAnim { std::string name; int coll = -1; bool loop = false; int jump = 0; std::vector<NStep> steps; };
 FtSpr g_spr;
 bool g_isSpr;
 std::vector<NAnim> g_nanims;
+
+/* ---------- FT sounds: an event "dzwiek" has no file; FT takes <creature><action>[N].wav from sound/game
+   (Polish copy: dzwieki/game), e.g. deathclawattack1..3; N = a random variant. The creature part is not always the
+   sprite's name (bdc -> babdeathclaw): guessed, and on the PC it can be typed. */
+std::string g_sndDir;                       /* "" = not found */
+std::vector<std::string> g_sndFiles;        /* lowercase names without .wav */
+bool g_sndListed;
+char g_sndPrefix[64];                       /* the shown sprite's creature part */
+const char* SND_ACTS[] = { "attack", "death", "hit", "walk", "run", "fidget", "getup", "magic", "climb", "pickup", "dodge" };
+
+std::string strip_digits(std::string s) { while (!s.empty() && isdigit((unsigned char)s.back())) s.pop_back(); return s; }
+void sound_list() {
+    if (g_sndListed) return;
+    g_sndListed = true;
+    for (const char* c : { "/FT/dzwieki/game", "/FT/sound/game", "/dzwieki/game", "/sound/game" })
+        if (is_dir(g_appDir + c)) { g_sndDir = g_appDir + c; break; }
+    if (g_sndDir.empty()) return;
+    if (DIR* d = opendir(g_sndDir.c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string n = lower(e->d_name);
+            if (n.size() > 4 && n.compare(n.size() - 4, 4, ".wav") == 0) g_sndFiles.push_back(n.substr(0, n.size() - 4));
+        }
+        closedir(d);
+    }
+    std::sort(g_sndFiles.begin(), g_sndFiles.end());
+}
+bool sound_has(const std::string& base) {
+    for (const std::string& f : g_sndFiles) if (strip_digits(f) == base) return true;
+    return false;
+}
+/* the creature part for a sprite: its name if there are such files, else the shortest one with the name's letters in
+   order (bdc -> babdeathclaw) */
+std::string sound_prefix_guess(const std::string& sprite) {
+    sound_list();
+    std::string b = lower(sprite), best;
+    std::vector<std::string> prefixes;
+    for (const std::string& f : g_sndFiles) {
+        std::string t = strip_digits(f);
+        for (const char* a : SND_ACTS) {
+            size_t n = strlen(a);
+            if (t.size() > n && t.compare(t.size() - n, n, a) == 0) { prefixes.push_back(t.substr(0, t.size() - n)); break; }
+        }
+    }
+    for (const std::string& p : prefixes) if (p == b) return b;
+    for (const std::string& p : prefixes) {
+        if (p.empty() || b.empty() || p[0] != b[0]) continue;
+        size_t k = 0;
+        for (char c : p) if (k < b.size() && c == b[k]) k++;
+        if (k == b.size() && (best.empty() || p.size() < best.size())) best = p;
+    }
+    return best;
+}
+/* the sound of an animation: <prefix><action> if there are such files, "" = none */
+std::string sound_for(const std::string& prefix, const std::string& anim) {
+    if (prefix.empty()) return "";
+    std::string a = lower(anim), act;
+    if (a.find("attack") != std::string::npos) act = "attack";
+    else if (a.find("death") != std::string::npos) act = "death";
+    else if (a.find("recoil") != std::string::npos) act = "hit";
+    else for (const char* x : SND_ACTS) if (a.find(x) != std::string::npos) { act = x; break; }
+    if (act.empty() || !sound_has(prefix + act)) return "";
+    return prefix + act;
+}
+/* the files of a sound (all variants) into <to>/; false = some could not be copied */
+bool sound_copy(const std::string& base, const std::string& to, int* copied) {
+    make_dirs(to);
+    bool ok = true;
+    for (const std::string& f : g_sndFiles) {
+        if (strip_digits(f) != base) continue;
+        FILE* in = fopen((g_sndDir + "/" + f + ".wav").c_str(), "rb");
+        if (!in) { ok = false; continue; }
+        std::vector<uint8_t> b; uint8_t buf[65536]; size_t n;
+        while ((n = fread(buf, 1, sizeof buf, in)) > 0) b.insert(b.end(), buf, buf + n);
+        fclose(in);
+        if (write_file(to + "/" + f + ".wav", b.data(), b.size())) (*copied)++; else ok = false;
+    }
+    return ok;
+}
 int g_anim, g_sdir, g_step, g_coll = -1, g_shownFrame = -1, g_shownDir = -1;
 float g_clock;
 bool g_paused;
@@ -380,6 +459,7 @@ bool open_sprite(const std::string& name, std::string* why) {
     g_nanims.clear();
     for (const FtAnim& a : g_spr.anims) if (a.coll >= 0) g_nanims.push_back(convert(g_spr, a));
     g_use.assign(g_nanims.size(), true);
+    snprintf(g_sndPrefix, sizeof g_sndPrefix, "%s", sound_prefix_guess(base_of(name)).c_str());
     if (g_nanims.empty()) { *why = "sprajt bez animacji"; return false; }
     int start = 0;                      /* a standing one first, if there is */
     for (size_t i = 0; i < g_nanims.size(); i++) if (lower(g_nanims[i].name).find("stand") != std::string::npos) { start = (int)i; break; }
@@ -563,6 +643,7 @@ bool write_asset_json(const std::string& path, const std::string& source, const 
                     j += ",\"Zdarzenia\":[";
                     for (size_t e = 0; e < st.ev.size(); e++) {
                         j += std::string(e ? "," : "") + "{\"Nazwa\":" + json_quote(st.ev[e].name);
+                        if (!st.ev[e].file.empty()) j += ",\"Plik\":" + json_quote(st.ev[e].file);
                         if (!st.ev[e].p.empty()) {
                             j += ",\"P\":[";
                             for (size_t q = 0; q < st.ev[e].p.size(); q++) j += (q ? "," : "") + std::to_string(st.ev[e].p[q]);
@@ -605,6 +686,8 @@ struct Job {
     FtSpr s;                                /* its own copy: the preview may change meanwhile */
     std::vector<NAnim> anims;
     std::vector<int> colls;
+    std::string snd;                        /* the creature part of its sounds */
+    int sounds = 0;                         /* sound files copied */
     size_t ci = 0;
     std::vector<std::string> sheets;
     std::vector<OFrame> frames;
@@ -669,7 +752,7 @@ bool pack_collection(Job& j, int c, std::string* why) {
 }
 
 /* starts a sprite: data = its file's bytes, use = which animations (empty = all) */
-bool job_sprite(Job& j, const std::string& name, std::vector<uint8_t>&& data, const std::vector<bool>& use, std::string* why) {
+bool job_sprite(Job& j, const std::string& name, std::vector<uint8_t>&& data, const std::vector<bool>& use, const std::string& snd, std::string* why) {
     j.spr = false;
     j.s = FtSpr();
     j.s.data = std::move(data);
@@ -683,6 +766,8 @@ bool job_sprite(Job& j, const std::string& name, std::vector<uint8_t>&& data, co
         k++;
         if (!on) continue;
         j.anims.push_back(convert(j.s, a));
+        for (NStep& st : j.anims.back().steps)      /* "dzwiek" -> its file by FT's names */
+            for (NEvent& e : st.ev) if (e.name == "dzwiek" && e.file.empty()) e.file = sound_for(snd, a.name);
         if (std::find(j.colls.begin(), j.colls.end(), a.coll) == j.colls.end()) j.colls.push_back(a.coll);
     }
     if (j.anims.empty()) { *why = name + ": nie wybrano zadnej animacji"; return false; }
@@ -697,6 +782,15 @@ bool job_sprite_end(Job& j, std::string* why) {
         out.push_back({ &n, k.dirs, k.frames, j.firstOf[n.coll] });
     }
     j.spr = false;
+    std::vector<std::string> done;                  /* the sounds: next to the folder, zasoby/dzwieki/ */
+    std::string to = j.dir.substr(0, j.dir.find_last_of('/')) + "/dzwieki";
+    for (const NAnim& n : j.anims)
+        for (const NStep& st : n.steps)
+            for (const NEvent& e : st.ev)
+                if (!e.file.empty() && std::find(done.begin(), done.end(), e.file) == done.end()) {
+                    done.push_back(e.file);
+                    sound_copy(e.file, to, &j.sounds);
+                }
     bool r = write_asset_json(j.dir + "/" + j.base + ".json", source_of(j.name), j.sheets, j.frames, out, &j.s, why);
     j.s = FtSpr();
     return r;
@@ -732,6 +826,7 @@ void job_step() {
         if (j.queue.empty()) {
             j.on = false;
             g_status = "zapisano " + std::to_string(j.ok) + " do " + j.dir.substr(g_appDir.size() + 1);
+            if (j.sounds) g_status += ", dzwiekow " + std::to_string(j.sounds) + " do zasoby/dzwieki";
             if (j.bad) g_status += ", bledow " + std::to_string(j.bad) + " (" + j.last + ")";
             return;
         }
@@ -745,7 +840,8 @@ void job_step() {
             std::vector<bool> use;
             if (i == g_sel && g_isSpr) { data = g_spr.data; use = g_use; }      /* the shown one: the animations chosen */
             else if (!file_bytes(name, data, &why)) { j.bad++; j.last = why; j.doneItems++; continue; }
-            if (!job_sprite(j, name, std::move(data), use, &why)) { j.bad++; j.last = why; j.doneItems++; }
+            std::string snd = i == g_sel && g_isSpr ? std::string(g_sndPrefix) : sound_prefix_guess(base_of(name));
+            if (!job_sprite(j, name, std::move(data), use, lower(snd), &why)) { j.bad++; j.last = why; j.doneItems++; }
             continue;
         }
         if (g_ents[i].kind == K_IMAGE) {
@@ -1113,7 +1209,8 @@ bool assets_ui() {
     job_step();
     float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    float listW = fs * 12, stripW = fs * 8.5f;
+    static float listW = 0, stripW = 0;                 /* dragged by the bars between the columns */
+    if (listW == 0) { listW = fs * 12; stripW = fs * 8.5f; }
 
     /* left: the place's list */
     ImGui::BeginChild("zasoby_lista", ImVec2(listW, avail.y), ImGuiChildFlags_Borders);
@@ -1141,7 +1238,7 @@ bool assets_ui() {
     ImGui::EndChild();
     ImGui::EndChild();
     if (go >= 0) enter(go);
-    ImGui::SameLine();
+    ui_splitter("##dziel_lista", &listW, 1, avail.y, fs * 6, avail.x - stripW - fs * 12);
 
     /* middle: the picture */
     ImGui::BeginChild("zasoby_obraz", ImVec2(avail.x - listW - stripW - sp * 2, avail.y));
@@ -1149,6 +1246,10 @@ bool assets_ui() {
         auto B = [&](const char* l, float w) { bool r = ImGui::Button(l, ImVec2(w, big)); ImGui::SameLine(); return r; };
         if (B("<", fs * 2.6f)) next_image(-1);
         if (B(">", fs * 2.6f)) next_image(1);
+        float zw = fs * 2.6f;
+        if (B("-", zw)) g_scale = std::max(1.0f, g_scale - 1);
+        if (B("+", zw)) g_scale = std::min(16.0f, g_scale + 1);
+        if (B("[ ]", zw)) g_fit = true;
         ImGui::BeginGroup();
         if (g_isSpr) {
             ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
@@ -1159,16 +1260,10 @@ bool assets_ui() {
             else ImGui::TextDisabled("bez punktu (stuknij obrazek, by ustawic)");
         } else ImGui::TextDisabled(" ");
         ImGui::EndGroup();
-        float zw = fs * 2.6f;
-        ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - (zw * 3 + sp * 2));
-        if (B("-", zw)) g_scale = std::max(1.0f, g_scale - 1);
-        if (B("+", zw)) g_scale = std::min(16.0f, g_scale + 1);
-        if (B("[ ]", zw)) g_fit = true;
-        ImGui::NewLine();
         canvas(ImGui::GetContentRegionAvail());
     }
     ImGui::EndChild();
-    ImGui::SameLine();
+    ui_splitter("##dziel_pasek", &stripW, -1, avail.y, fs * 6, avail.x - listW - fs * 12);
 
     /* right: big buttons */
     ImGui::BeginChild("zasoby_pasek", ImVec2(0, avail.y), ImGuiChildFlags_Borders);
@@ -1206,13 +1301,25 @@ bool assets_ui() {
             if (ImGui::Button("Wszystkie", ImVec2(hw, 0))) g_use.assign(g_use.size(), true);
             ImGui::SameLine();
             if (ImGui::Button("Zadna", ImVec2(hw, 0))) g_use.assign(g_use.size(), false);
+            ImGui::TextDisabled("dzwieki stwora:");
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputTextWithHint("##snd", g_sndDir.empty() ? "brak FT/dzwieki/game" : "np. deathclaw", g_sndPrefix, sizeof g_sndPrefix);
+            if (ImGui::IsItemHovered()) {
+                int n = 0; std::string pre = lower(g_sndPrefix);
+                for (const std::string& f : g_sndFiles) if (!pre.empty() && f.compare(0, pre.size(), pre) == 0) n++;
+                ImGui::SetTooltip("%s\nplikow %s*.wav: %d\n(zdarzenie \"dzwiek\" dostaje <ten tekst><akcja>, np. attack)",
+                                  g_sndDir.empty() ? "nie ma folderu z dzwiekami FT" : g_sndDir.substr(g_appDir.size() + 1).c_str(), pre.c_str(), n);
+            }
             std::string js = export_dir() + "/" + base_of(g_ents[g_sel].name) + ".json";
             struct stat st;
             ImGui::Spacing();
             ImGui::BeginDisabled(stat(js.c_str(), &st) != 0 || g_job.on);
-            if (ImGui::Button("Edytuj animacje", ImVec2(-1, big))) { std::string why; if (!anim_edit_open(g_ren, js, &why)) g_status = why; }
+            if (ImGui::Button(stat(js.c_str(), &st) == 0 ? "Edytuj animacje" : "Edytuj (po eksporcie)", ImVec2(-1, big))) { std::string why; if (!anim_edit_open(g_ren, js, &why)) g_status = why; }
             ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("wyeksportowany %s (najpierw Eksportuj)", js.substr(g_appDir.size() + 1).c_str());
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (stat(js.c_str(), &st) == 0) ImGui::SetTooltip("Otwiera w edytorze animacji plik gry:\n%s", js.substr(g_appDir.size() + 1).c_str());
+                else ImGui::SetTooltip("Edytor zmienia plik gry, nie oryginal z FT.\nTen sprajt nie jest jeszcze w grze - kliknij najpierw Eksportuj,\npowstanie %s", js.substr(g_appDir.size() + 1).c_str());
+            }
         } else {
             ImGui::BeginDisabled(!g_hasPoint);
             if (ImGui::Button("Bez punktu", ImVec2(-1, big))) g_hasPoint = false;

@@ -18,6 +18,7 @@
 #include "studio_iso.h"
 #include "studio_map.h"
 #include "studio_assets.h"
+#include "padui.h"
 #include "studio_ai.h"
 #include "json_mini.h"
 #include <cfloat>
@@ -1235,7 +1236,12 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (cfg->log) { cfg->log("SDL_Init: "); cfg->log(SDL_GetError()); cfg->log("\n"); }
         return 1;
     }
-    SDL_Window* win = SDL_CreateWindow("MiniSharpNX Studio", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720,
+    int winW = 1280, winH = 720;                    /* the console's screen; on the PC a bigger window (90% of the desktop) */
+    SDL_Rect desk;
+    if (!studio_compact() && !cfg->fullscreen && SDL_GetDisplayUsableBounds(0, &desk) == 0 && desk.w > 1400) {
+        winW = desk.w * 9 / 10; winH = desk.h * 9 / 10;
+    }
+    SDL_Window* win = SDL_CreateWindow("MiniSharpNX Studio", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH,
                                        (cfg->fullscreen ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_RESIZABLE) | SDL_WINDOW_ALLOW_HIGHDPI);
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren) {
@@ -1251,11 +1257,15 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     ImGui::StyleColorsDark();
     ImGuiStyle& st = ImGui::GetStyle();
-    st.ScaleAllSizes(1.4f);
     st.FrameRounding = 4; st.ChildRounding = 4; st.PopupRounding = 4;
-    st.ScrollbarSize = 30; st.GrabMinSize = 40;     /* scroll bars for a finger */
+    if (studio_compact()) {                         /* the console: sizes for a finger */
+        st.ScaleAllSizes(1.4f);
+        st.ScrollbarSize = 30; st.GrabMinSize = 40;
+    } else {                                        /* the PC: a mouse, smaller gaps and bars (decision 2026-12-14) */
+        st.ScrollbarSize = 16; st.GrabMinSize = 14;
+    }
     st.SelectableTextAlign = ImVec2(0, 0.5f);       /* tall list rows: the name in the middle */
-    st.TouchExtraPadding = ImVec2(4, 4);            /* a finger is less exact than a mouse */
+    if (studio_compact()) st.TouchExtraPadding = ImVec2(4, 4);     /* a finger is less exact than a mouse */
     io.MouseDoubleClickMaxDist = 30;                /* a double tap (selects a word in the code): two taps of a finger */
     io.MouseDoubleClickTime = 0.45f;
     load_settings();

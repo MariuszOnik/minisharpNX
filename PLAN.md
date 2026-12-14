@@ -334,8 +334,14 @@ Na konsoli niesprawdzone (nie wgrane).
    Dodane [x]: Shift+klik = zakres kroków → „Nowa animacja z kroków” (też wspak; te same ramki sprajta, zdarzenia idą
    z krokami); „Kopiuj zdarzenia do...” (w to samo miejsce czasu, np. chód 12 kroków → bieg 10; opcja „zastąp”);
    przeciąganie prawej krawędzi kroku = czas (co 5 ms, Shift co 1 ms). Sprawdzone myszą + zapis + diff JSON.
-   Następne: **dźwięki** – FT `dzwiek` nie ma parametru, plik wynika z nazwy: `dzwieki/game/<stwór><akcja>[N].wav`
-   (deathclaw + attack/death/hit/walk/run/fidget/getup/magic; bdc → `babdeathclaw`), wariant N losowy.
+   **Dźwięki [x]**: FT `dzwiek` nie ma parametru, plik wynika z nazwy: `dzwieki/game/<stwór><akcja>[N].wav`
+   (deathclaw + attack/death/hit/walk/run/fidget/getup/magic; bdc → `babdeathclaw` zgadywane po literach), wariant N
+   losowy. Format: zdarzenie `{"Nazwa":"dzwiek","Plik":"deathclawattack"}`; eksport uzupełnia `Plik` i kopiuje warianty
+   do `zasoby/dzwieki/` (Zasoby PC: pole „dzwieki stwora” do poprawki ręcznej). Edytor: lista dźwięków projektu + ▶,
+   podgląd gra dźwięki kroków. Gra: `Dzwieki.Zagraj` (Animacja.cs), `NaZdarzenie(AnimZdarzenie)`; test `Pokaz`: co 6 s
+   atak → „dzwiek: deathclawattack”, „trafienie”, potem chód.
+   **UI PC [x]**: kolumny Zasobów i edytora z przeciąganą granicą (`gui/splitter.h`); na PC styl pod mysz (bez
+   ScaleAllSizes 1.4, cienkie paski) i okno 90% pulpitu; konsola bez zmian. Rozmiar liter: Menu → A−/A+ (studio.cfg).
    **Paleta 256 [x]**: opcja eksportu (median cut + k-means, PNG z paletą `lib_png_encode_indexed`), szpon 4,6 → 1,3 MB.
 4. Potem `lib/UI` (skórki z wyeksportowanych okien/przycisków) i okno ekwipunku.
 5. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,

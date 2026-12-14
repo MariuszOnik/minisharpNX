@@ -7,6 +7,7 @@
  * Only "Animacje" changes; the rest of the file (sheets, frames, box) is written back as it was read. */
 #include "studio_anim.h"
 #include "json_mini.h"
+#include "splitter.h"
 extern "C" {
 #include "image.h"
 }
@@ -19,10 +20,11 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 
 namespace {
 
-struct AEv { std::string name; std::vector<int> p; };
+struct AEv { std::string name; std::vector<int> p; std::string file; };   /* file = "Plik": a sound, zasoby/dzwieki/<file>[N].wav */
 struct AStep { int frame = 0, ms = 67; std::vector<AEv> ev; };
 struct AAnim { std::string name; int dirs = 1, frames = 1, first = 0, jump = 0; bool loop = false; std::vector<AStep> steps; };
 struct AFrame { int a = 0, x = 0, y = 0, w = 0, h = 0, px = 0, py = 0; };
@@ -43,6 +45,8 @@ bool g_play = true;
 float g_clock;                              /* ms in the current step */
 std::string g_flash; float g_flashT;        /* the last event, shown on the preview */
 char g_newEv[64] = "krok L";
+bool g_sndPreview = true;                   /* play the sounds of the steps in the preview */
+bool sound_play(const std::string& name);
 int g_selA = -1, g_selB = -1;               /* Shift + click on the time line: steps g_selA..g_selB (either order) */
 char g_newName[64];
 bool g_newBack;                             /* the new animation plays the steps backwards */
@@ -71,7 +75,7 @@ bool parse_anims(const JVal* arr) {
                 AStep s; s.frame = ival(&k, "Klatka", 0); s.ms = ival(&k, "Czas", 67);
                 if (const JVal* es = k.get("Zdarzenia"))
                     for (const JVal& e : es->a) {
-                        AEv v; v.name = e.str("Nazwa");
+                        AEv v; v.name = e.str("Nazwa"); v.file = e.str("Plik");
                         if (const JVal* p = e.get("P")) for (const JVal& q : p->a) v.p.push_back((int)q.n);
                         s.ev.push_back(v);
                     }
@@ -140,6 +144,7 @@ void put_anims(std::string& o) {
                 o += ",\"Zdarzenia\":[";
                 for (size_t e = 0; e < s.ev.size(); e++) {
                     o += std::string(e ? "," : "") + "{\"Nazwa\":" + json_quote(s.ev[e].name);
+                    if (!s.ev[e].file.empty()) o += ",\"Plik\":" + json_quote(s.ev[e].file);
                     if (!s.ev[e].p.empty()) {
                         o += ",\"P\":[";
                         for (size_t q = 0; q < s.ev[e].p.size(); q++) o += (q ? "," : "") + std::to_string(s.ev[e].p[q]);
@@ -228,7 +233,7 @@ int copy_events(const AAnim& src, AAnim& dst, bool replace) {
         }
         for (const AEv& e : s.ev) {
             bool dup = false;
-            for (const AEv& x : dst.steps[best].ev) if (x.name == e.name && x.p == e.p) dup = true;
+            for (const AEv& x : dst.steps[best].ev) if (x.name == e.name && x.p == e.p && x.file == e.file) dup = true;
             if (!dup) { dst.steps[best].ev.push_back(e); n++; }
         }
     }
@@ -251,6 +256,7 @@ void tick() {
         if (g_step + 1 < (int)a->steps.size()) g_step++;
         else if (a->loop) g_step = std::max(0, std::min(a->jump, (int)a->steps.size() - 1));
         else { g_clock = 0; g_play = false; break; }
+        if (g_sndPreview) for (const AEv& e : a->steps[g_step].ev) if (!e.file.empty()) { sound_play(e.file); break; }
         if (!a->steps[g_step].ev.empty()) { g_flash = a->steps[g_step].ev[0].name; for (size_t e = 1; e < a->steps[g_step].ev.size(); e++) g_flash += ", " + a->steps[g_step].ev[e].name; g_flashT = 700; }
     }
 }
@@ -271,6 +277,45 @@ void checker(ImDrawList* dl, ImVec2 p0, ImVec2 size) {
     for (float y = 0; y < size.y; y += c)
         for (float x = ((int)(y / c) % 2) * c; x < size.x; x += c * 2)
             dl->AddRectFilled(ImVec2(p0.x + x, p0.y + y), ImVec2(p0.x + std::min(x + c, size.x), p0.y + std::min(y + c, size.y)), IM_COL32(62, 62, 70, 255));
+}
+
+/* ---------- sounds: zasoby/dzwieki/<name>[N].wav (N = variants, one at random) ---------- */
+std::string g_sndDir;                       /* <project>/zasoby/dzwieki */
+std::vector<std::string> g_sndFiles;        /* all .wav there, without .wav */
+std::vector<std::string> g_sndNames;        /* the names without the variant number */
+SDL_AudioDeviceID g_audio;
+
+std::string no_digits(std::string s) { while (!s.empty() && s.back() >= '0' && s.back() <= '9') s.pop_back(); return s; }
+void sounds_scan() {
+    g_sndFiles.clear(); g_sndNames.clear();
+    size_t z = g_path.rfind("/zasoby/");
+    g_sndDir = (z != std::string::npos ? g_path.substr(0, z + 7) : g_folder.substr(0, g_folder.size() - 1)) + "/dzwieki";
+    if (DIR* d = opendir(g_sndDir.c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string n = e->d_name;
+            if (n.size() > 4 && (n.compare(n.size() - 4, 4, ".wav") == 0 || n.compare(n.size() - 4, 4, ".WAV") == 0)) g_sndFiles.push_back(n.substr(0, n.size() - 4));
+        }
+        closedir(d);
+    }
+    std::sort(g_sndFiles.begin(), g_sndFiles.end());
+    for (const std::string& f : g_sndFiles) { std::string b = no_digits(f); if (g_sndNames.empty() || g_sndNames.back() != b) g_sndNames.push_back(b); }
+    g_sndNames.erase(std::unique(g_sndNames.begin(), g_sndNames.end()), g_sndNames.end());
+}
+void sound_stop() { if (g_audio) { SDL_CloseAudioDevice(g_audio); g_audio = 0; } }
+/* one variant of the sound at random; false = no such file */
+bool sound_play(const std::string& name) {
+    std::vector<std::string> v;
+    for (const std::string& f : g_sndFiles) if (no_digits(f) == name) v.push_back(f);
+    if (v.empty()) { g_status = "nie ma dzwieku " + name + " w zasoby/dzwieki"; return false; }
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { g_status = "brak dzwieku: " + std::string(SDL_GetError()); return false; }
+    std::string file = g_sndDir + "/" + v[rand() % v.size()] + ".wav";
+    SDL_AudioSpec spec; Uint8* buf = nullptr; Uint32 len = 0;
+    if (!SDL_LoadWAV(file.c_str(), &spec, &buf, &len)) { g_status = "nie czyta " + file; return false; }
+    sound_stop();
+    g_audio = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
+    if (g_audio) { SDL_QueueAudio(g_audio, buf, len); SDL_PauseAudioDevice(g_audio, 0); }
+    SDL_FreeWAV(buf);
+    return g_audio != 0;
 }
 
 /* ---------- the parts of the screen ---------- */
@@ -468,6 +513,21 @@ void ui_step(float fs) {
             g_dirty = true;
         }
         if (ImGui::IsItemActivated()) mark();
+        if (t.ev[e].name == "dzwiek" || !t.ev[e].file.empty()) {      /* the sound: a name from zasoby/dzwieki + listen */
+            ImGui::SetNextItemWidth(-fs * 2);
+            if (ImGui::BeginCombo("##plik", t.ev[e].file.empty() ? "(bez pliku)" : t.ev[e].file.c_str())) {
+                if (ImGui::Selectable("(bez pliku)", t.ev[e].file.empty())) { mark(); t.ev[e].file.clear(); }
+                for (const std::string& n : g_sndNames)
+                    if (ImGui::Selectable(n.c_str(), n == t.ev[e].file)) { mark(); t.ev[e].file = n; sound_play(n); }
+                if (g_sndNames.empty()) ImGui::TextDisabled("pusto: %s", g_sndDir.c_str());
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(t.ev[e].file.empty());
+            if (ImGui::Button(">##graj", ImVec2(-1, 0))) sound_play(t.ev[e].file);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("odsluchaj (losowy wariant)");
+        }
         ImGui::PopID();
     }
     if (del >= 0) { mark(); t.ev.erase(t.ev.begin() + del); }
@@ -477,7 +537,7 @@ void ui_step(float fs) {
         ImGui::EndCombo();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Dodaj", ImVec2(-1, 0)) && g_newEv[0]) { mark(); t.ev.push_back({ g_newEv, {} }); }
+    if (ImGui::Button("Dodaj", ImVec2(-1, 0)) && g_newEv[0]) { mark(); t.ev.push_back({ g_newEv, {}, "" }); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("klawisz E: to samo przy dowolnym kroku linii czasu");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##wlasne", "albo wpisz wlasna nazwe", g_newEv, sizeof g_newEv);
@@ -557,6 +617,7 @@ bool anim_edit_open(SDL_Renderer* ren, const std::string& path, std::string* why
     }
     if (!parse_anims(root.get("Animacje"))) { *why = "\"Animacje\" to nie lista"; return false; }
     g_undo.clear(); g_redo.clear(); g_dirty = false; g_status.clear();
+    sounds_scan();
     g_anim = 0; g_dir = 0; g_step = 0; g_clock = 0; g_play = true;
     for (int i = 0; i < (int)g_anims.size(); i++) if (g_anims[i].name == "StandWalk" || g_anims[i].name == "Walk") { g_anim = i; break; }
     clamp_sel();
@@ -598,7 +659,7 @@ bool anim_edit_ui() {
         if (ImGui::IsKeyPressed(ImGuiKey_Space)) g_play = !g_play;
         AAnim* a = cur();
         if (a && !a->steps.empty() && ImGui::IsKeyPressed(ImGuiKey_E) && g_newEv[0]) {      /* E = the chosen event onto this step */
-            mark(); a->steps[g_step].ev.push_back({ g_newEv, {} }); g_play = false;
+            mark(); a->steps[g_step].ev.push_back({ g_newEv, {}, "" }); g_play = false;
             g_status = std::string("dodane \"") + g_newEv + "\" do kroku " + std::to_string(g_step + 1);
         }
         if (a && !a->steps.empty()) {
@@ -610,21 +671,23 @@ bool anim_edit_ui() {
     }
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    float listW = std::max(fs * 9, avail.x * 0.2f), stepW = std::max(fs * 12, avail.x * 0.25f), lineH = std::max(fs * 6.0f, avail.y * 0.28f);
+    static float listW = 0, stepW = 0;                  /* dragged by the bars between the columns */
+    if (listW == 0) { listW = std::max(fs * 9, avail.x * 0.2f); stepW = std::max(fs * 12, avail.x * 0.25f); }
+    float lineH = std::max(fs * 6.0f, avail.y * 0.28f);
     float topH = avail.y - lineH - ImGui::GetStyle().ItemSpacing.y;
     ImGui::BeginChild("anim_lewa", ImVec2(listW, topH), ImGuiChildFlags_Borders);
     ui_list(fs);
     ImGui::EndChild();
-    ImGui::SameLine();
+    ui_splitter("##dziel_lewa", &listW, 1, topH, fs * 6, avail.x - stepW - fs * 10);
     float midW = avail.x - listW - stepW - sp * 2;
     ImGui::BeginChild("anim_srodek", ImVec2(midW, topH));
     ui_preview(fs, ImVec2(midW, topH));
     ImGui::EndChild();
-    ImGui::SameLine();
+    ui_splitter("##dziel_prawa", &stepW, -1, topH, fs * 8, avail.x - listW - fs * 10);
     ImGui::BeginChild("anim_prawa", ImVec2(stepW, topH), ImGuiChildFlags_Borders);
     ui_step(fs);
     ImGui::EndChild();
     ui_timeline(fs, lineH);
-    if (!open) { g_on = false; free_sheets(); }
+    if (!open) { g_on = false; free_sheets(); sound_stop(); }
     return open;
 }

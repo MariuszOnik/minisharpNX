@@ -1,13 +1,14 @@
 // Skrypt calej gry: test formatu animacji ze Studia (Zasoby -> sprajt -> Eksportuj do zasoby/critters/).
-// Na mapie "sala" stawia szpona smierci, ktory chodzi w miejscu i co 2 s obraca sie o 45 stopni.
-// Zdarzenia przypiete do klatek (krok L / krok P) ida do dziennika (X) i na dol ekranu.
+// Na mapie "sala" stawia szpona smierci, ktory chodzi w miejscu i co 2 s obraca sie o 45 stopni,
+// a co 6 s atakuje (StandAttackUnarmedOne) - zdarzenie "dzwiek" z Plik gra zasoby/dzwieki/deathclawattack<N>.wav.
+// Zdarzenia przypiete do klatek (krok L / krok P / dzwiek) ida do dziennika (X) i na dol ekranu.
 using IsoMapa;
 
 class Pokaz : GameScript
 {
     const string Plik = "zasoby/critters/deathclaw";
     Stwor stwor;
-    float obrot;
+    float obrot, atak;
     int kroki;
 
     public override void Start()
@@ -15,10 +16,11 @@ class Pokaz : GameScript
         AnimZasob z = AnimZasob.Wczytaj(Plik);
         if (z == null) { Game.Warn("Pokaz: nie ma " + Plik + ".json (Studio: Zasoby -> critters/deathclaw.spr -> Eksportuj)"); return; }
         stwor = Stwor.Nowy(Game.Map, z, 12, 20, 1);
-        stwor.Odt.NaZdarzenie = n =>
+        stwor.Odt.NaZdarzenie = e =>
         {
             kroki++;
-            Game.Dziennik.Add("anim: " + n + " (klatka)");
+            string n = e.Nazwa + (e.Plik != null && e.Plik != "" ? ": " + e.Plik : "");
+            Game.Dziennik.Add("anim: " + n);
             if (Game.Dziennik.Count > 10) Game.Dziennik.RemoveAt(0);
             Game.Say("Szpon: " + n + "  (zdarzen: " + kroki + ")", 1);
         };
@@ -31,5 +33,8 @@ class Pokaz : GameScript
         stwor.Update();
         obrot += Time.Delta();
         if (obrot >= 2) { obrot = 0; stwor.Kierunek = (stwor.Kierunek + 1) % 8; }
+        atak += Time.Delta();
+        if (atak >= 6) { atak = 0; stwor.Odt.Graj("StandAttackUnarmedOne"); }
+        else if (stwor.Odt.Koniec) stwor.Odt.Graj("StandWalk");     // po ataku z powrotem chod
     }
 }
