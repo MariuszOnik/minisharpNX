@@ -142,7 +142,8 @@ async function wczytajModel(rel) {
     modelSciezka = rel;
     const nazwa = rel.split('/').pop().replace(/\.(glb|gltf)$/i, '');
     $('nazwa').value = nazwa;
-    // ustawienia modelu: z <projekt>/<folder>/<nazwa>.3d.json, jesli juz wypalany
+    $('folder').value = folderWBibliotece(rel);
+    // ustawienia modelu: z Assets/<folder>/<nazwa>.3d.json, jesli juz wypalany
     Object.assign(ust, { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 }, Materialy: {} });
     const zap = await czytajJson(sciezkaWyniku() + '.3d.json');
     if (zap && zap.Model === rel) { ust.Skala = zap.Skala ?? 1; ust.Przod = zap.Przod ?? 0; ust.Poprawka = Object.assign({ X: 0, Y: 0, Z: 0 }, zap.Poprawka); ust.Materialy = zap.Materialy || {}; }
@@ -423,7 +424,14 @@ $('dopasuj').onclick = dopasuj;
 $('pokPudlo').onchange = $('pokSiatka').onchange = rysujPodglad;
 
 // ---------- wypalanie ----------
-function sciezkaWyniku() { return $('projekt').value + '/' + $('folder').value.replace(/^\/+|\/+$/g, '') + '/' + $('nazwa').value.trim(); }
+// wynik wypalania idzie do Biblioteki (PLAN-STUDIO, decyzja 8): Assets/<folder>/<nazwa>; do gry przez Studio PC „Dodaj do projektu”
+function sciezkaWyniku() { return 'Assets/' + $('folder').value.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') + '/' + $('nazwa').value.trim(); }
+// Kenney/kenney_space-kit/Models/... -> Animacje/Kenney/space-kit; inne zrodla -> Animacje/<pierwszy folder>
+function folderWBibliotece(rel) {
+    const cz = rel.split('/');
+    if (cz[0] === 'Kenney' && cz.length > 2) return 'Animacje/Kenney/' + cz[1].replace(/^kenney_/, '').replace(/_[0-9.]+$/, '');
+    return 'Animacje/' + (cz.length > 1 ? cz[0] : 'Modele');
+}
 
 async function licencja(rel) {
     const cz = rel.split('/');
@@ -600,9 +608,9 @@ async function pokazIso() {
 $('zMapy').onclick = async () => {
     const s = $('mapaProjekt'); s.innerHTML = '';
     for (const p of await projekty()) { const o = document.createElement('option'); o.textContent = p; s.appendChild(o); }
-    s.value = $('projekt').value; await wypelnijMapy(); $('dlgMapa').showModal();
+    s.value = localStorage.getItem('s3d.mapaProjekt') || 'TestSkryptow'; await wypelnijMapy(); $('dlgMapa').showModal();
 };
-$('mapaProjekt').onchange = wypelnijMapy;
+$('mapaProjekt').onchange = () => { localStorage.setItem('s3d.mapaProjekt', $('mapaProjekt').value); wypelnijMapy(); };
 $('mapaNazwa').onchange = pokazIso;
 $('mapaAnuluj').onclick = () => $('dlgMapa').close();
 $('mapaOk').onclick = async () => {
@@ -621,12 +629,6 @@ $('mapaOk').onclick = async () => {
 (async () => {
     const st = await (await fetch('/api/style')).json();
     for (const n of st) { const o = document.createElement('option'); o.textContent = n; $('styl').appendChild(o); }
-    const pr = await projekty();
-    for (const p of pr) { const o = document.createElement('option'); o.textContent = p; $('projekt').appendChild(o); }
-    $('projekt').value = localStorage.getItem('s3d.projekt') || (pr.includes('TestSkryptow') ? 'TestSkryptow' : pr[0]);
-    $('projekt').onchange = () => localStorage.setItem('s3d.projekt', $('projekt').value);
-    $('folder').onchange = () => localStorage.setItem('s3d.folderWyn', $('folder').value);
-    $('folder').value = localStorage.getItem('s3d.folderWyn') || 'zasoby/3d';
     $('styl').value = st.includes('ft') ? 'ft' : st[0];
     await wczytajStyl($('styl').value);
     przyciskiKierunkow();

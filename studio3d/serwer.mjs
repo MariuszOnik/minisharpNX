@@ -1,7 +1,7 @@
 // MiniSharpNX Studio 3D - maly serwer (PLAN-3D.md, punkt 2). Bez zaleznosci poza Node.
 //   node studio3d/serwer.mjs [folder studio_home] [port]
 // Tylko 127.0.0.1. Czyta pliki z studio_home (projekty gier, paczki Kenney przez dowiazanie). Pisze tylko:
-//   - w studio_home, poza folderami zrodel (Kenney/, FT/) - wypalone zasoby i profile modeli,
+//   - w Bibliotece studio_home/Assets (PLAN-STUDIO, decyzja 8), poza dowiazaniami do zrodel - wypalone zasoby i profile modeli,
 //   - w studio3d/style/*.json - profile stylu.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 const TU = path.dirname(fileURLToPath(import.meta.url));
 const HOME = path.resolve(process.argv[2] || path.join(TU, '..', 'build', 'studio_home'));
 const PORT = Number(process.argv[3] || 8642);
-const TYLKO_DO_CZYTANIA = ['Kenney', 'FT'];          // zrodla: nic tam nie zapisujemy
 
 const TYPY = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -19,6 +18,18 @@ const TYPY = {
     '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8',
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 };
+
+// zapis tylko do Biblioteki: <home>/Assets, i to naprawde w niej - nie przez dowiazanie do zrodel (Assets/Grafika/Kenney,
+// Assets/Kafle/FT...): najblizszy istniejacy folder po rozwinieciu dowiazan musi lezec w prawdziwym Assets
+function wBibliotece(p) {
+    let assets;
+    try { assets = fs.realpathSync(path.join(HOME, 'Assets')); } catch { return false; }
+    let d = p;
+    while (!fs.existsSync(d)) { const up = path.dirname(d); if (up === d) return false; d = up; }
+    let real;
+    try { real = fs.realpathSync(d); } catch { return false; }
+    return (real === assets || real.startsWith(assets + path.sep)) && p.startsWith(path.join(HOME, 'Assets') + path.sep);
+}
 
 // sciezka wzgledna z URL -> bezwzgledna w korzeniu; null = wychodzi poza korzen
 function wKorzeniu(korzen, wzgl) {
@@ -66,9 +77,8 @@ async function api(req, res, u) {
     }
     if (u.pathname === '/api/zapisz' && req.method === 'POST') {   // ?p=<sciezka w studio_home>, cialo = bajty pliku
         const wzgl = (q.get('p') || '').replace(/\\/g, '/').replace(/^\/+/, '');
-        const pierwszy = wzgl.split('/')[0];
         const p = wKorzeniu(HOME, wzgl);
-        if (!p || !wzgl || TYLKO_DO_CZYTANIA.includes(pierwszy)) return wyslij(res, 403, 'tu nie wolno zapisywac: ' + wzgl);
+        if (!p || !wzgl || !wBibliotece(p)) return wyslij(res, 403, 'tu nie wolno zapisywac (tylko Assets/, bez dowiazan do zrodel): ' + wzgl);
         const dane = await cialo(req);
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, dane);

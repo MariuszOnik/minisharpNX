@@ -4,7 +4,9 @@
  * Inspektor (prawo), na dole Zasoby projektu / Biblioteka / Konsola; przegrody przeciąga mysz, układ zapisany
  * w <folder>/studio_pc.cfg. Graj uruchamia Program.cs projektu (jak Run starego Studia) z obrazem gry w panelu
  * Scena. Moduły gry (studio_game.cpp: Gfx, studio_gui.cpp: Gui) są te same co w starym Studiu.
+ * Krok 1: dół = Zasoby projektu i Biblioteka (pc_assets.cpp), zaznaczony zasób w Inspektorze.
  * Do zrzutów: MS_STUDIO_PC_PROJECT=<nazwa> otwiera projekt, MS_STUDIO_PC_PLAY=1 od razu Graj,
+ * MS_STUDIO_PC_TAB=biblioteka|konsola wybiera zakładkę dołu,
  * MS_STUDIO_SHOT=<plik.bmp> zapisuje okno po MS_STUDIO_PC_FRAMES klatkach (domyślnie 90) i kończy. */
 #define SDL_MAIN_HANDLED                /* main() jest nasze, bez SDL2main */
 #include <SDL.h>
@@ -15,6 +17,7 @@
 #include "studio_game.h"
 #include "studio_gui.h"
 #include "splitter.h"
+#include "pc_assets.h"
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -151,28 +154,18 @@ void scan_projects() {
         if (is_file(g_home + "/" + n + "/Program.cs")) g_projects.push_back(n);
 }
 
-struct FileNode { std::string name, path; bool dir; long size; std::vector<FileNode> kids; };
-FileNode scan_tree(const std::string& path, const std::string& name, int depth = 0) {
-    FileNode n{ name, path, true, 0, {} };
-    if (depth > 6) return n;
-    for (auto& d : list_dir(path, true)) if (d[0] != '.') n.kids.push_back(scan_tree(path + "/" + d, d, depth + 1));
-    for (auto& f : list_dir(path, false)) n.kids.push_back({ f, path + "/" + f, false, file_size(path + "/" + f), {} });
-    return n;
-}
-
 std::string g_project;                  /* otwarty projekt (nazwa), "" = ekran startowy */
 std::string g_projDir;
-FileNode g_files;                       /* Zasoby projektu: drzewo plików */
 std::vector<std::string> g_scenes;      /* na razie: mapy/<m> projektu (krok 5: sceny/<nazwa>.json) */
 std::string g_startScene;               /* mapa ze start.json */
-enum { SEL_NONE, SEL_PROJECT, SEL_SCENE, SEL_FILE };
+enum { SEL_NONE, SEL_PROJECT, SEL_SCENE, SEL_ASSET };
 int g_selKind = SEL_NONE;
-std::string g_sel;                      /* scena (nazwa) albo plik (ścieżka) */
+std::string g_sel;                      /* scena (nazwa); zasób zaznacza pc_assets */
 
 void open_project(const std::string& name) {
     g_project = name;
     g_projDir = g_home + "/" + name;
-    g_files = scan_tree(g_projDir, name);
+    pc_assets_open_project(g_projDir);
     g_scenes = is_dir(g_projDir + "/mapy") ? list_dir(g_projDir + "/mapy", true) : std::vector<std::string>();
     g_startScene.clear();
     std::string st = read_file(g_projDir + "/start.json");
@@ -192,7 +185,7 @@ struct Run {
 } g_run;
 double g_ms;
 char g_input[512];
-bool g_focusInput, g_showConsole;
+bool g_focusInput, g_showConsole, g_showLibrary;
 bool g_playOnly;                        /* „Graj” z ekranu startowego: gra na całe okno, Stop wraca do startu */
 std::string g_status;
 
@@ -444,27 +437,9 @@ void inspector_ui() {
         std::string d = g_projDir + "/mapy/" + g_sel;
         ImGui::TextDisabled("mapy/%s", g_sel.c_str());
         for (auto& f : list_dir(d, false)) ImGui::BulletText("%s  %s", f.c_str(), size_text(file_size(d + "/" + f)).c_str());
-    } else if (g_selKind == SEL_FILE) {
-        std::string n = g_sel.substr(g_sel.find_last_of('/') + 1);
-        ImGui::Text("Plik: %s", n.c_str());
-        ImGui::TextDisabled("%s", g_sel.substr(g_projDir.size() + 1).c_str());
-        ImGui::Text("Rozmiar: %s", size_text(file_size(g_sel)).c_str());
+    } else if (g_selKind == SEL_ASSET) {
+        pc_assets_inspector();
     } else ImGui::TextDisabled("nic nie zaznaczono");
-}
-
-void file_tree(const FileNode& n) {
-    for (auto& k : n.kids) {
-        if (k.dir) {
-            if (ImGui::TreeNodeEx(k.path.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth, "%s/", k.name.c_str())) { file_tree(k); ImGui::TreePop(); }
-        } else {
-            ImGuiTreeNodeFlags f = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
-            if (g_selKind == SEL_FILE && g_sel == k.path) f |= ImGuiTreeNodeFlags_Selected;
-            ImGui::TreeNodeEx(k.path.c_str(), f, "%s", k.name.c_str());
-            if (ImGui::IsItemClicked()) { g_selKind = SEL_FILE; g_sel = k.path; }
-            ImGui::SameLine(ImGui::GetContentRegionMax().x - 90);
-            ImGui::TextDisabled("%s", size_text(k.size).c_str());
-        }
-    }
 }
 
 void console_ui() {
@@ -485,16 +460,15 @@ void console_ui() {
 void bottom_ui() {
     if (ImGui::BeginTabBar("##dol")) {
         if (ImGui::BeginTabItem("Zasoby projektu")) {
-            if (ImGui::SmallButton("Odśwież")) g_files = scan_tree(g_projDir, g_project);
-            ImGui::BeginChild("##pliki");
-            file_tree(g_files);
-            ImGui::EndChild();
+            pc_assets_project_tab();
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Biblioteka")) {
-            ImGui::TextDisabled("Biblioteka (Assets, tylko do odczytu) i „Dodaj do projektu” – krok 1.");
+        if (ImGui::BeginTabItem("Biblioteka", nullptr, g_showLibrary ? ImGuiTabItemFlags_SetSelected : 0)) {
+            pc_assets_library_tab();
             ImGui::EndTabItem();
         }
+        g_showLibrary = false;
+        if (pc_assets_take_click()) { g_selKind = SEL_ASSET; g_sel.clear(); }
         ImGuiTabItemFlags cf = g_showConsole ? ImGuiTabItemFlags_SetSelected : 0;
         g_showConsole = false;
         if (ImGui::BeginTabItem("Konsola", nullptr, cf)) {
@@ -651,12 +625,14 @@ int main(int argc, char** argv) {
     game_init(ren);
     game_set_font(g_font);
     gui_init(nullptr);
+    pc_assets_init(ren, g_home);
 
     load_settings();
     scan_projects();
     if (const char* p = getenv("MS_STUDIO_PC_PROJECT")) {
         open_project(p);
         if (getenv("MS_STUDIO_PC_PLAY")) play(g_projDir);
+        if (const char* t = getenv("MS_STUDIO_PC_TAB")) { g_showLibrary = !strcmp(t, "biblioteka"); g_showConsole = !strcmp(t, "konsola"); }
     }
     const char* shot = getenv("MS_STUDIO_SHOT");
     int shotFrames = getenv("MS_STUDIO_PC_FRAMES") ? atoi(getenv("MS_STUDIO_PC_FRAMES")) : 90, frame = 0;
@@ -693,6 +669,7 @@ int main(int argc, char** argv) {
     if (running()) run_end(nullptr);
     save_settings();
     gui_shutdown();
+    pc_assets_shutdown();
     game_shutdown();
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();

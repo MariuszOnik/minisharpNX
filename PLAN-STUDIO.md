@@ -20,6 +20,25 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
 - 2026-12-14: decyzja 9 (poprawiona z Mańkiem): scena jest ogólna jak w Unity – co to za program, decydują
   skrypty i komponenty (gra iso, platformówka, roguelike, edytor dialogów). Iso/2D/Ekran to tylko **ustawienia
   widoku** sceny, nie typ projektu; wymaganie 11, kroki 10–11 = projekty wzorcowe.
+- 2026-12-14 (krok 1, zrobiony, **czeka na test Mańka**): Biblioteka `build/studio_home/Assets/` układana skryptem
+  `tools\biblioteka.ps1` (można powtarzać, niczego nie nadpisuje): `Grafika/Kenney`, `Kafle/FT`, `Dzwieki/FT` =
+  dowiązania (junction) do źródeł, bez kopiowania 360 MB; `Animacje/FT/critters` (bdc, deathclaw), `Animacje/FT/doors`,
+  `Grafika/FT/cursor`, `Animacje/Kenney/space-kit` (astronautA, rover ze Studia 3D),
+  `Animacje/Kenney/isometric-miniature-prototype` (Human) = kopie eksportów z TestSkryptow; `zrodla.json` (licencje).
+  Studio PC: `gui/pc/pc_assets.cpp` (+ `pc_files.h`): zakładki „Zasoby projektu” i „Biblioteka” = drzewo folderów
+  + kafelki z miniaturami, 11 typów (rozpoznawanie po polach .json: Arkusze+Ramki, Obrazy+Kafel…; x1.wav, x2.wav = jeden
+  dźwięk), filtr typu, szukanie w podfolderach, rozmiar kafelków. Inspektor zasobu: podgląd, animacje (zwinięte),
+  kafle, pliki, pola JSON (drzewo), treść tekstu/skryptu, „Edytuj animacje” wyszarzone (krok 7). „Dodaj do projektu”
+  (folder do zmiany; sprajt razem z arkuszami i dźwiękami ze zdarzeń animacji → `<folder>/../dzwieki/`, jak szuka gra)
+  z pytaniem, gdy nadpisuje inną wersję; pochodzenie i sumy w `<projekt>/biblioteka.json`; w projekcie znaczek „B”,
+  stan (zgodny / zmieniony w projekcie / nowszy w Bibliotece) i „Przywróć z Biblioteki” z pytaniem.
+  Studio 3D: „Wypal” zapisuje do `Assets/<folder>/<nazwa>` (pole „Biblioteka”, podpowiedź z modelu:
+  `Kenney/kenney_space-kit/…` → `Animacje/Kenney/space-kit`), `.3d.json` czytany stamtąd; serwer pisze tylko w prawdziwym
+  `Assets/` (nie przez dowiązania do Kenney/FT, nie do projektów) – sprawdzone na próbnym folderze.
+  Sprawdzone (próbny projekt w scratchpadzie, nie TestSkryptow): dodanie deathclaw = 24 pliki z dźwiękami, zmiana kopii
+  wykryta, suma pliku w Bibliotece bez zmian. Zmienne do zrzutów: `MS_STUDIO_PC_TAB`, `MS_STUDIO_PC_LIBDIR`,
+  `MS_STUDIO_PC_PROJDIR`, `MS_STUDIO_PC_PICK`, `MS_STUDIO_PC_ADD` (opis w `pc_assets.cpp`). Przy dodawaniu do
+  TestSkryptow zasoby, które już tam są i są takie same, dostają tylko wpis w `biblioteka.json` (nic się nie kopiuje).
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
   - `studio_game.cpp` (Gfx, pad/klawiatura, dźwięk) i `studio_gui.cpp` (Gui.* gier) – już używane przez studio_pc.
   - `studio_map.cpp`, `studio_iso.cpp`, `studio_assets.cpp`, `studio_anim.cpp`: każdy rysuje się „w bieżącym oknie
