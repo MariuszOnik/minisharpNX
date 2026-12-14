@@ -305,7 +305,21 @@ Na konsoli niesprawdzone (nie wgrane).
    Opis pierwotny: pad najpierw, dotyk pomocniczo (nawigacja ImGui padem z ramką), **jeden
    panel naraz** (L/R przełącza: lista ↔ obrazek ↔ przyciski), akcje pod przyciskami (X eksport, Y punkt…) z paskiem
    podpowiedzi na dole; PC zostaje jak jest. Najpierw w „Zasoby”, potem edytor map i reszta.
-2. Dokończyć import: `.spr` w przeglądarce (animacje, kierunki), reszta GUI FT (okna `gui/back`, przyciski `gui/btn` Up/Dn),
+2. **Format animacji i import `.spr` ZROBIONE [x] (2026-12-14, PC; konsola czeka)**. Czytniki FT w C++: `gui/ft_formats.cpp`
+   (`<zar>` z paletą własną lub z `.spr`, `.spr`: animacje, kolekcje, warstwy, spakowane zlibem). Zasoby: `.spr` na liście
+   (zielone), podgląd gra animację (15 kl./s, zdarzenia na pomarańczowo), zielony krzyżyk = punkt na ziemi; PC: animacja
+   / kierunek / pauza w pasku; konsola (Obraz): ←→ animacja, ↑↓ kierunek, A pauza. **Format neutralny (jeden dla obrazków
+   i animacji)**: `<nazwa>.json` = `{"Zrodlo","Arkusze":[png...],"Ramki":[{"A","X","Y","W","H","PX","PY"}],"Pudlo":{"X","Y","Z"},
+   "Animacje":[{"Nazwa","Kierunki","Ramek","Pierwsza","Petla","Skok","Kroki":[{"Klatka","Czas","Zdarzenia":[{"Nazwa","P"}]}]}]}`;
+   ramka (k, kierunek d) = `Ramki[Pierwsza + d * Ramek + k]`; obrazek = jedna ramka bez animacji. Zdarzenie FT idzie z klatką
+   PO nim; `powtorz`/`skok` → `Petla`/`Skok`; czas 67 ms (15 kl./s). Ramki przycięte do pikseli, arkusze ≤ 2048×2048
+   (`_1`, `_2`...). Test w grze [x]: TestSkryptow `Animacja.cs` (`AnimZasob`, `OdtwarzaczAnim` z `NaZdarzenie`, `Stwor :
+   MapObject` sortowany jak postać), `skrypty/Pokaz.cs` (szpon śmierci w sali chodzi, obraca się co 2 s, `krok L/P` do
+   dziennika); `Zasob.cs` (kursory) czyta ten sam format. `MS_STUDIO_ZASOBY_EXPORT` z `_SEL` = eksport tego jednego.
+   **Do poprawy:** PNG duże (nasz koder `lib_png_encode` ma tylko stałe kody Huffmana: szpon ~30 MB w 6 arkuszach) – lepszy
+   deflate albo arkusze na animację (gra ładuje tylko potrzebne); eksport blokuje okno (bdc ~5 s na PC, na Switchu ~7× dłużej)
+   – pasek postępu / w tle; `Stwor.Update` woła na razie `Pokaz` (obiekty spoza mapy nie są w `skryptowe`).
+   Dalej: reszta GUI FT (okna `gui/back`, przyciski `gui/btn`), PNG w archiwum, paczki Kenney. Opis pierwotny: Dokończyć import: `.spr` w przeglądarce (animacje, kierunki), reszta GUI FT (okna `gui/back`, przyciski `gui/btn` Up/Dn),
    PNG w archiwum, paczki Kenney.
 3. **Edytor animacji** (dla wszystkich zasobów, nie tylko FT): klatki, **linia czasu**, **zdarzenia przypięte do klatki jak w
    Unity** (krok, strzał, dźwięk…), zapis w formacie neutralnym; test: animowany obiekt w TestSkryptow.

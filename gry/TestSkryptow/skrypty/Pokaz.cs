@@ -1,0 +1,35 @@
+// Skrypt calej gry: test formatu animacji ze Studia (Zasoby -> sprajt -> Eksportuj do zasoby/critters/).
+// Na mapie "sala" stawia szpona smierci, ktory chodzi w miejscu i co 2 s obraca sie o 45 stopni.
+// Zdarzenia przypiete do klatek (krok L / krok P) ida do dziennika (X) i na dol ekranu.
+using IsoMapa;
+
+class Pokaz : GameScript
+{
+    const string Plik = "zasoby/critters/deathclaw";
+    Stwor stwor;
+    float obrot;
+    int kroki;
+
+    public override void Start()
+    {
+        AnimZasob z = AnimZasob.Wczytaj(Plik);
+        if (z == null) { Game.Warn("Pokaz: nie ma " + Plik + ".json (Studio: Zasoby -> critters/deathclaw.spr -> Eksportuj)"); return; }
+        stwor = Stwor.Nowy(Game.Map, z, 12, 20, 1);
+        stwor.Odt.NaZdarzenie = n =>
+        {
+            kroki++;
+            Game.Dziennik.Add("anim: " + n + " (klatka)");
+            if (Game.Dziennik.Count > 10) Game.Dziennik.RemoveAt(0);
+            Game.Say("Szpon: " + n + "  (zdarzen: " + kroki + ")", 1);
+        };
+        if (!stwor.Odt.Graj("StandWalk")) Game.Warn("Pokaz: brak animacji StandWalk");
+    }
+
+    public override void Update()
+    {
+        if (stwor == null || stwor.Map != Game.Map) return;
+        stwor.Update();
+        obrot += Time.Delta();
+        if (obrot >= 2) { obrot = 0; stwor.Kierunek = (stwor.Kierunek + 1) % 8; }
+    }
+}

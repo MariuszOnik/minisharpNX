@@ -2,6 +2,8 @@
 #include "studio_assets.h"
 #include "touch.h"
 #include "padui.h"
+#include "ft_formats.h"
+#include "json_mini.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <string>
@@ -103,45 +105,14 @@ bool zip_read(const Archive& a, const ZipEnt& z, std::vector<uint8_t>& out, std:
     return true;
 }
 
-/* ---------- a picture <zar> of Fallout Tactics (format: FreeFT, src/gfx/packed_texture.cpp; the same in
-   sdk/examples/MapaFT/czytnik/FtMapa.cs): "<zar>\0", 2 bytes, width, height, own palette?, the palette (BGRx),
-   the default color, then RLE - a command byte = count << 2 | kind (0 empty, 1 color, 2 color + alpha, 3 alpha) */
+/* a picture <zar> of Fallout Tactics with its own palette (ft_formats.cpp) */
 bool zar_decode(const std::vector<uint8_t>& d, std::vector<uint8_t>& px, int* w, int* h, std::string* why) {
-    size_t at = 0;
-    auto need = [&](size_t n) { return at + n <= d.size(); };
-    if (d.size() < 17 || memcmp(d.data(), "<zar>\0", 6) != 0) { *why = "to nie obrazek <zar>"; return false; }
-    at = 8;
-    int W = (int)u32(&d[at]), H = (int)u32(&d[at + 4]); at += 8;
-    if (W <= 0 || H <= 0 || W > 8192 || H > 8192) { *why = "dziwny rozmiar <zar>"; return false; }
-    if (!d[at++]) { *why = "<zar> bez wlasnej palety (taki jest tylko w .spr)"; return false; }
-    if (!need(4)) { *why = "uciety <zar>"; return false; }
-    int pn = (int)u32(&d[at]); at += 4;
-    if (pn < 0 || pn > 256 || !need((size_t)pn * 4 + 4)) { *why = "zla paleta <zar>"; return false; }
-    uint8_t pal[256 * 3] = { 0 };
-    for (int i = 0; i < pn; i++) { pal[i * 3] = d[at + 2]; pal[i * 3 + 1] = d[at + 1]; pal[i * 3 + 2] = d[at]; at += 4; }
-    int def = d[at] & 255; at += 4;
-    px.assign((size_t)W * H * 4, 0);
-    int pos = 0, all = W * H;
-    while (pos < all) {
-        if (!need(1)) { *why = "uciety <zar>"; return false; }
-        int cmd = d[at++], n = cmd >> 2, kind = cmd & 3;
-        if (pos + n > all) { *why = "za duzo pikseli w <zar>"; return false; }
-        if (kind != 0)
-            for (int i = 0; i < n; i++) {
-                int c = def, al = 255;
-                if (kind != 3) { if (!need(1)) { *why = "uciety <zar>"; return false; } c = d[at++]; }
-                if (kind != 1) { if (!need(1)) { *why = "uciety <zar>"; return false; } al = d[at++]; }
-                uint8_t* o = &px[(size_t)(pos + i) * 4];
-                o[0] = pal[c * 3]; o[1] = pal[c * 3 + 1]; o[2] = pal[c * 3 + 2]; o[3] = (uint8_t)al;
-            }
-        pos += n;
-    }
-    *w = W; *h = H;
-    return true;
+    return ft_zar_decode(d.data(), d.size(), nullptr, nullptr, px, w, h, why);
 }
 
 /* ---------- the place shown: a folder, or a folder inside an archive ---------- */
-enum Kind { K_UP, K_DIR, K_ARCHIVE, K_IMAGE, K_OTHER };
+enum Kind { K_UP, K_DIR, K_ARCHIVE, K_IMAGE, K_SPRITE, K_OTHER };
+bool showable(Kind k) { return k == K_IMAGE || k == K_SPRITE; }
 struct Ent { std::string name; Kind kind; };
 
 SDL_Renderer* g_ren;
@@ -163,6 +134,20 @@ int g_px0, g_py0;                       /* the point (cursor's tip), in the pict
 std::string g_err;
 float g_scale = 4;
 bool g_fit = true;
+
+/* the sprite shown (.spr): its animations play in the preview, converted to the neutral steps (what the export writes) */
+struct NEvent { std::string name; std::vector<int> p; };
+struct NStep { int frame = 0, ms = 67; std::vector<NEvent> ev; };
+struct NAnim { std::string name; int coll = -1; bool loop = false; int jump = 0; std::vector<NStep> steps; };
+FtSpr g_spr;
+bool g_isSpr;
+std::vector<NAnim> g_nanims;
+int g_anim, g_sdir, g_step, g_coll = -1, g_shownFrame = -1, g_shownDir = -1;
+float g_clock;
+bool g_paused;
+std::string g_evText;                   /* the last event, shown for a moment */
+float g_evTime;
+const int FT_MS = 67;                   /* FT plays its animations at 15 frames a second */
 
 /* export */
 std::vector<std::string> g_projects;
@@ -187,12 +172,14 @@ Kind kind_of(const std::string& name) {
     std::string e = ext_of(name);
     if (e == ".zar" || e == ".png") return K_IMAGE;
     if (e == ".bos" || e == ".zip") return K_ARCHIVE;
+    if (e == ".spr") return K_SPRITE;
     return K_OTHER;
 }
 
 void free_picture() {
     if (g_tex) SDL_DestroyTexture(g_tex);
     g_tex = nullptr; g_px.clear(); g_w = g_h = 0; g_err.clear(); g_hasPoint = false;
+    g_isSpr = false; g_spr = FtSpr(); g_nanims.clear(); g_coll = g_shownFrame = g_shownDir = -1; g_evText.clear();
 }
 
 /* FT's gui/cursors.cfg: cursor_use = {Cursor("gui/cursor/use", Point(12,12) )}; -> the points of the cursors */
@@ -244,7 +231,7 @@ void list_place() {
     std::sort(dirs.begin(), dirs.end(), by);
     std::sort(files.begin(), files.end(), by);
     for (const Ent& e : dirs) g_ents.push_back(e);
-    for (const Ent& e : files) if (e.kind != K_OTHER) g_ents.push_back(e);     /* pictures and archives first */
+    for (const Ent& e : files) if (e.kind != K_OTHER) g_ents.push_back(e);     /* pictures, sprites and archives first */
     for (const Ent& e : files) if (e.kind == K_OTHER) g_ents.push_back(e);
 }
 
@@ -259,13 +246,23 @@ std::string source_of(const std::string& name) {      /* for the JSON: where the
     return d + name;
 }
 
+/* the bytes of a file of this place (on the disk or in the archive) */
+bool file_bytes(const std::string& name, std::vector<uint8_t>& bytes, std::string* why) {
+    if (!g_arc.path.empty()) {
+        const ZipEnt* z = nullptr;
+        for (const ZipEnt& e : g_arc.ents) if (e.name == g_inner + name) { z = &e; break; }
+        if (!z) { *why = "nie ma " + name; return false; }
+        return zip_read(g_arc, *z, bytes, why);
+    }
+    if (!read_file(g_dir + "/" + name, bytes)) { *why = "nie czyta " + name; return false; }
+    return true;
+}
+
 /* the bytes of a picture of this place, decoded to RGBA */
 bool decode(const std::string& name, std::vector<uint8_t>& px, int* w, int* h, std::string* why) {
     std::vector<uint8_t> bytes;
     if (!g_arc.path.empty()) {
-        const ZipEnt* z = nullptr;
-        for (const ZipEnt& e : g_arc.ents) if (e.name == g_inner + name) { z = &e; break; }
-        if (!z || !zip_read(g_arc, *z, bytes, why)) { if (!z) *why = "nie ma " + name; return false; }
+        if (!file_bytes(name, bytes, why)) return false;
     } else if (ext_of(name) == ".png") {
         const char* wy = nullptr;
         unsigned char* p = image_load_file((g_dir + "/" + name).c_str(), w, h, &wy);
@@ -289,9 +286,109 @@ bool cfg_point(const std::string& name, int* x, int* y) {
     return true;
 }
 
+/* FT's steps (frames with events between them) -> the neutral steps: each event goes with the frame after it,
+   "powtorz" / "skok" make it a loop (from step "jump"), the events after the last frame go with the last one */
+NAnim convert(const FtSpr& s, const FtAnim& a) {
+    NAnim n; n.name = a.name; n.coll = a.coll;
+    int frames = a.coll >= 0 ? s.colls[a.coll].frames : 1;
+    std::vector<NEvent> pending;
+    std::vector<int> at(a.steps.size());
+    int jumpFt = -1;
+    for (size_t i = 0; i < a.steps.size(); i++) {
+        const FtStep& st = a.steps[i];
+        at[i] = (int)n.steps.size();
+        if (st.id >= 0) { NStep k; k.frame = std::min(st.id, frames - 1); k.ms = FT_MS; k.ev = pending; pending.clear(); n.steps.push_back(k); }
+        else if (st.id == FT_EV_REPEAT) { n.loop = true; jumpFt = 0; }
+        else if (st.id == FT_EV_JUMP) { n.loop = true; jumpFt = st.p[0]; }
+        else { NEvent e; e.name = ft_event_name(st.id); for (int j = 0; j < ft_event_params(st.id); j++) e.p.push_back(st.p[j]); pending.push_back(e); }
+    }
+    if (n.steps.empty()) n.steps.push_back(NStep());
+    for (const NEvent& e : pending) n.steps.back().ev.push_back(e);
+    if (jumpFt >= 0 && jumpFt < (int)at.size()) n.jump = std::min(at[jumpFt], (int)n.steps.size() - 1);
+    return n;
+}
+
+/* the cell of (frame, dir) of the sprite's current collection into the texture, with its pivot as the point */
+void sprite_frame(int frame, int dir) {
+    if (!g_isSpr || g_coll < 0) return;
+    const FtColl& k = g_spr.colls[g_coll];
+    frame = std::max(0, std::min(frame, k.frames - 1)); dir = std::max(0, std::min(dir, k.dirs - 1));
+    if (frame == g_shownFrame && dir == g_shownDir && g_tex) return;
+    if (!g_tex || g_w != k.cellW || g_h != k.cellH) {
+        if (g_tex) SDL_DestroyTexture(g_tex);
+        g_w = k.cellW; g_h = k.cellH;
+        g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, g_w, g_h);
+        if (g_tex) SDL_SetTextureBlendMode(g_tex, SDL_BLENDMODE_BLEND);
+    }
+    if (g_tex) {
+        int sw = k.cellW * k.frames;
+        SDL_Rect all = { 0, 0, g_w, g_h };
+        SDL_UpdateTexture(g_tex, &all, &k.strip[((size_t)dir * k.cellH * sw + (size_t)frame * k.cellW) * 4], sw * 4);
+    }
+    g_spr.pivot(g_coll, frame, dir, &g_px0, &g_py0);
+    g_hasPoint = true;
+    g_shownFrame = frame; g_shownDir = dir;
+}
+void sprite_anim(int a) {
+    if (g_nanims.empty()) return;
+    g_anim = (a + (int)g_nanims.size()) % (int)g_nanims.size();
+    const NAnim& n = g_nanims[g_anim];
+    if (n.coll != g_coll) {
+        if (g_coll >= 0) ft_spr_forget(g_spr, g_coll);
+        g_coll = n.coll;
+        std::string why;
+        if (g_coll >= 0 && !ft_spr_decode(g_spr, g_coll, &why)) { g_err = why; g_coll = -1; if (g_tex) SDL_DestroyTexture(g_tex); g_tex = nullptr; return; }
+        g_fit = true;
+    }
+    g_step = 0; g_clock = 0; g_shownFrame = -1;
+    if (g_coll >= 0) g_sdir = std::min(g_sdir, g_spr.colls[g_coll].dirs - 1);
+    sprite_frame(n.steps[0].frame, g_sdir);
+}
+void sprite_dir(int d) {
+    if (g_coll < 0) return;
+    int nd = g_spr.colls[g_coll].dirs;
+    g_sdir = ((g_sdir + d) % nd + nd) % nd;
+    g_shownFrame = -1;
+    sprite_frame(g_nanims[g_anim].steps[g_step].frame, g_sdir);
+}
+/* the preview plays: the steps' times, the events shown as they pass */
+void sprite_tick() {
+    if (!g_isSpr || g_nanims.empty() || g_coll < 0) return;
+    float dt = ImGui::GetIO().DeltaTime;
+    if (g_evTime > 0) g_evTime -= dt;
+    if (g_paused) return;
+    const NAnim& n = g_nanims[g_anim];
+    g_clock += dt * 1000;
+    for (int guard = 0; guard < 64 && g_clock >= n.steps[g_step].ms; guard++) {
+        g_clock -= n.steps[g_step].ms;
+        if (g_step + 1 < (int)n.steps.size()) g_step++;
+        else if (n.loop) g_step = n.jump;
+        else { g_clock = 0; break; }
+        for (const NEvent& e : n.steps[g_step].ev) { g_evText = e.name; g_evTime = 0.6f; }
+    }
+    sprite_frame(n.steps[g_step].frame, g_sdir);
+}
+bool open_sprite(const std::string& name, std::string* why) {
+    g_spr = FtSpr();
+    if (!file_bytes(name, g_spr.data, why) || !ft_spr_open(g_spr, why)) return false;
+    g_isSpr = true;
+    g_nanims.clear();
+    for (const FtAnim& a : g_spr.anims) if (a.coll >= 0) g_nanims.push_back(convert(g_spr, a));
+    if (g_nanims.empty()) { *why = "sprajt bez animacji"; return false; }
+    int start = 0;                      /* a standing one first, if there is */
+    for (size_t i = 0; i < g_nanims.size(); i++) if (lower(g_nanims[i].name).find("stand") != std::string::npos) { start = (int)i; break; }
+    g_sdir = 0; g_paused = false;
+    sprite_anim(start);
+    return true;
+}
+
 void show(int i) {
     free_picture();
     g_sel = i;
+    if (i >= 0 && i < (int)g_ents.size() && g_ents[i].kind == K_SPRITE) {
+        if (!open_sprite(g_ents[i].name, &g_err)) { if (g_tex) SDL_DestroyTexture(g_tex); g_tex = nullptr; g_isSpr = false; }
+        return;
+    }
     if (i < 0 || i >= (int)g_ents.size() || g_ents[i].kind != K_IMAGE) return;
     if (!decode(g_ents[i].name, g_px, &g_w, &g_h, &g_err)) { g_px.clear(); return; }
     g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, g_w, g_h);
@@ -325,7 +422,7 @@ void enter(int i) {
         g_status = e.name + ": " + std::to_string(g_arc.ents.size()) + " plikow";
         if (!g_cfgPoints.empty()) g_status += ", punkty " + std::to_string(g_cfgPoints.size()) + " kursorow z cursors.cfg";
         list_place();
-    } else if (e.kind == K_IMAGE) show(i);
+    } else if (showable(e.kind)) show(i);
 }
 
 /* ---------- export: <project>/zasoby/<the source folder>/<name>.png + .json ---------- */
@@ -334,32 +431,170 @@ std::string export_dir() {
                                           : g_dir.substr(g_dir.find_last_of('/') + 1);
     return g_appDir + "/" + g_projects[g_proj] + "/zasoby/" + src;
 }
-bool export_one(const std::string& name, const std::vector<uint8_t>& px, int w, int h, bool hasPoint, int x, int y, std::string* why) {
-    std::string dir = export_dir(), b = dir + "/" + base_of(name);
-    make_dirs(dir);
+/* The neutral format (the games read only this; Help and PLAN.md "STAN 2026-12-14"):
+   <name>.json {"Zrodlo": where from,
+                "Arkusze": ["<name>.png", "<name>_1.png"...],              the pictures (at most 2048 x 2048 each)
+                "Ramki": [{"A": sheet, "X","Y","W","H": the cell in it, "PX","PY": the point in the cell}],
+                "Pudlo": {"X","Y","Z"}                                     (sprites: the sorting box in FT units)
+                "Animacje": [{"Nazwa", "Kierunki": d, "Ramek": f, "Pierwsza": i,   frame (k, dir) = Ramki[i + dir * f + k]
+                              "Petla": true/false, "Skok": step the loop goes back to,
+                              "Kroki": [{"Klatka": k, "Czas": ms, "Zdarzenia": [{"Nazwa", "P": [numbers]}]}]}]}
+   A picture = one frame, no animations; "PX","PY" only when it has a point. */
+struct OFrame { int a = 0, x = 0, y = 0, w = 0, h = 0, px = 0, py = 0; bool hasP = false; };
+struct OAnim { const NAnim* n; int dirs, frames, first; };
+
+bool write_png(const std::string& path, const std::vector<uint8_t>& px, int w, int h, std::string* why) {
     unsigned char* png = nullptr; size_t n = 0;
     if (!lib_png_encode(px.data(), w, h, &png, &n)) { *why = "brak pamieci na PNG"; return false; }
-    bool ok = write_file(b + ".png", png, n);
+    bool ok = write_file(path, png, n);
     free(png);
-    if (!ok) { *why = "nie zapisuje " + b + ".png"; return false; }
-    std::string j = "{\"Zrodlo\":\"" + source_of(name) + "\",\"W\":" + std::to_string(w) + ",\"H\":" + std::to_string(h);
-    if (hasPoint) j += ",\"Punkt\":{\"X\":" + std::to_string(x) + ",\"Y\":" + std::to_string(y) + "}";
-    j += "}";
-    if (!write_file(b + ".json", j.data(), j.size())) { *why = "nie zapisuje " + b + ".json"; return false; }
+    if (!ok) *why = "nie zapisuje " + path;
+    return ok;
+}
+bool write_asset_json(const std::string& path, const std::string& source, const std::vector<std::string>& sheets,
+                      const std::vector<OFrame>& fr, const std::vector<OAnim>& an, const FtSpr* box, std::string* why) {
+    std::string j = "{\"Zrodlo\":" + json_quote(source) + ",\"Arkusze\":[";
+    for (size_t i = 0; i < sheets.size(); i++) j += (i ? "," : "") + json_quote(sheets[i]);
+    j += "],\n\"Ramki\":[";
+    for (size_t i = 0; i < fr.size(); i++) {
+        const OFrame& f = fr[i];
+        char b[160];
+        snprintf(b, sizeof b, "%s{\"A\":%d,\"X\":%d,\"Y\":%d,\"W\":%d,\"H\":%d", i ? (i % 8 ? "," : ",\n") : "", f.a, f.x, f.y, f.w, f.h);
+        j += b;
+        if (f.hasP) { snprintf(b, sizeof b, ",\"PX\":%d,\"PY\":%d", f.px, f.py); j += b; }
+        j += "}";
+    }
+    j += "]";
+    if (box) j += ",\n\"Pudlo\":{\"X\":" + std::to_string(box->boxX) + ",\"Y\":" + std::to_string(box->boxY) + ",\"Z\":" + std::to_string(box->boxZ) + "}";
+    if (!an.empty()) {
+        j += ",\n\"Animacje\":[";
+        for (size_t i = 0; i < an.size(); i++) {
+            const OAnim& a = an[i];
+            j += std::string(i ? ",\n" : "\n") + "{\"Nazwa\":" + json_quote(a.n->name) + ",\"Kierunki\":" + std::to_string(a.dirs) +
+                 ",\"Ramek\":" + std::to_string(a.frames) + ",\"Pierwsza\":" + std::to_string(a.first) +
+                 ",\"Petla\":" + (a.n->loop ? "true" : "false") + ",\"Skok\":" + std::to_string(a.n->jump) + ",\"Kroki\":[";
+            for (size_t k = 0; k < a.n->steps.size(); k++) {
+                const NStep& st = a.n->steps[k];
+                j += std::string(k ? "," : "") + "{\"Klatka\":" + std::to_string(st.frame) + ",\"Czas\":" + std::to_string(st.ms);
+                if (!st.ev.empty()) {
+                    j += ",\"Zdarzenia\":[";
+                    for (size_t e = 0; e < st.ev.size(); e++) {
+                        j += std::string(e ? "," : "") + "{\"Nazwa\":" + json_quote(st.ev[e].name);
+                        if (!st.ev[e].p.empty()) {
+                            j += ",\"P\":[";
+                            for (size_t q = 0; q < st.ev[e].p.size(); q++) j += (q ? "," : "") + std::to_string(st.ev[e].p[q]);
+                            j += "]";
+                        }
+                        j += "}";
+                    }
+                    j += "]";
+                }
+                j += "}";
+            }
+            j += "]}";
+        }
+        j += "]";
+    }
+    j += "}\n";
+    if (!write_file(path, j.data(), j.size())) { *why = "nie zapisuje " + path; return false; }
     return true;
 }
+
+bool export_one(const std::string& name, const std::vector<uint8_t>& px, int w, int h, bool hasPoint, int x, int y, std::string* why) {
+    std::string dir = export_dir(), b = base_of(name);
+    make_dirs(dir);
+    if (!write_png(dir + "/" + b + ".png", px, w, h, why)) return false;
+    OFrame f; f.w = w; f.h = h; f.hasP = hasPoint; f.px = x; f.py = y;
+    return write_asset_json(dir + "/" + b + ".json", source_of(name), { b + ".png" }, { f }, {}, nullptr, why);
+}
+
+/* a sprite: every collection its animations use, all directions, packed in rows into sheets of at most 2048 x 2048 */
+bool export_sprite(const std::string& name, FtSpr& s, const std::vector<NAnim>& anims, std::string* why) {
+    const int MAXW = 2048, MAXH = 2048;
+    std::string dir = export_dir(), b = base_of(name);
+    make_dirs(dir);
+    std::vector<std::string> sheets;
+    std::vector<OFrame> frames;
+    std::vector<OAnim> out;
+    std::map<int, int> firstOf;             /* collection -> its first frame */
+    std::vector<uint8_t> sheet;
+    int sx = 0, sy = 0, rowH = 0, usedW = 0, usedH = 0;
+    auto flush = [&]() -> bool {           /* the sheet so far into a PNG (cut to what is used) */
+        if (usedW == 0) return true;
+        std::vector<uint8_t> cut((size_t)usedW * usedH * 4);
+        for (int y = 0; y < usedH; y++) memcpy(&cut[(size_t)y * usedW * 4], &sheet[(size_t)y * MAXW * 4], (size_t)usedW * 4);
+        std::string f = b + (sheets.empty() ? "" : "_" + std::to_string(sheets.size())) + ".png";
+        if (!write_png(dir + "/" + f, cut, usedW, usedH, why)) return false;
+        sheets.push_back(f);
+        sx = sy = rowH = usedW = usedH = 0;
+        std::fill(sheet.begin(), sheet.end(), 0);
+        return true;
+    };
+    sheet.assign((size_t)MAXW * MAXH * 4, 0);
+    for (const NAnim& n : anims) {
+        if (n.coll < 0) continue;
+        if (!firstOf.count(n.coll)) {
+            bool had = s.colls[n.coll].decoded;
+            if (!ft_spr_decode(s, n.coll, why)) return false;
+            const FtColl& k = s.colls[n.coll];
+            if (k.cellW > MAXW || k.cellH > MAXH) { *why = "klatka wieksza niz arkusz: " + k.name; return false; }
+            firstOf[n.coll] = (int)frames.size();
+            int sw = k.cellW * k.frames;
+            for (int d = 0; d < k.dirs; d++)
+                for (int f = 0; f < k.frames; f++) {
+                    /* the cell cut to its seen pixels (the point moves with it): the sheets are much smaller */
+                    const uint8_t* c0 = &k.strip[((size_t)d * k.cellH * sw + (size_t)f * k.cellW) * 4];
+                    int x0 = k.cellW, y0 = k.cellH, x1 = 0, y1 = 0;
+                    for (int y = 0; y < k.cellH; y++)
+                        for (int x = 0; x < k.cellW; x++)
+                            if (c0[((size_t)y * sw + x) * 4 + 3]) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 1); y1 = std::max(y1, y + 1); }
+                    if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 1; }
+                    int cw = x1 - x0, ch = y1 - y0;
+                    if (sx + cw > MAXW) { sx = 0; sy += rowH; rowH = 0; }
+                    if (sy + ch > MAXH) { if (!flush()) return false; }
+                    for (int y = 0; y < ch; y++)
+                        memcpy(&sheet[((size_t)(sy + y) * MAXW + sx) * 4], c0 + ((size_t)(y0 + y) * sw + x0) * 4, (size_t)cw * 4);
+                    OFrame o; o.a = (int)sheets.size(); o.x = sx; o.y = sy; o.w = cw; o.h = ch; o.hasP = true;
+                    s.pivot(n.coll, f, d, &o.px, &o.py);
+                    o.px -= x0; o.py -= y0;
+                    frames.push_back(o);
+                    sx += cw; rowH = std::max(rowH, ch);
+                    usedW = std::max(usedW, sx); usedH = std::max(usedH, sy + rowH);
+                }
+            if (!had && n.coll != g_coll) ft_spr_forget(s, n.coll);   /* the memory: one collection at a time */
+        }
+        const FtColl& k = s.colls[n.coll];
+        out.push_back({ &n, k.dirs, k.frames, firstOf[n.coll] });
+    }
+    if (!flush()) return false;
+    return write_asset_json(dir + "/" + b + ".json", source_of(name), sheets, frames, out, &s, why);
+}
+
 void export_shown() {
-    if (g_projects.empty() || g_sel < 0 || g_px.empty()) return;
-    std::string why;
-    if (export_one(g_ents[g_sel].name, g_px, g_w, g_h, g_hasPoint, g_px0, g_py0, &why))
-        g_status = "zapisano " + export_dir().substr(g_appDir.size() + 1) + "/" + base_of(g_ents[g_sel].name) + ".png + .json";
-    else g_status = why;
+    if (g_projects.empty() || g_sel < 0) return;
+    std::string why, name = g_ents[g_sel].name;
+    bool ok;
+    if (g_isSpr) ok = export_sprite(name, g_spr, g_nanims, &why);
+    else if (!g_px.empty()) ok = export_one(name, g_px, g_w, g_h, g_hasPoint, g_px0, g_py0, &why);
+    else return;
+    g_status = ok ? "zapisano " + export_dir().substr(g_appDir.size() + 1) + "/" + base_of(name) + ".json + .png" : why;
 }
 void export_folder() {
     if (g_projects.empty()) return;
     int ok = 0, bad = 0;
     std::string why, last;
     for (int i = 0; i < (int)g_ents.size(); i++) {
+        if (g_ents[i].kind == K_SPRITE) {
+            bool done;
+            if (i == g_sel && g_isSpr) done = export_sprite(g_ents[i].name, g_spr, g_nanims, &why);
+            else {
+                FtSpr s; std::vector<NAnim> an;
+                done = file_bytes(g_ents[i].name, s.data, &why) && ft_spr_open(s, &why);
+                if (done) { for (const FtAnim& a : s.anims) if (a.coll >= 0) an.push_back(convert(s, a)); done = export_sprite(g_ents[i].name, s, an, &why); }
+            }
+            if (done) ok++; else { bad++; last = why; }
+            continue;
+        }
         if (g_ents[i].kind != K_IMAGE) continue;
         std::vector<uint8_t> px; int w = 0, h = 0, x = 0, y = 0;
         bool hp;
@@ -370,7 +605,7 @@ void export_folder() {
         }
         if (export_one(g_ents[i].name, px, w, h, hp, x, y, &why)) ok++; else { bad++; last = why; }
     }
-    g_status = "zapisano " + std::to_string(ok) + " obrazkow do " + export_dir().substr(g_appDir.size() + 1);
+    g_status = "zapisano " + std::to_string(ok) + " do " + export_dir().substr(g_appDir.size() + 1);
     if (bad) g_status += ", bledow " + std::to_string(bad) + " (" + last + ")";
 }
 
@@ -380,7 +615,7 @@ void next_image(int d) {
     int n = (int)g_ents.size(), i = g_sel;
     for (int k = 0; k < n; k++) {
         i = ((i < 0 ? (d > 0 ? -1 : 0) : i) + d + n) % n;
-        if (g_ents[i].kind == K_IMAGE) { show(i); return; }
+        if (showable(g_ents[i].kind)) { show(i); return; }
     }
 }
 
@@ -409,21 +644,37 @@ void canvas(ImVec2 size) {
     ImVec2 a(std::floor(p0.x + (size.x - w) / 2), std::floor(p0.y + (size.y - h) / 2));
     dl->AddImage((ImTextureID)(intptr_t)g_tex, a, ImVec2(a.x + w, a.y + h));
     dl->AddRect(ImVec2(a.x - 1, a.y - 1), ImVec2(a.x + w + 1, a.y + h + 1), IM_COL32(255, 255, 255, 60));
-    /* a tap on the picture = its point */
-    if (ImGui::IsItemActive() && !touch_scrolling()) {
+    /* a tap on the picture = its point (a sprite's point is its pivot, from the file) */
+    if (!g_isSpr && ImGui::IsItemActive() && !touch_scrolling()) {
         ImVec2 m = ImGui::GetIO().MousePos;
         int x = (int)std::floor((m.x - a.x) / g_scale), y = (int)std::floor((m.y - a.y) / g_scale);
         if (x >= 0 && y >= 0 && x < g_w && y < g_h) { g_px0 = x; g_py0 = y; g_hasPoint = true; }
     }
     if (g_hasPoint) {
         float cx = a.x + (g_px0 + 0.5f) * g_scale, cy = a.y + (g_py0 + 0.5f) * g_scale, r = std::max(6.0f, g_scale * 1.5f);
-        ImU32 c = IM_COL32(255, 60, 60, 255);
+        ImU32 c = g_isSpr ? IM_COL32(60, 255, 120, 255) : IM_COL32(255, 60, 60, 255);
         dl->AddLine(ImVec2(cx - r * 2, cy), ImVec2(cx - r * 0.5f, cy), c, 2);
         dl->AddLine(ImVec2(cx + r * 0.5f, cy), ImVec2(cx + r * 2, cy), c, 2);
         dl->AddLine(ImVec2(cx, cy - r * 2), ImVec2(cx, cy - r * 0.5f), c, 2);
         dl->AddLine(ImVec2(cx, cy + r * 0.5f), ImVec2(cx, cy + r * 2), c, 2);
         dl->AddRect(ImVec2(cx - g_scale / 2, cy - g_scale / 2), ImVec2(cx + g_scale / 2, cy + g_scale / 2), c);
     }
+    if (g_isSpr && g_evTime > 0 && !g_evText.empty()) {     /* the event of the step just shown */
+        ImVec2 t(p0.x + 12, p0.y + size.y - ImGui::GetFontSize() * 1.6f);
+        ImVec2 ts = ImGui::CalcTextSize(g_evText.c_str());
+        dl->AddRectFilled(ImVec2(t.x - 6, t.y - 4), ImVec2(t.x + ts.x + 6, t.y + ts.y + 4), IM_COL32(150, 90, 0, 230), 4);
+        dl->AddText(t, IM_COL32(255, 255, 255, 255), g_evText.c_str());
+    }
+}
+
+/* one line about the sprite: the animation, the direction, the step */
+std::string sprite_line() {
+    if (!g_isSpr || g_nanims.empty() || g_coll < 0) return "";
+    const NAnim& n = g_nanims[g_anim];
+    char b[256];
+    snprintf(b, sizeof b, "%s (%d/%d)  kier. %d/%d  krok %d/%d%s%s", n.name.c_str(), g_anim + 1, (int)g_nanims.size(), g_sdir + 1,
+             g_spr.colls[g_coll].dirs, g_step + 1, (int)n.steps.size(), n.loop ? "  petla" : "", g_paused ? "  PAUZA" : "");
+    return b;
 }
 
 /* ---------- the console layout: one panel at a time, the pad first, a hint bar of buttons at the bottom ----------
@@ -434,7 +685,8 @@ int g_panel = P_LIST;
 bool g_pointMode;                       /* Obraz: the D-pad moves the point */
 PadUI g_pad;
 
-enum { H_UPDOWN, H_OPEN, H_UP, H_EXPORT, H_FOLDER, H_PANEL, H_PROJECT, H_CLOSE, H_PREVNEXT, H_ZOOM, H_POINT, H_DONE, H_NOPOINT };
+enum { H_UPDOWN, H_OPEN, H_UP, H_EXPORT, H_FOLDER, H_PANEL, H_PROJECT, H_CLOSE, H_PREVNEXT, H_ZOOM, H_POINT, H_DONE, H_NOPOINT,
+       H_ANIM, H_DIR, H_PAUSE };
 
 void move_cursor(int d) {
     if (g_ents.empty()) return;
@@ -444,7 +696,7 @@ void move_cursor(int d) {
 }
 void open_cursor() {
     if (g_sel < 0 || g_sel >= (int)g_ents.size()) return;
-    if (g_ents[g_sel].kind == K_IMAGE) { g_panel = P_PICTURE; return; }
+    if (showable(g_ents[g_sel].kind)) { g_panel = P_PICTURE; return; }
     if (g_ents[g_sel].kind == K_OTHER) { g_status = "tego jeszcze nie otwiera: " + g_ents[g_sel].name; return; }
     enter(g_sel);
     move_cursor(0);
@@ -466,6 +718,9 @@ bool console_do(int id, bool* open) {
         case H_POINT: if (g_tex) { g_pointMode = !g_pointMode; if (g_pointMode && !g_hasPoint) { g_hasPoint = true; g_px0 = g_w / 2; g_py0 = g_h / 2; } } break;
         case H_DONE: g_pointMode = false; break;
         case H_NOPOINT: g_hasPoint = false; g_pointMode = false; break;
+        case H_ANIM: sprite_anim(g_anim + 1); break;
+        case H_DIR: sprite_dir(1); break;
+        case H_PAUSE: g_paused = !g_paused; break;
         default: return false;
     }
     return true;
@@ -473,6 +728,7 @@ bool console_do(int id, bool* open) {
 
 bool console_ui() {
     bool open = true;
+    sprite_tick();
     g_pad.update();
     PadUI& p = g_pad;
     /* the pad */
@@ -493,6 +749,13 @@ bool console_ui() {
         g_px0 = std::max(0, std::min(g_w - 1, g_px0 + dx));
         g_py0 = std::max(0, std::min(g_h - 1, g_py0 + dy));
         if (p.pressed(PB_A) || p.pressed(PB_Y) || p.pressed(PB_B)) g_pointMode = false;
+    } else if (g_isSpr) {
+        if (p.repeat(PB_LEFT)) sprite_anim(g_anim - 1);
+        if (p.repeat(PB_RIGHT)) sprite_anim(g_anim + 1);
+        if (p.repeat(PB_UP)) sprite_dir(-1);
+        if (p.repeat(PB_DOWN)) sprite_dir(1);
+        if (p.pressed(PB_A)) g_paused = !g_paused;
+        if (p.pressed(PB_B)) g_panel = P_LIST;
     } else {
         if (p.repeat(PB_LEFT)) next_image(-1);
         if (p.repeat(PB_RIGHT)) next_image(1);
@@ -538,6 +801,7 @@ bool console_ui() {
             std::string l = e.kind == K_UP ? "\xe2\x86\x90 .. (wyżej)" : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" : e.name;
             ImGui::PushID(i);
             if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            else if (e.kind == K_SPRITE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
             else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
             if (i == g_sel) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.24f, 0.36f, 0.56f, 1));
             if (ImGui::Selectable(l.c_str(), i == g_sel, 0, ImVec2(0, fs * 1.7f))) go = i;
@@ -550,11 +814,12 @@ bool console_ui() {
         if (go >= 0) { if (go == g_sel) open_cursor(); else show(go); }    /* touch: first tap chooses, second opens */
         ImGui::SameLine();
         ImGui::BeginChild("zasoby_k_podglad", ImVec2(0, bodyH));
-        if (g_tex) {
+        if (g_isSpr) ImGui::TextDisabled("%s", sprite_line().c_str());
+        else if (g_tex) {
             ImGui::Text("%d x %d", g_w, g_h);
             ImGui::SameLine();
             if (g_hasPoint) ImGui::TextDisabled("punkt %d, %d", g_px0, g_py0); else ImGui::TextDisabled("bez punktu");
-        } else if (g_sel >= 0 && g_sel < (int)g_ents.size() && g_ents[g_sel].kind != K_IMAGE)
+        } else if (g_sel >= 0 && g_sel < (int)g_ents.size() && !showable(g_ents[g_sel].kind))
             ImGui::TextDisabled(g_ents[g_sel].kind == K_OTHER ? "tego jeszcze nie otwiera" : "A otwiera");
         else ImGui::TextDisabled(" ");
         g_fit = true;
@@ -562,7 +827,8 @@ bool console_ui() {
         ImGui::EndChild();
     } else {
         ImGui::BeginChild("zasoby_k_obraz", ImVec2(0, bodyH));
-        if (g_tex) {
+        if (g_isSpr) { ImGui::Text("%s", g_ents[g_sel].name.c_str()); ImGui::SameLine(); ImGui::TextDisabled("  %s", sprite_line().c_str()); }
+        else if (g_tex) {
             ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
             ImGui::SameLine();
             if (g_pointMode) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "  punkt %d, %d - przesuwa D-pad", g_px0, g_py0);
@@ -582,6 +848,12 @@ bool console_ui() {
         h.push_back({ "B", "Wyżej", H_UP });
         if (g_tex) h.push_back({ "X", "Eksportuj", H_EXPORT });
         h.push_back({ "Y", "Cały folder", H_FOLDER });
+    } else if (g_isSpr) {
+        h.push_back({ "\xe2\x86\x90\xe2\x86\x92", "Animacja", H_ANIM });
+        h.push_back({ "\xe2\x86\x91\xe2\x86\x93", "Kierunek", H_DIR });
+        h.push_back({ "A", g_paused ? "Graj" : "Pauza", H_PAUSE });
+        h.push_back({ "X", "Eksportuj", H_EXPORT });
+        h.push_back({ "B", "Lista", H_UP });
     } else if (g_pointMode) {
         h.push_back({ "D-pad", "Przesuń punkt", -1 });
         h.push_back({ "A", "Gotowe", H_DONE });
@@ -614,7 +886,7 @@ void assets_open(const std::string& appDir) {
         list_place();
     }
     /* for checks without a pad (screenshots): MS_STUDIO_ZASOBY = "<folder>[|archive|inner folder/]" relative to appDir,
-       MS_STUDIO_ZASOBY_SEL = the picture shown, MS_STUDIO_ZASOBY_EXPORT = export the whole folder at start */
+       MS_STUDIO_ZASOBY_SEL = the picture shown, MS_STUDIO_ZASOBY_EXPORT = export it at start (without _SEL: the whole folder) */
     if (const char* s = getenv("MS_STUDIO_ZASOBY")) {
         std::string v = s, dir = v, arc, inner;
         size_t b = v.find('|');
@@ -626,7 +898,7 @@ void assets_open(const std::string& appDir) {
         if (!inner.empty()) { g_inner = inner; list_place(); }
         if (const char* n = getenv("MS_STUDIO_ZASOBY_SEL"))
             for (int i = 0; i < (int)g_ents.size(); i++) if (g_ents[i].name == n) { show(i); g_scrollTo = true; break; }
-        if (getenv("MS_STUDIO_ZASOBY_EXPORT")) export_folder();
+        if (getenv("MS_STUDIO_ZASOBY_EXPORT")) { if (getenv("MS_STUDIO_ZASOBY_SEL")) export_shown(); else export_folder(); }
     }
 }
 
@@ -639,6 +911,7 @@ void assets_pad(int dx, int dy) {
 bool assets_ui() {
     if (studio_compact()) return console_ui();
     bool open = true;
+    sprite_tick();
     float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     float listW = fs * 12, stripW = fs * 8.5f;
@@ -658,6 +931,7 @@ bool assets_ui() {
         std::string l = e.kind == K_UP ? "\xe2\x86\x90 .." : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" : e.name;
         ImGui::PushID(i);
         if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        else if (e.kind == K_SPRITE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
         else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
         if (ImGui::Selectable(l.c_str(), i == g_sel, 0, ImVec2(0, fs * 1.5f)) && e.kind != K_OTHER) go = i;
         if (e.kind != K_IMAGE) ImGui::PopStyleColor();
@@ -676,7 +950,10 @@ bool assets_ui() {
         if (B("<", fs * 2.6f)) next_image(-1);
         if (B(">", fs * 2.6f)) next_image(1);
         ImGui::BeginGroup();
-        if (g_tex) {
+        if (g_isSpr) {
+            ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
+            ImGui::TextDisabled("%s", sprite_line().c_str());
+        } else if (g_tex) {
             ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
             if (g_hasPoint) ImGui::TextDisabled("punkt %d, %d (stuknij obrazek, by zmienic)", g_px0, g_py0);
             else ImGui::TextDisabled("bez punktu (stuknij obrazek, by ustawic)");
@@ -706,13 +983,27 @@ bool assets_ui() {
         ImGui::PopStyleColor();
         ImGui::EndDisabled();
         bool anyImg = false;
-        for (const Ent& e : g_ents) if (e.kind == K_IMAGE) { anyImg = true; break; }
+        for (const Ent& e : g_ents) if (showable(e.kind)) { anyImg = true; break; }
         ImGui::BeginDisabled(!anyImg);
         if (ImGui::Button("Caly folder", ImVec2(-1, big))) export_folder();
         ImGui::EndDisabled();
-        ImGui::BeginDisabled(!g_hasPoint);
-        if (ImGui::Button("Bez punktu", ImVec2(-1, big))) g_hasPoint = false;
-        ImGui::EndDisabled();
+        if (g_isSpr) {
+            float hw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+            ImGui::Spacing();
+            ImGui::TextDisabled("animacja");
+            if (ImGui::Button("<##a", ImVec2(hw, big))) sprite_anim(g_anim - 1);
+            ImGui::SameLine();
+            if (ImGui::Button(">##a", ImVec2(hw, big))) sprite_anim(g_anim + 1);
+            ImGui::TextDisabled("kierunek");
+            if (ImGui::Button("<##k", ImVec2(hw, big))) sprite_dir(-1);
+            ImGui::SameLine();
+            if (ImGui::Button(">##k", ImVec2(hw, big))) sprite_dir(1);
+            if (ImGui::Button(g_paused ? "Graj" : "Pauza", ImVec2(-1, big))) g_paused = !g_paused;
+        } else {
+            ImGui::BeginDisabled(!g_hasPoint);
+            if (ImGui::Button("Bez punktu", ImVec2(-1, big))) g_hasPoint = false;
+            ImGui::EndDisabled();
+        }
     }
     ImGui::Spacing();
     if (ImGui::Button("Zamknij", ImVec2(-1, big))) open = false;

@@ -1,0 +1,178 @@
+// Animacja: animowany zasob wyeksportowany w Studiu (Menu -> Zasoby -> sprajt .spr -> Eksportuj).
+// Format neutralny (ten sam dla FT, Kenney i wlasnej grafiki): zasoby/<folder>/<nazwa>.json + arkusze PNG.
+//   Ramki: wycinek arkusza + punkt (PX, PY) = miejsce, ktore stoi w rogu obiektu na ziemi.
+//   Animacje: Kierunki x Ramek klatek od Pierwsza; Kroki = klatka, czas w ms, zdarzenia (np. "krok L", "strzal").
+// OdtwarzaczAnim gra kroki i woła NaZdarzenie(nazwa) przy klatce, do ktorej zdarzenie jest przypiete.
+using Iso;
+using IsoMapa;
+using System.IO;
+using System.Text.Json;
+
+class AnimRamka
+{
+    public int A { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int W { get; set; }
+    public int H { get; set; }
+    public int PX { get; set; }
+    public int PY { get; set; }
+}
+
+class AnimZdarzenie
+{
+    public string Nazwa { get; set; }
+    public List<int> P { get; set; }
+}
+
+class AnimKrok
+{
+    public int Klatka { get; set; }
+    public int Czas { get; set; }
+    public List<AnimZdarzenie> Zdarzenia { get; set; }
+}
+
+class AnimOpis
+{
+    public string Nazwa { get; set; }
+    public int Kierunki { get; set; }
+    public int Ramek { get; set; }
+    public int Pierwsza { get; set; }
+    public bool Petla { get; set; }
+    public int Skok { get; set; }
+    public List<AnimKrok> Kroki { get; set; }
+}
+
+class AnimPudlo
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Z { get; set; }
+}
+
+class AnimPlik
+{
+    public string Zrodlo { get; set; }
+    public List<string> Arkusze { get; set; }
+    public List<AnimRamka> Ramki { get; set; }
+    public AnimPudlo Pudlo { get; set; }
+    public List<AnimOpis> Animacje { get; set; }
+}
+
+class AnimZasob
+{
+    public AnimPlik Plik;
+    string folder;
+    int[] obrazy;                       // arkusze wczytywane dopiero, gdy klatka z nich jest potrzebna (0 = jeszcze nie)
+
+    // sciezka bez rozszerzenia, np. "zasoby/critters/deathclaw"; null = nie ma pliku
+    public static AnimZasob Wczytaj(string sciezka)
+    {
+        if (!File.Exists(sciezka + ".json")) return null;
+        var z = new AnimZasob();
+        z.Plik = JsonSerializer.Deserialize<AnimPlik>(File.ReadAllText(sciezka + ".json"));
+        int k = sciezka.Length - 1;
+        while (k >= 0 && sciezka[k] != '/') k--;
+        z.folder = k < 0 ? "" : sciezka.Substring(0, k + 1);
+        z.obrazy = new int[z.Plik.Arkusze.Count];
+        return z;
+    }
+
+    public AnimOpis Wez(string nazwa)
+    {
+        if (Plik.Animacje == null) return null;
+        string n = nazwa.ToLower();
+        foreach (AnimOpis a in Plik.Animacje) if (a.Nazwa.ToLower() == n) return a;
+        return null;
+    }
+
+    // ramka i tak, zeby jej punkt byl w (x, y)
+    public void Rysuj(int i, float x, float y, float s)
+    {
+        AnimRamka r = Plik.Ramki[i];
+        if (obrazy[r.A] == 0) obrazy[r.A] = Gfx.LoadImage(folder + Plik.Arkusze[r.A]);
+        Gfx.ImagePart(obrazy[r.A], r.X, r.Y, r.W, r.H, x - r.PX * s, y - r.PY * s, s);
+    }
+}
+
+class OdtwarzaczAnim
+{
+    public AnimZasob Zasob;
+    public AnimOpis Anim;
+    public bool Koniec;                     // animacja bez petli doszla do ostatniego kroku
+    public Action<string> NaZdarzenie;      // zdarzenie z kroku, ktory sie wlasnie zaczal
+    int krok;
+    float czas;                             // ms w biezacym kroku
+
+    public OdtwarzaczAnim(AnimZasob z) { Zasob = z; }
+
+    public bool Graj(string nazwa)
+    {
+        AnimOpis a = Zasob.Wez(nazwa);
+        if (a == null) return false;
+        if (a == Anim) return true;
+        Anim = a; krok = 0; czas = 0; Koniec = false;
+        Zdarzenia();
+        return true;
+    }
+
+    void Zdarzenia()
+    {
+        List<AnimZdarzenie> l = Anim.Kroki[krok].Zdarzenia;
+        if (l == null || NaZdarzenie == null) return;
+        foreach (AnimZdarzenie e in l) NaZdarzenie(e.Nazwa);
+    }
+
+    public void Update(float dt)
+    {
+        if (Anim == null || Koniec) return;
+        czas += dt * 1000;
+        for (int straz = 0; straz < 64 && czas >= Anim.Kroki[krok].Czas; straz++)
+        {
+            czas -= Anim.Kroki[krok].Czas;
+            if (krok + 1 < Anim.Kroki.Count) krok++;
+            else if (Anim.Petla) krok = Anim.Skok;
+            else { Koniec = true; return; }
+            Zdarzenia();
+        }
+    }
+
+    // (x, y, z) = rog obiektu na ziemi
+    public void Rysuj(IsoWorld w, float x, float y, float z, int kierunek)
+    {
+        if (Anim == null) return;
+        int d = ((kierunek % Anim.Kierunki) + Anim.Kierunki) % Anim.Kierunki;
+        Vector2 p = w.ToScreen(x, y, z);
+        Zasob.Rysuj(Anim.Pierwsza + d * Anim.Ramek + Anim.Kroki[krok].Klatka, p.x, p.y, w.Zoom);
+    }
+}
+
+// obiekt mapy z animacja z zasobu (pudelko z pliku, sortuje sie z reszta mapy jak postac)
+class Stwor : MapObject
+{
+    public OdtwarzaczAnim Odt;
+    public int Kierunek;
+    int bx = 3, by = 3, bz = 3;
+
+    public static Stwor Nowy(Mapa mapa, AnimZasob z, float x, float y, float zz)
+    {
+        var o = new Stwor();
+        o.Map = mapa;
+        o.Script = "Stwor";
+        o.Odt = new OdtwarzaczAnim(z);
+        if (z.Plik.Pudlo != null) { o.bx = z.Plik.Pudlo.X; o.by = z.Plik.Pudlo.Y; o.bz = z.Plik.Pudlo.Z; }
+        o.X = x; o.Y = y; o.Z = zz;
+        o.Body = mapa.Swiat.Add(0, 0, 0, o.bx - 0.4f, o.bz - 0.4f, o.by, true);
+        o.Body.Tag = o;
+        o.Body.MoveTo(x + 0.2f, y + 0.2f, zz + 1.05f);  // jak Postac
+        return o;
+    }
+
+    public override void Update() { Odt.Update(Time.Delta()); }
+
+    public override void Draw()
+    {
+        if (!IsShown) return;
+        Odt.Rysuj(Map.Swiat, X, Y, Z, Kierunek);
+    }
+}

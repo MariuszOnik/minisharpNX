@@ -1,28 +1,9 @@
-// Zasob: obrazek wyeksportowany przegladarka Zasoby w Studiu (Menu -> Zasoby -> Eksportuj).
-// Format neutralny: zasoby/<folder>/<nazwa>.png + <nazwa>.json {"Zrodlo","W","H","Punkt":{"X","Y"}}.
-// Gra nie czyta formatow FT (.zar, .bos) - tylko ten. Wlasna grafika z tymi samymi nazwami podmienia FT bez zmian w kodzie.
-using System.IO;
-using System.Text.Json;
-
-class ZasobPunkt
-{
-    public int X { get; set; }
-    public int Y { get; set; }
-}
-
-class ZasobOpis
-{
-    public string Zrodlo { get; set; }
-    public int W { get; set; }
-    public int H { get; set; }
-    public ZasobPunkt Punkt { get; set; }
-}
-
+// Zasob: pojedynczy obrazek wyeksportowany w Studiu (Menu -> Zasoby -> Eksportuj), np. kursor.
+// Ten sam format neutralny co animacje (Animacja.cs): <nazwa>.json + <nazwa>.png, jedna ramka, jej punkt (PX, PY)
+// = np. czubek kursora. Gra nie czyta formatow FT. Wlasna grafika z tymi samymi nazwami podmienia FT bez zmian w kodzie.
 class Zasob
 {
-    public int Obraz;           // z Gfx.LoadImage
-    public int W, H;
-    public int PX, PY;          // punkt (np. czubek kursora); bez punktu w .json = lewy gorny rog
+    AnimZasob z;
 
     static Dictionary<string, Zasob> wczytane = new Dictionary<string, Zasob>();
 
@@ -30,25 +11,13 @@ class Zasob
     public static Zasob Wez(string sciezka)
     {
         if (wczytane.ContainsKey(sciezka)) return wczytane[sciezka];
-        Zasob z = null;
-        if (File.Exists(sciezka + ".png"))
-        {
-            z = new Zasob();
-            z.Obraz = Gfx.LoadImage(sciezka + ".png");
-            if (File.Exists(sciezka + ".json"))
-            {
-                ZasobOpis o = JsonSerializer.Deserialize<ZasobOpis>(File.ReadAllText(sciezka + ".json"));
-                z.W = o.W; z.H = o.H;
-                if (o.Punkt != null) { z.PX = o.Punkt.X; z.PY = o.Punkt.Y; }
-            }
-        }
-        wczytane[sciezka] = z;
-        return z;
+        Zasob w = null;
+        AnimZasob a = AnimZasob.Wczytaj(sciezka);
+        if (a != null && a.Plik.Ramki != null && a.Plik.Ramki.Count > 0) { w = new Zasob(); w.z = a; }
+        wczytane[sciezka] = w;
+        return w;
     }
 
     // rysuje tak, zeby punkt byl w (x, y)
-    public void Rysuj(float x, float y, float skala = 1)
-    {
-        Gfx.Image(Obraz, x - PX * skala, y - PY * skala, skala);
-    }
+    public void Rysuj(float x, float y, float skala = 1) { z.Rysuj(0, x, y, skala); }
 }
