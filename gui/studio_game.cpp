@@ -178,8 +178,15 @@ uint32_t game_buttons(void) {
             if (SDL_IsGameController(i)) gc = SDL_GameControllerOpen(i);
     if (gc) {
         static const struct { SDL_GameControllerButton sdl; uint32_t btn; } MAP[] = {
+#ifdef __SWITCH__
+            /* SDL na Switchu podaje przyciski wg pozycji pada Xboxa (A = dolny = B na Switchu); gra dostaje napisy z pada */
+            { SDL_CONTROLLER_BUTTON_B, BTN_A }, { SDL_CONTROLLER_BUTTON_A, BTN_B }, { SDL_CONTROLLER_BUTTON_Y, BTN_X },
+            { SDL_CONTROLLER_BUTTON_X, BTN_Y },
+#else
             { SDL_CONTROLLER_BUTTON_A, BTN_A }, { SDL_CONTROLLER_BUTTON_B, BTN_B }, { SDL_CONTROLLER_BUTTON_X, BTN_X },
-            { SDL_CONTROLLER_BUTTON_Y, BTN_Y }, { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, BTN_L },
+            { SDL_CONTROLLER_BUTTON_Y, BTN_Y },
+#endif
+            { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, BTN_L },
             { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, BTN_R }, { SDL_CONTROLLER_BUTTON_START, BTN_START },
             { SDL_CONTROLLER_BUTTON_BACK, BTN_SELECT }, { SDL_CONTROLLER_BUTTON_DPAD_UP, BTN_UP },
             { SDL_CONTROLLER_BUTTON_DPAD_DOWN, BTN_DOWN }, { SDL_CONTROLLER_BUTTON_DPAD_LEFT, BTN_LEFT },
