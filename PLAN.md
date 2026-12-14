@@ -359,6 +359,25 @@ Na konsoli niesprawdzone (nie wgrane).
 5. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,
    ~1,8 ms/klatkę na PC; potem może `.glb`) → kamera iso jak w mapie → 8 kierunków × klatki animacji → arkusz PNG + JSON
    w formacie neutralnym (z punktami i zdarzeniami z edytora animacji). Bez karty graficznej, działa też na konsoli.
+   **NOTATKA NA START (2026-12-14, osobna sesja – tu zacząć):** zakres ustalony z Mańkiem: generator sprajtów z modeli
+   3D Kenney, narzędzie PC w Zasobach (na konsoli gramy, na PC projektujemy).
+   - Co jest w `Keny grafiki/` (junction `build/studio_home/Kenney`, w .gitignore, CC0): `kenney_space-kit` (153 modele:
+     OBJ+MTL, FBX, GLTF/.glb), `kenney_space-station-kit` (97, GLB + wspólna tekstura `Textures/colormap.png`),
+     `kenney_modular-space-kit_1.0` (40, GLB + `Textures/`). OBJ ma tylko kolory materiałów (`Kd` w .mtl), bez tekstur.
+   - **Żaden .glb nie ma szkieletu ani animacji** (skins 0, animations 0). `astronautA/B.glb` to osobne węzły
+     `body/head/armLeft/armRight/legLeft/legRight` → chód da się zrobić proceduralnie (wahadło kończyn wokół stawów).
+   - `kenney_space-kit/Isometric/` ma już gotowe rendery iso **8 kierunków** (`<nazwa>_N/NE/E/SE/S/SW/W/NW.png`, 153×8).
+     Zasoby rozpoznają dziś tylko zestawy 4-kierunkowe `_N/E/S/W` → szybka wygrana: dodać 8 kierunków w detekcji K_SET
+     (gui/studio_assets.cpp, `SetInfo`), zanim powstanie renderer.
+   - Do wykorzystania: moduł `modules/m3d/m3d.c` – rasteryzer CPU z kamerą iso FT (30° w dół, osie mapy 45°), z-bufor,
+     światło, tekstury, kości; format `.m3d` z Blendera (`SprajtyVoxele/eksport_3d.py`, przykład `gry/Wykrywacz/modele/
+     poszukiwacz.m3d`). Plan: czytnik `.glb` (JSON + bufor binarny, węzły z macierzami, materiały baseColor / tekstura
+     colormap) i `.obj/.mtl` → ten sam model w pamięci co M3D → render N kierunków × klatki → `SheetPacker` (wspólny
+     z FT/Kenney) → arkusz PNG (opcja palety 256) + JSON w formacie neutralnym; punkt PX/PY = rzut środka podstawy.
+   - Do ustalenia z Mańkiem na starcie: który pakiet pierwszy (propozycja: space-kit, bo są gotowe rendery do porównania),
+     skala (piksele na metr względem kafla mapy FT), tylko obiekty statyczne czy od razu chód astronauty; wygląd ocenia Maniek.
+   - Pierwszy krok (prototyp): w Zasobach .glb/.obj jako nowy rodzaj pozycji → podgląd z obrotem myszą → „Eksportuj”
+     8 kierunków; test w grze TestSkryptow (zasada: każda opcja studia ma test w grze), potem animacja proceduralna.
 6. **Do decyzji: prawdziwe 3D przez `rlgl.h` z `D:\Programowanie\raylib-nx`** (port raylib na Switcha, OpenGL ES 2 przez
    EGL). Wnioski 2026-12-14: całego raylib (rcore_nx) **nie da się** mieć obok SDL – oba chcą mieć własne okno/EGL na
    Switchu. Sam `rlgl.h` to tylko warstwa nad GL i może działać w kontekście GL utworzonym przez SDL
