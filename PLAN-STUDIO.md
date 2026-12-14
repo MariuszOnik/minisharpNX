@@ -29,14 +29,18 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   + kafelki z miniaturami, 11 typów (rozpoznawanie po polach .json: Arkusze+Ramki, Obrazy+Kafel…; x1.wav, x2.wav = jeden
   dźwięk), filtr typu, szukanie w podfolderach, rozmiar kafelków. Inspektor zasobu: podgląd, animacje (zwinięte),
   kafle, pliki, pola JSON (drzewo), treść tekstu/skryptu, „Edytuj animacje” wyszarzone (krok 7). „Dodaj do projektu”
-  (folder do zmiany; sprajt razem z arkuszami i dźwiękami ze zdarzeń animacji → `<folder>/../dzwieki/`, jak szuka gra)
-  z pytaniem, gdy nadpisuje inną wersję; pochodzenie i sumy w `<projekt>/biblioteka.json`; w projekcie znaczek „B”,
+  (folder do zmiany) z pytaniem, gdy nadpisuje inną wersję. **Sprajt i dźwięk to osobne zasoby** (Maniek: ciche
+  powiązania są niebezpieczne): sprajt kopiuje się bez dźwięków; inspektor sprajtu pokazuje „Dźwięki animacji”
+  (`"Plik"` ze zdarzeń) – w projekcie „jest” / „BRAK” w `<folder>/../dzwieki/` (tam szuka gra) z przyciskiem „Dodaj
+  z Biblioteki” (klika użytkownik), w Bibliotece – czy są w `Assets/Dzwieki`; zdarzenia bez dźwięku („krok L/P”) to
+  znaczniki dla skryptów (gra ich nie potrzebuje, kroki gracza liczy `Postac.cs` z drogi). Do decyzji (krok 7?):
+  usunąć ciche sięganie gry po kroki do `FT/dzwieki/game` (`Game.cs`), żeby brak był widoczny; pochodzenie i sumy w `<projekt>/biblioteka.json`; w projekcie znaczek „B”,
   stan (zgodny / zmieniony w projekcie / nowszy w Bibliotece) i „Przywróć z Biblioteki” z pytaniem.
   Studio 3D: „Wypal” zapisuje do `Assets/<folder>/<nazwa>` (pole „Biblioteka”, podpowiedź z modelu:
   `Kenney/kenney_space-kit/…` → `Animacje/Kenney/space-kit`), `.3d.json` czytany stamtąd; serwer pisze tylko w prawdziwym
   `Assets/` (nie przez dowiązania do Kenney/FT, nie do projektów) – sprawdzone na próbnym folderze.
   Sprawdzone (próbny projekt w scratchpadzie, nie TestSkryptow): dodanie deathclaw = 24 pliki z dźwiękami, zmiana kopii
-  wykryta, suma pliku w Bibliotece bez zmian. Zmienne do zrzutów: `MS_STUDIO_PC_TAB`, `MS_STUDIO_PC_LIBDIR`,
+  wykryta, suma pliku w Bibliotece bez zmian; po zmianie: deathclaw = 13 plików, bez dźwięków. Zmienne do zrzutów: `MS_STUDIO_PC_TAB`, `MS_STUDIO_PC_LIBDIR`,
   `MS_STUDIO_PC_PROJDIR`, `MS_STUDIO_PC_PICK`, `MS_STUDIO_PC_ADD` (opis w `pc_assets.cpp`). Przy dodawaniu do
   TestSkryptow zasoby, które już tam są i są takie same, dostają tylko wpis w `biblioteka.json` (nic się nie kopiuje).
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):

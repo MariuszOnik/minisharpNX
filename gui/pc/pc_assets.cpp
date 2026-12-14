@@ -331,6 +331,7 @@ struct Copy { std::string from, to; };
 std::vector<Copy> g_plan; std::vector<std::string> g_conflicts;
 std::string g_text; const JVal* g_selJson;     /* podgląd tekstu / pól JSON */
 std::string g_stateFor;                 /* Przywróć: stan sprawdzony dla zasobu */
+bool g_askOverwrite;                    /* otwórz pytanie „Nadpisać pliki?” */
 
 void refresh(Browser& b) {
     g_dirItems.clear(); b.subdirs.clear(); b.foundKey.clear(); g_json.clear();
@@ -494,29 +495,47 @@ void index_sounds() {
     std::vector<std::string> all; add_tree(g_lib + "/Dzwieki", all);
     for (auto& p : all) { std::string e = ext_of(p); if (e == ".wav" || e == ".ogg" || e == ".mp3") g_soundIndex.push_back(p); }
 }
-/* dźwięki ze zdarzeń animacji: "Plik":"x" -> x.wav albo x1.wav, x2.wav... */
-std::vector<std::string> sprite_sounds(const JVal* j) {
-    std::set<std::string> names;
+/* dźwięki ze zdarzeń animacji ("Plik":"x"); tags = zdarzenia bez dźwięku (np. "krok L" – znacznik dla skryptów) */
+std::vector<std::string> sound_names(const JVal* j, std::vector<std::string>* tags) {
+    std::vector<std::string> names;
+    auto add = [](std::vector<std::string>& v, const std::string& n) {
+        for (auto& x : v) if (lower(x) == lower(n)) return;
+        v.push_back(n);
+    };
     if (const JVal* an = jarr(j, "Animacje"))
         for (auto& a : an->a) if (const JVal* kr = jarr(&a, "Kroki"))
             for (auto& k : kr->a) if (const JVal* zd = jarr(&k, "Zdarzenia"))
-                for (auto& z : zd->a) { std::string p = z.str("Plik"); if (!p.empty()) names.insert(lower(p)); }
-    std::vector<std::string> out;
-    if (names.empty()) return out;
+                for (auto& z : zd->a) {
+                    std::string p = z.str("Plik");
+                    if (!p.empty()) add(names, p);
+                    else if (tags && !z.str("Nazwa").empty()) add(*tags, z.str("Nazwa"));
+                }
+    return names;
+}
+/* x -> x.wav albo x1.wav, x2.wav... (jak Dzwieki.Zagraj w grze); w Bibliotece pliki z pierwszego folderu, w którym są */
+bool sound_match(const std::string& file, const std::string& n) {
+    std::string st = lower(stem_of(name_of(file))), ln = lower(n);
+    return st == ln || (st.size() > ln.size() && st.compare(0, ln.size(), ln) == 0 &&
+                        strspn(st.c_str() + ln.size(), "0123456789") == st.size() - ln.size());
+}
+std::vector<std::string> lib_sound_files(const std::string& n) {
     index_sounds();
-    for (auto& n : names) {
-        std::string firstDir;
-        for (auto& p : g_soundIndex) {
-            std::string st = lower(stem_of(name_of(p)));
-            bool m = st == n || (st.size() > n.size() && st.compare(0, n.size(), n) == 0 &&
-                                 strspn(st.c_str() + n.size(), "0123456789") == st.size() - n.size());
-            if (!m) continue;
-            if (firstDir.empty()) firstDir = dir_of(p);
-            if (dir_of(p) == firstDir) out.push_back(p);
-        }
+    std::vector<std::string> out; std::string firstDir;
+    for (auto& p : g_soundIndex) {
+        if (!sound_match(p, n)) continue;
+        if (firstDir.empty()) firstDir = dir_of(p);
+        if (dir_of(p) == firstDir) out.push_back(p);
     }
     return out;
 }
+bool has_sound(const std::string& dir, const std::string& n) {
+    if (is_file(dir + "/" + n + ".wav")) return true;
+    for (int i = 1; i <= 9; i++) if (is_file(dir + "/" + n + std::to_string(i) + ".wav")) return true;
+    return false;
+}
+/* folder dźwięków sprajtu w projekcie: zasoby/critters/x.json -> zasoby/dzwieki (tam szuka gra) */
+std::string sprite_sound_dir(const std::string& spritePath) { return join(dir_of(dir_of(spritePath)), "dzwieki"); }
+
 void make_plan() {
     g_plan.clear(); g_conflicts.clear();
     std::string tgt = g_target;
@@ -528,8 +547,6 @@ void make_plan() {
         if (r == f) r = name_of(f);
         g_plan.push_back({ f, to + "/" + r });
     }
-    if (g_sel.kind == K_SPRITE)                 /* dźwięki obok folderu zasobu: zasoby/critters/x.json -> zasoby/dzwieki/ */
-        for (auto& s : sprite_sounds(json_of(g_sel.path))) g_plan.push_back({ s, join(dir_of(to), "dzwieki") + "/" + name_of(s) });
     for (auto& c : g_plan) if (is_file(c.to) && file_hash(c.to) != file_hash(c.from)) g_conflicts.push_back(rel_to(g_proj, c.to));
 }
 void do_copy() {
@@ -605,6 +622,49 @@ void json_tree(const char* key, const JVal& v, int depth) {
     else ImGui::TextDisabled("null");
 }
 
+/* dźwięki animacji: które są, których brak (nic nie dzieje się samo – „Dodaj z Biblioteki” klika użytkownik) */
+void sounds_ui(const Item& a, const JVal* j) {
+    std::vector<std::string> tags, names = sound_names(j, &tags);
+    ImGui::SeparatorText("Dźwięki animacji");
+    if (names.empty()) ImGui::TextDisabled("animacje nie grają dźwięków");
+    std::string dir = sprite_sound_dir(a.path);
+    if (!g_selLib) { ImGui::TextDisabled("szukane w: %s/", rel_to(g_proj, dir).c_str()); }
+    for (auto& n : names) {
+        ImGui::PushID(n.c_str());
+        std::vector<std::string> lib = lib_sound_files(n);
+        if (g_selLib) {
+            ImGui::BulletText("%s", n.c_str()); ImGui::SameLine();
+            if (lib.empty()) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "brak w Bibliotece");
+            else ImGui::TextDisabled("w Bibliotece: %d plików", (int)lib.size());
+        } else {
+            bool ok = has_sound(dir, n);
+            ImGui::BulletText("%s", n.c_str()); ImGui::SameLine();
+            if (ok) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "jest");
+            else {
+                ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "BRAK");
+                ImGui::SameLine();
+                if (lib.empty()) ImGui::TextDisabled("(nie ma też w Bibliotece)");
+                else if (ImGui::SmallButton("Dodaj z Biblioteki")) {
+                    g_plan.clear(); g_conflicts.clear();
+                    for (auto& f : lib) g_plan.push_back({ f, dir + "/" + name_of(f) });
+                    for (auto& c : g_plan) if (is_file(c.to) && file_hash(c.to) != file_hash(c.from)) g_conflicts.push_back(rel_to(g_proj, c.to));
+                    if (g_conflicts.empty()) do_copy(); else g_askOverwrite = true;   /* okno pytania poza PushID */
+                }
+                if (!lib.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", rel_to(g_lib, dir_of(lib[0])).c_str());
+            }
+        }
+        ImGui::PopID();
+    }
+    if (g_selLib && !names.empty()) ImGui::TextDisabled("do projektu osobno: po dodaniu sprajta, w Zasobach projektu");
+    if (!tags.empty()) {
+        std::string t;
+        for (auto& x : tags) t += (t.empty() ? "" : ", ") + x;
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Znaczniki bez dźwięku (dla skryptów): %s", t.c_str());
+        ImGui::PopTextWrapPos();
+    }
+}
+
 void inspector_body() {
     const Item& a = g_sel;
     std::string root = g_selLib ? g_lib : g_proj;
@@ -664,6 +724,7 @@ void inspector_body() {
             ImGui::EndDisabled();
             ImGui::SameLine(); ImGui::TextDisabled("(krok 7)");
         }
+        if (a.kind == K_SPRITE) sounds_ui(a, j);
     } else if (j && a.kind == K_TILES) {
         int n = 0;
         if (const JVal* o = jarr(j, "Obrazy")) for (auto& x : o->a) if (const JVal* s = jarr(&x, "Sprajty")) n += (int)s->a.size();
@@ -686,7 +747,7 @@ void inspector_body() {
                 make_plan();
                 if (g_conflicts.empty()) do_copy(); else ImGui::OpenPopup("Nadpisać pliki?");
             }
-            if (a.kind == K_SPRITE) ImGui::TextDisabled("razem z arkuszami i dźwiękami z animacji");
+            if (a.kind == K_SPRITE) ImGui::TextDisabled("sam sprajt (animacje + arkusze); dźwięki to osobne zasoby");
         }
     } else {
         Rec* r = rec_find(rel_to(g_proj, a.path));
@@ -735,6 +796,7 @@ void inspector_body() {
     }
 
     /* pytania */
+    if (g_askOverwrite) { g_askOverwrite = false; ImGui::OpenPopup("Nadpisać pliki?"); }
     ImGui::SetNextWindowSize(ImVec2(560, 0));
     if (ImGui::BeginPopupModal("Nadpisać pliki?", nullptr, ImGuiWindowFlags_NoResize)) {
         ImGui::TextWrapped("W projekcie są już inne wersje tych plików (np. zmienione). Dodanie je nadpisze:");
