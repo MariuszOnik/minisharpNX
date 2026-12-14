@@ -39,12 +39,11 @@ gOs.rotation.x = Math.PI / 2;                 // glTF: Y w gore -> Z w gore
 gKier.add(gCentrum); gCentrum.add(gPrzod); gPrzod.add(gOs); scena.add(gKier);
 let siatka = null, drut = null;
 
-const podRen = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+const podRen = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
 podRen.outputColorSpace = THREE.LinearSRGBColorSpace;
 podRen.setPixelRatio(1);
 podRen.setClearColor(0x000000, 0);
 $('podglad').appendChild(podRen.domElement);
-let wypRen = null;                            // renderer do wypalania (bufor zachowany do odczytu)
 
 // ---------- profil stylu ----------
 const POLA = [['sKafel', s => s.Iso, 'Kafel'], ['sProporcja', s => s.Iso, 'Proporcja'], ['sKat', s => s.Iso, 'Kat'],
@@ -120,6 +119,7 @@ async function wczytajModel(rel) {
     Object.assign(ust, { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 }, Materialy: {} });
     const zap = await czytajJson(sciezkaWyniku() + '.3d.json');
     if (zap && zap.Model === rel) { ust.Skala = zap.Skala ?? 1; ust.Przod = zap.Przod ?? 0; ust.Poprawka = Object.assign({ X: 0, Y: 0, Z: 0 }, zap.Poprawka); ust.Materialy = zap.Materialy || {}; }
+    if (Object.values(ust.Materialy).some(z => z.Rodzaj === 'metal')) await mapaOtoczenia();
     await pokazMaterialy();
     $('mSkala').value = ust.Skala; $('mPrzod').value = String(ust.Przod);
     $('modelInfo').textContent = nazwa + ': siatek ' + siatek + ', trójkątów ' + troj + ', klipów ' + g.animations.length + (zap && zap.Model === rel ? ' (ustawienia z ' + nazwa + '.3d.json)' : '');
@@ -163,37 +163,82 @@ function nazwyMaterialow() {
     gOs.traverse(o => { if (o.isMesh && o.userData.mat0) for (const m of [].concat(o.userData.mat0)) s.add(m.name || '(bez nazwy)'); });
     return [...s];
 }
+// rodzaje materialow (PLAN-3D 3b): ustawienia w profilu stylu "Rodzaje", w modelu tylko przypisanie materialu
+const RODZAJE_DOMYSLNE = { matowy: {}, metal: { Szorstkosc: 0.25, Odbicie: 1.0, Jasnosc: 1.0, Niebo: 1.0, Horyzont: 0.45, Ziemia: 0.08, Slonce: 6 } };
+let otoczenie = null;                        // mapa otoczenia (odbicia metalu), z rendererem podgladu
+// otoczenie do odbic metalu: kontrast niebo / horyzont / ziemia + jasna plama slonca (w pixel arcie metal = kontrast scian).
+// Budowane w ukladzie Y w gore (jak oczekuje PMREM), w materiale obracane do naszego Z w gore (envMapRotation).
+async function mapaOtoczenia() {
+    if (otoczenie) return otoczenie;
+    const r = rodzaj('metal'), niebo = r.Niebo ?? 1.0, horyzont = r.Horyzont ?? 0.45, ziemia = r.Ziemia ?? 0.08, slonce = r.Slonce ?? 6;
+    const sc = new THREE.Scene();
+    const g = new THREE.SphereGeometry(10, 64, 32), p = g.attributes.position, kol = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i) / 10;               // -1 dol .. 1 gora
+        const v = y > 0 ? horyzont + (niebo - horyzont) * Math.min(1, y * 2.5) : horyzont + (ziemia - horyzont) * Math.min(1, -y * 4);
+        kol[i * 3] = kol[i * 3 + 1] = kol[i * 3 + 2] = v;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(kol, 3));
+    sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    // slonce: kierunek swiatla z profilu (mapa X, Y, Z w gore) -> Y w gore: (X, Z, -Y)
+    const L = new THREE.Vector3(...styl.Swiatlo.Kierunek).normalize();
+    const kula = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(slonce, slonce, slonce) }));
+    kula.position.set(L.x, L.z, -L.y).multiplyScalar(8);
+    sc.add(kula);
+    const pm = new THREE.PMREMGenerator(podRen);
+    otoczenie = pm.fromScene(sc, 0).texture;
+    pm.dispose();
+    return otoczenie;
+}
+function rodzaj(n) { return Object.assign({}, RODZAJE_DOMYSLNE[n] || {}, (styl.Rodzaje || {})[n] || {}); }
 function zastosujTekstury() {
     gOs.traverse(o => {
         if (!o.isMesh || !o.userData.mat0 || Array.isArray(o.userData.mat0)) return;
-        const m0 = o.userData.mat0, z = ust.Materialy[m0.name || '(bez nazwy)'];
-        if (z && z.Tekstura) {
+        const m0 = o.userData.mat0, z = ust.Materialy[m0.name || '(bez nazwy)'] || {};
+        let mapa = null;
+        if (z.Tekstura) {
             const metry = z.Metry > 0 ? z.Metry : 1;
             o.geometry = uvZRzutu(o.userData.geo0, o.userData.M, ust.Skala / metry);
-            const m = m0.clone(); m.map = tekstura(z.Tekstura); m.needsUpdate = true;
-            if (z.BezKoloru) m.color.setRGB(1, 1, 1);
+            mapa = tekstura(z.Tekstura);
+        } else o.geometry = o.userData.geo0;
+        if (z.Rodzaj === 'metal' && otoczenie) {
+            const r = rodzaj('metal');
+            const m = new THREE.MeshStandardMaterial({ name: m0.name, color: m0.color.clone().multiplyScalar(r.Jasnosc), map: mapa || m0.map,
+                metalness: 1, roughness: r.Szorstkosc, envMap: otoczenie, envMapIntensity: r.Odbicie, side: m0.side });
+            m.envMapRotation.set(Math.PI / 2, 0, 0);          // RoomEnvironment ma Y w gore, my Z
             o.material = m;
-        } else { o.geometry = o.userData.geo0; o.material = m0; }
+        } else if (mapa) {
+            const m = m0.clone(); m.map = mapa; m.needsUpdate = true; o.material = m;
+        } else o.material = m0;
     });
 }
 async function pokazMaterialy() {
     const d = $('materialy'); d.innerHTML = '';
     const l = await lista('Tekstury'), dl = $('listaTekstur'); dl.innerHTML = '';
     for (const f of (l ? l.pliki : [])) if (/\.(png|jpe?g)$/i.test(f) && !/_(surowa|2x2)\./.test(f)) { const o = document.createElement('option'); o.value = 'Tekstury/' + f; dl.appendChild(o); }
+    const rodzaje = Object.keys(Object.assign({}, RODZAJE_DOMYSLNE, styl.Rodzaje || {}));
     for (const n of nazwyMaterialow()) {
         const z = ust.Materialy[n] || {};
-        const r = document.createElement('div'); r.className = 'pole';
-        const lab = document.createElement('label'); lab.textContent = n;
-        const t = document.createElement('input'); t.setAttribute('list', 'listaTekstur'); t.placeholder = '(kolor)'; t.value = z.Tekstura || ''; t.style.width = '130px';
+        const r1 = document.createElement('div'); r1.className = 'pole';
+        const lab = document.createElement('label'); lab.textContent = n; lab.style.color = 'var(--tekst)';
+        const rs = document.createElement('select');
+        for (const k of rodzaje) { const o = document.createElement('option'); o.textContent = k; rs.appendChild(o); }
+        rs.value = z.Rodzaj || 'matowy';
+        r1.append(lab, rs);
+        const r2 = document.createElement('div'); r2.className = 'pole'; r2.style.paddingLeft = '14px';
+        const t = document.createElement('input'); t.setAttribute('list', 'listaTekstur'); t.placeholder = 'tekstura (brak = kolor)'; t.value = z.Tekstura || ''; t.style.width = '170px';
         const mt = document.createElement('input'); mt.type = 'number'; mt.step = '0.1'; mt.min = '0.05'; mt.value = z.Metry || 1; mt.title = 'metry na powtórzenie';
-        const zmien = () => {
-            if (t.value.trim()) ust.Materialy[n] = { Tekstura: t.value.trim(), Metry: parseFloat(mt.value) || 1 };
-            else delete ust.Materialy[n];
+        r2.append(t, mt, document.createTextNode('m'));
+        const zmien = async () => {
+            const w = {};
+            if (rs.value !== 'matowy') w.Rodzaj = rs.value;
+            if (t.value.trim()) { w.Tekstura = t.value.trim(); w.Metry = parseFloat(mt.value) || 1; }
+            if (Object.keys(w).length) ust.Materialy[n] = w; else delete ust.Materialy[n];
+            if (w.Rodzaj === 'metal') await mapaOtoczenia();
             przelicz();
         };
-        t.onchange = mt.onchange = zmien;
-        r.append(lab, t, mt, document.createTextNode('m'));
-        d.appendChild(r);
+        rs.onchange = t.onchange = mt.onchange = zmien;
+        d.append(r1, r2);
     }
 }
 
@@ -343,7 +388,7 @@ $('wypal').addEventListener('click', async () => {
     if (!/^[\w\- ]+$/.test(nazwa)) return status('Nazwa: tylko litery, cyfry, - i _.', 'blad');
     await Promise.all([...tekstury.values()].map(t => t.userData.gotowa));     // tekstury wczytane, zanim wypalimy
     const N = styl.Kierunki, R = promienPx(), W = 2 * R, H = 2 * R;
-    if (!wypRen) { wypRen = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true }); wypRen.outputColorSpace = THREE.LinearSRGBColorSpace; wypRen.setPixelRatio(1); wypRen.setClearColor(0, 0); }
+    const wypRen = podRen;                    // ten sam renderer co podglad (mapa otoczenia jest jego)
     wypRen.setSize(W, H, false);
     const cam = kamera(w, rogPudla(), W, H, R, R, 1000);
     siatka.visible = drut.visible = false;
