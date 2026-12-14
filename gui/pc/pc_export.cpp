@@ -397,7 +397,7 @@ void pc_export_window() {
     ImGui::TextDisabled("Paczka = tylko pliki projektu + biblioteki z 'using'. Na konsoli: sdmc:/minisharpnx/gry/%s.zip", g_name.c_str());
     ImGui::Separator();
 
-    float bottom = ImGui::GetFrameHeightWithSpacing() * 4 + 10;
+    float bottom = ImGui::GetFrameHeightWithSpacing() * 5 + 10;
     ImGui::BeginChild("##spr", ImVec2(0, -bottom), ImGuiChildFlags_Borders);
     if (c.compiled) ImGui::TextColored(GREEN, "✓ Kompilacja: bez błędów");
     else { ImGui::TextColored(RED, "✗ Kompilacja:"); ImGui::SameLine(); ImGui::TextWrapped("%s", c.compileMsg.c_str()); }
@@ -452,7 +452,7 @@ void pc_export_window() {
             if (!e.why.empty()) { ImGui::SameLine(); ImGui::TextDisabled("– %s", e.why.c_str()); }
             warn++;
         }
-        if (nFiles) ImGui::TextDisabled("Tylko to, po co gra sięgnęła w ostatnim ▶ Graj. Czego wtedy nie użyła (np. drzwi, kroki), tego tu nie ma – pograj dłużej i „Sprawdź ponownie”.");
+        if (nFiles) { ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Tylko to, po co gra sięgnęła w ostatnim ▶ Graj. Czego wtedy nie użyła (np. drzwi, kroki), tego tu nie ma – pograj dłużej i „Sprawdź ponownie”."); ImGui::PopStyleColor(); }
     }
     if (!c.lits.empty()) {
         ImGui::Text("W kodzie (napisy z \"../\", \"sdmc:\", \"C:/\"):");
@@ -478,14 +478,6 @@ void pc_export_window() {
     ImGui::BeginDisabled(!have);
     if (ImGui::Button("Pokaż w Eksploratorze")) show_in_explorer(zp);
     ImGui::EndDisabled();
-    ImGui::SameLine(0, 30);
-    ImGui::AlignTextToFramePadding(); ImGui::Text("Konsola (ftpd):"); ImGui::SameLine();
-    ImGui::SetNextItemWidth(190);
-    ImGui::InputText("##host", g_host, sizeof g_host);
-    ImGui::SameLine();
-    ImGui::BeginDisabled(job_busy() || !have);
-    if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
-    ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(job_busy() || !have);
     if (ImGui::Button("Testuj paczkę na PC")) {
@@ -496,6 +488,13 @@ void pc_export_window() {
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Ten sam odtwarzacz co na konsoli, w osobnym folderze: gra widzi tylko pliki z paczki.");
+    ImGui::AlignTextToFramePadding(); ImGui::Text("Konsola (ftpd):"); ImGui::SameLine();
+    ImGui::SetNextItemWidth(190);
+    ImGui::InputText("##host", g_host, sizeof g_host);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(job_busy() || !have);
+    if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
+    ImGui::EndDisabled();
     if (job_busy()) {
         ImGui::ProgressBar(g_job.progress, ImVec2(-1, 0), g_job.kind == JOB_ZIP ? "pakowanie..." : "wysyłanie...");
     } else if (!g_lastMsg.empty()) ImGui::TextColored(g_lastOk ? GREEN : RED, "%s", g_lastMsg.c_str());
