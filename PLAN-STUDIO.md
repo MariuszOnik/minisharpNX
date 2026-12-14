@@ -20,7 +20,7 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
 - 2026-12-14: decyzja 9 (poprawiona z Mańkiem): scena jest ogólna jak w Unity – co to za program, decydują
   skrypty i komponenty (gra iso, platformówka, roguelike, edytor dialogów). Iso/2D/Ekran to tylko **ustawienia
   widoku** sceny, nie typ projektu; wymaganie 11, kroki 10–11 = projekty wzorcowe.
-- 2026-12-14 (krok 1, zrobiony, **czeka na test Mańka**): Biblioteka `build/studio_home/Assets/` układana skryptem
+- 2026-12-14 (krok 1 **[x]**, Maniek przetestował: dodawanie, kopiowanie ścieżek, Przywróć z Biblioteki): Biblioteka `build/studio_home/Assets/` układana skryptem
   `tools\biblioteka.ps1` (można powtarzać, niczego nie nadpisuje): `Grafika/Kenney`, `Kafle/FT`, `Dzwieki/FT` =
   dowiązania (junction) do źródeł, bez kopiowania 360 MB; `Animacje/FT/critters` (bdc, deathclaw), `Animacje/FT/doors`,
   `Grafika/FT/cursor`, `Animacje/Kenney/space-kit` (astronautA, rover ze Studia 3D),
@@ -43,6 +43,12 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   wykryta, suma pliku w Bibliotece bez zmian; po zmianach: deathclaw = 7 plików (json + 6 arkuszy z `"Arkusze"`; stare `<nazwa>_N.png` nie należą do zasobu – Maniek: tylko to, co zasób wskazuje; skrypt Biblioteki też kopiuje tylko arkusze), bez dźwięków. Zmienne do zrzutów: `MS_STUDIO_PC_TAB`, `MS_STUDIO_PC_LIBDIR`,
   `MS_STUDIO_PC_PROJDIR`, `MS_STUDIO_PC_PICK`, `MS_STUDIO_PC_ADD` (opis w `pc_assets.cpp`). Przy dodawaniu do
   TestSkryptow zasoby, które już tam są i są takie same, dostają tylko wpis w `biblioteka.json` (nic się nie kopiuje).
+- 2026-12-14 (przy kroku 1): prawy klik na zasobie = kopiuj nazwę / ścieżkę do kodu / ścieżkę / pełną ścieżkę,
+  Pokaż w Eksploratorze; klik na ścieżkę w inspektorze kopiuje; „Edytuj skrypt” wyszarzony (krok 6). Szablon nowego
+  projektu poprawiony; w bibliotece gry nowa kolejność **`Gfx.Text(tekst, x, y, kolor[, rozmiar])`** obok starej
+  (test `gfx_text_order`, 746 testów PC + build Switcha OK). Dopisane do planu: szablony projektu (kroki 4–5),
+  „Dodaj” z listą zależności (krok 8), widok gry Maksymalizuj / F11 / 1:1 (krok 3), edytor sprajtów (krok 12).
+  **Następny: krok 2.**
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
   - `studio_game.cpp` (Gfx, pad/klawiatura, dźwięk) i `studio_gui.cpp` (Gui.* gier) – już używane przez studio_pc.
   - `studio_map.cpp`, `studio_iso.cpp`, `studio_assets.cpp`, `studio_anim.cpp`: każdy rysuje się „w bieżącym oknie
@@ -181,7 +187,7 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Test:** TestSkryptow otwiera się z listy, „Graj” uruchamia grę w oknie.
 - **Gotowe gdy:** Maniek uruchamia nowe Studio, widzi układ i odpala TestSkryptow; stare Studio dalej działa.
 
-### 1. Biblioteka i Zasoby projektu [ ]
+### 1. Biblioteka i Zasoby projektu [x]
 - **Zakres:** folder Biblioteki (T3); przeglądarka z dwiema zakładkami, miniatury, typy (wymaganie 2), filtr i
   szukanie; „Dodaj do projektu” (kopiowanie z plikami towarzyszącymi, `Zrodlo`), „Przywróć z Biblioteki”;
   przeniesienie do Biblioteki tego, co dziś rozsiane: Kenney (link), eksporty FT (`FT/kafle`, critters, dźwięki),
@@ -289,13 +295,30 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
 ---
 
-## Notatka na start kroku 1 (dla nowej sesji)
+### 12. Edytor sprajtów: cięcie atlasu PNG (jak Sprite Editor w Unity) [ ]
+- **Kolejność do ustalenia** (Maniek 2026-12-14: dopisany na końcu; może wejść wcześniej, np. przed krokiem 7, bo
+  animacje biorą klatki z pociętych arkuszy).
+- **Zakres:** obraz PNG z Zasobów projektu (kopia, nie Biblioteka) → okno edytora: podgląd z siatką i powiększeniem,
+  **cięcie na logiczne sprajty**: *Siatka* (rozmiar komórki albo liczba kolumn × wierszy, odstęp, margines),
+  *Automatycznie* (wyspy nieprzezroczystych pikseli), *Ręcznie* (rysowanie / poprawianie prostokątów myszą);
+  dla każdego kawałka **nazwa** i **punkt zaczepienia** (pivot: środek, dół-środek, własny – klik), zaznaczanie wielu
+  naraz; import gotowych opisów atlasów (Kenney: XML `TextureAtlas`). Zapis w formacie neutralnym obok PNG:
+  `<nazwa>.json` z `"Arkusze"` + `"Ramki"` (`X,Y,W,H,PX,PY` – to samo co dziś dają eksporty FT i Studio 3D) + nowe
+  pole `"Nazwa"` ramki, żeby gra mogła brać kawałek po nazwie. Wynik = zasób typu Obraz (jeden kawałek) albo zestaw
+  kawałków do kafli / animacji (z kawałków edytor animacji składa animację – krok 7).
+- **Test:** arkusz Kenney (np. z `kenney_isometric-miniature-*`) pocięty siatką i automatycznie, pivot dół-środek,
+  kawałek postawiony w scenie i narysowany w grze po nazwie.
 
-Krok 0 przetestowany przez Mańka (uruchamianie: `tools\studio_pc.ps1` z folderu `minisharpNx`). Pamiętaj o decyzji 9
-(nie tylko iso): typy zasobów w Bibliotece mają pasować też do 2D i kart. Krok 1 (Biblioteka, T3: `<studio_home>/Assets/`).
-Kod nowego Studia: `gui/pc/studio_pc.cpp` (jeden plik; przy kroku 1 wydziel panel Zasobów do `gui/pc/` – nowe pliki
-`gui/pc/*.cpp` Makefile łapie sam). Zrzuty bez klikania: `MS_STUDIO_PC_PROJECT=TestSkryptow`, `MS_STUDIO_PC_PLAY=1`,
-`MS_STUDIO_SHOT=<plik.bmp>`, `MS_STUDIO_PC_FRAMES=<n>` (opis na górze `studio_pc.cpp`). Na starcie przeczytaj
-`gui/studio_assets.h/.cpp` (czytnik `.bos`, eksport PNG+JSON) i `studio3d` (gdzie dziś „Wypal” zapisuje).
-Gałąź `studio-pc`, commity lokalne, bez pusha. Niezacommitowane zmiany Mańka w TestSkryptow i `edytor.Pomysly.md`
-– nie commitować bez pytania.
+## Notatka na start kroku 2 (dla nowej sesji)
+
+Krok 1 przetestowany przez Mańka. Uruchamianie: `tools\studio_pc.ps1` z folderu `minisharpNx`; Biblioteka:
+`tools\biblioteka.ps1`. Kod Studia: `gui/pc/studio_pc.cpp` (okno, Graj), `gui/pc/pc_assets.cpp` (Zasoby/Biblioteka,
+`biblioteka.json` projektu), `gui/pc/pc_files.h` (pliki, kopiowanie, sumy). Na start kroku 2 przeczytaj „Na start”
+kroku 2 niżej. **Zasada Mańka „bez cichych powiązań”:** paczka ma zawierać tylko pliki projektu; sprawdzenie przed
+eksportem ma wypisać wprost, czego brakuje i co gra bierze spoza projektu (np. TestSkryptow sięga po kroki do
+`FT/dzwieki/game` w `Game.cs` i może czytać inne rzeczy z `FT/` – znaleźć i pokazać jako BRAK, decyzja Mańka, co z
+tym zrobić). Zrzuty bez klikania: `MS_STUDIO_PC_PROJECT`, `MS_STUDIO_PC_PLAY`, `MS_STUDIO_PC_TAB`,
+`MS_STUDIO_PC_LIBDIR`, `MS_STUDIO_PC_PROJDIR`, `MS_STUDIO_PC_PICK`, `MS_STUDIO_PC_ADD`, `MS_STUDIO_SHOT`,
+`MS_STUDIO_PC_FRAMES`. Testy na próbnych projektach w scratchpadzie, nie na TestSkryptow. Gałąź `studio-pc`,
+commity lokalne, bez pusha. Niezacommitowane zmiany Mańka w TestSkryptow i `edytor.Pomysly.md` – nie commitować bez
+pytania.
