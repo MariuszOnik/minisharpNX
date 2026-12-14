@@ -129,7 +129,7 @@ void scan() {
 }
 
 /* ---------- ekrany ---------- */
-enum Screen { S_LIST, S_UNPACK, S_PLAY, S_END, S_CONFIRM };
+enum Screen { S_LIST, S_UNPACK, S_LOADING, S_PLAY, S_END, S_CONFIRM };
 Screen g_screen = S_LIST;
 std::string g_playing;                  /* nazwa gry */
 std::string g_out;                      /* wyjście gry (Console.Write) */
@@ -179,14 +179,24 @@ void end_with(const std::string& msg, bool err) {
     if (g_autoFrames >= 0) g_quit = true;
 }
 
+/* ekran „Ładowanie…” jest najpierw pokazany (jedna klatka), potem start gry (kompilacja i Main stoją w miejscu) */
+Uint32 g_loadT0, g_firstFrameT0;
+int g_loadShown;
 void launch() {
     std::string dir = g_gry + "/" + g_playing + "/projekt";
     if (!is_file(dir + "/Program.cs")) { end_with("brak " + dir + "/Program.cs (paczka bez projektu?)", true); return; }
+    g_screen = S_LOADING; g_loadShown = 0; g_loadT0 = SDL_GetTicks();
+}
+void launch_now() {
+    std::string dir = g_gry + "/" + g_playing + "/projekt";
     g_endError = false;
     g_frames = 0;
     logf("gracz: start %s\n", dir.c_str());
     g_screen = S_PLAY;
-    if (!gr_play(dir)) { end_with("", true); return; }
+    bool ok = gr_play(dir);
+    logf("gracz: ładowanie %s: %s\n", g_playing.c_str(), gr_load_times().c_str());
+    g_firstFrameT0 = SDL_GetTicks();
+    if (!ok) { end_with("", true); return; }
     if (!gr_running()) end_with("", g_endError);
 }
 
@@ -369,6 +379,23 @@ void confirm_screen() {
     else if (no) g_screen = S_LIST;
 }
 
+void loading_screen() {
+    full_window("##laduje");
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 c(vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2 - 40);
+    float a0 = SDL_GetTicks() / 160.0f;             /* kręciołek */
+    dl->PathArcTo(c, 34, a0, a0 + 4.4f, 32);
+    dl->PathStroke(IM_COL32(230, 200, 110, 255), 0, 7);
+    std::string t = "Ładowanie " + g_playing + "...";
+    ImGui::PushFont(g_fontBig);
+    ImVec2 ts = ImGui::CalcTextSize(t.c_str());
+    ImGui::SetCursorScreenPos(ImVec2(c.x - ts.x / 2, c.y + 60));
+    ImGui::TextUnformatted(t.c_str());
+    ImGui::PopFont();
+    ImGui::End();
+}
+
 void unpack_screen() {
     full_window("##rozpakuj");
     ImGui::Dummy(ImVec2(0, 200));
@@ -536,11 +563,13 @@ extern "C" int player_run(const StudioConfig* cfg) {
         if (cfg->quitRequested && cfg->quitRequested()) g_quit = true;
         g_prev = g_held;
         g_held = game_buttons();
+        if (g_screen == S_LOADING && g_loadShown >= 2) launch_now();
         if (g_screen == S_PLAY) {
             bool stop = (g_held & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT) || SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE];
             if (stop) { out_write("\n(zatrzymano)\n"); gr_stop(); end_with("", false); }
             else {
                 gr_frame();
+                if (g_frames == 0) logf("gracz: pierwsza klatka gry %u ms (od wejścia: %u ms)\n", SDL_GetTicks() - g_firstFrameT0, SDL_GetTicks() - g_loadT0);
                 g_frames++;
                 if (!gr_running()) end_with("", g_endError);
                 else if (gr_waiting() && cfg->askText) {
@@ -564,7 +593,7 @@ extern "C" int player_run(const StudioConfig* cfg) {
                 if (st && g_screen == S_PLAY) { logf("gracz: Stop ze Studia\n"); out_write("\n(zatrzymano ze Studia)\n"); gr_stop(); end_with("", false); }
                 if (!pl.empty()) pendingPlay = pl;
             }
-            if (!pendingPlay.empty() && g_screen != S_UNPACK) {
+            if (!pendingPlay.empty() && g_screen != S_UNPACK && g_screen != S_LOADING) {
                 if (g_screen == S_PLAY) { out_write("\n(zatrzymano – Studio uruchamia grę)\n"); gr_stop(); end_with("", false); }
                 std::string name = pendingPlay; pendingPlay.clear();
                 scan();
@@ -583,6 +612,7 @@ extern "C" int player_run(const StudioConfig* cfg) {
             case S_LIST: r = list_screen(); break;
             case S_CONFIRM: confirm_screen(); break;
             case S_UNPACK: unpack_screen(); break;
+            case S_LOADING: loading_screen(); g_loadShown++; break;
             case S_PLAY: play_screen(); break;
             case S_END: r = end_screen(); break;
         }

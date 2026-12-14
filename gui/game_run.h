@@ -25,6 +25,7 @@ bool gr_running();                      /* Main albo klatki */
 bool gr_in_frames();                    /* gra ma Update/Draw/OnGui i chodzi */
 bool gr_waiting();                      /* Console.ReadLine czeka */
 void gr_send_input(const char* line);   /* linia dla Console.ReadLine; NULL = koniec wejścia */
+const std::string& gr_load_times();     /* ostatnie gr_play: „projekt 5 ms, kompilacja 300 ms, Main 900 ms” */
 const std::string& gr_status();         /* „gra działa”, „koniec gry”, „błąd…” */
 int gr_frame_millis();                  /* zegar gry (60 klatek/s) dla ms_set_clock */
 

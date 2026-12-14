@@ -27,6 +27,7 @@ struct Run {
 GameRunHost g_host;
 double g_ms;
 std::string g_status;
+std::string g_loadTimes;
 bool g_rect;                            /* obraz gry narysowany w tej klatce (OnGui ma gdzie się rysować) */
 float g_x, g_y, g_s;
 
@@ -70,11 +71,14 @@ bool gr_running() { return g_run.phase != PH_NONE; }
 bool gr_in_frames() { return g_run.phase == PH_FRAMES; }
 bool gr_waiting() { return g_run.waiting; }
 const std::string& gr_status() { return g_status; }
+const std::string& gr_load_times() { return g_loadTimes; }
 int gr_frame_millis() { return (int)g_ms; }
 
 bool gr_play(const std::string& dir) {
     if (gr_running()) return false;
     char err[1024] = "";
+    Uint32 t0 = SDL_GetTicks();
+    g_loadTimes.clear();
     if (!project_load(dir.c_str(), &g_run.proj, err, sizeof err)) {
         out(err); out("\n");
         g_status = "błąd – szczegóły w Konsoli";
@@ -82,7 +86,10 @@ bool gr_play(const std::string& dir) {
         project_free(&g_run.proj); g_run = Run();
         return false;
     }
+    Uint32 t1 = SDL_GetTicks();
     g_run.p = ms_compile(g_run.proj.src, err, sizeof err);
+    Uint32 t2 = SDL_GetTicks();
+    g_loadTimes = "pliki projektu " + std::to_string(t1 - t0) + " ms, kompilacja " + std::to_string(t2 - t1) + " ms";
     g_run.phase = PH_MAIN;
     if (!g_run.p) { std::string e = std::string("compile error: ") + err; run_end(e.c_str()); return false; }
     int si = ms_entry(g_run.p, MS_ENTRY_STATIC_INIT);
@@ -100,7 +107,10 @@ bool gr_play(const std::string& dir) {
     int r = si < 0 ? 1 : vm_call(g_run.vm, si);
     while (r == MS_WAIT_INPUT) r = vm_resume_input(g_run.vm, nullptr);
     if (!r) { after(r); return gr_running(); }
+    Uint32 t3 = SDL_GetTicks();
     after(g_run.mi >= 0 ? vm_call(g_run.vm, g_run.mi) : 1);
+    g_loadTimes += ", start gry (pola static + Main) " + std::to_string(SDL_GetTicks() - t2) + " ms";
+    (void)t3;
     return true;
 }
 
