@@ -283,6 +283,42 @@ int lib_png_encode(const unsigned char* px, int w, int h, unsigned char** out, s
     *out = o.p; *len = o.len;
     return 1;
 }
+/* the PNG file with a palette (8-bit indexes idx, w x h; pal = n colors RGBA, n <= 256) into *out (free it); 0 = out of memory.
+   Rows without a filter (the usual choice for palette pictures); tRNS only up to the last color that is not opaque. */
+int lib_png_encode_indexed(const unsigned char* idx, int w, int h, const unsigned char* pal, int n,
+                           unsigned char** out, size_t* len) {
+    *out = NULL; *len = 0;
+    uint8_t* rows = (uint8_t*)malloc((size_t)(w + 1) * (size_t)h);
+    if (!rows) return 0;
+    for (int y = 0; y < h; y++) {
+        rows[(size_t)y * (w + 1)] = 0;
+        memcpy(rows + (size_t)y * (w + 1) + 1, idx + (size_t)y * w, (size_t)w);
+    }
+    BitOut z = {0}, o = {0};
+    int ok = pack(&z, rows, (w + 1) * h, ZF_ZLIB, ZL_OPTIMAL);
+    free(rows);
+    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    for (int i = 0; i < 8; i++) bo_byte(&o, sig[i]);
+    uint8_t ihdr[13] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w,
+                        (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h,
+                        8, 3, 0, 0, 0};                 /* 8 bits, palette, deflate, no interlace */
+    png_chunk(&o, "IHDR", ihdr, 13);
+    uint8_t plte[768], trns[256];
+    int nt = 0;
+    for (int i = 0; i < n; i++) {
+        plte[i * 3] = pal[i * 4]; plte[i * 3 + 1] = pal[i * 4 + 1]; plte[i * 3 + 2] = pal[i * 4 + 2];
+        trns[i] = pal[i * 4 + 3];
+        if (trns[i] != 255) nt = i + 1;
+    }
+    png_chunk(&o, "PLTE", plte, n * 3);
+    if (nt) png_chunk(&o, "tRNS", trns, nt);
+    if (ok) png_chunk(&o, "IDAT", z.p, (int)z.len);
+    png_chunk(&o, "IEND", NULL, 0);
+    free(z.p);
+    if (!ok || o.fail) { free(o.p); return 0; }
+    *out = o.p; *len = o.len;
+    return 1;
+}
 /* __Zip.Png(rgba, w, h): the PNG file; Png.Encode checks the arguments before */
 static Value n_png(VM* vm, Value* a) {
     const uint8_t* px = ((ObjBytes*)a[0].as.o)->items;

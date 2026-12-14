@@ -16,6 +16,8 @@
 #include <cstring>
 #include <cstdint>
 #include <cctype>
+#include <array>
+#include <climits>
 #include <dirent.h>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -445,9 +447,82 @@ std::string export_dir() {
 struct OFrame { int a = 0, x = 0, y = 0, w = 0, h = 0, px = 0, py = 0; bool hasP = false; };
 struct OAnim { const NAnim* n; int dirs, frames, first; };
 
+/* "Paleta 256": lossy, about 5x smaller sheets. Median cut over a histogram of 5 bits per channel (RGBA), weighted by
+   pixel counts, then two k-means passes; no dithering (it only adds noise to pixel art). Index 0 = fully transparent. */
+bool g_pal256 = false;
+struct QBucket { uint32_t n = 0; uint64_t s[4] = {0, 0, 0, 0}; int c = 0; };
+static int q_dist(const uint8_t* a, const uint8_t* b) {
+    int dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2], da = a[3] - b[3];
+    return dr * dr + dg * dg + db * db + 2 * da * da;
+}
+static void q_mean(const QBucket& b, uint8_t* o) { for (int k = 0; k < 4; k++) o[k] = (uint8_t)((b.s[k] + b.n / 2) / b.n); }
+bool quantize256(const std::vector<uint8_t>& px, int w, int h, std::vector<uint8_t>& idx, std::vector<uint8_t>& pal) {
+    size_t np = (size_t)w * h;
+    std::vector<int32_t> at(1 << 20, -1);
+    std::vector<QBucket> bk;
+    auto key = [&](size_t i) { const uint8_t* p = &px[i * 4]; return (p[0] >> 3) << 15 | (p[1] >> 3) << 10 | (p[2] >> 3) << 5 | (p[3] >> 3); };
+    for (size_t i = 0; i < np; i++) {
+        if (px[i * 4 + 3] == 0) continue;
+        int k = key(i);
+        if (at[k] < 0) { at[k] = (int32_t)bk.size(); bk.push_back(QBucket()); }
+        QBucket& b = bk[at[k]];
+        b.n++; for (int c = 0; c < 4; c++) b.s[c] += px[i * 4 + c];
+    }
+    std::vector<std::array<uint8_t, 4>> mean(bk.size());
+    for (size_t i = 0; i < bk.size(); i++) q_mean(bk[i], mean[i].data());
+    /* boxes = ranges of `order`; split the one with the widest channel x pixels at the weighted median */
+    std::vector<int> order(bk.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = (int)i;
+    struct Box { int a, b; };
+    std::vector<Box> boxes;
+    if (!order.empty()) boxes.push_back({ 0, (int)order.size() });
+    auto measure = [&](const Box& x, int* ch) {
+        int lo[4] = {255, 255, 255, 255}, hi[4] = {0, 0, 0, 0}; uint64_t n = 0;
+        for (int i = x.a; i < x.b; i++) { n += bk[order[i]].n; for (int c = 0; c < 4; c++) { lo[c] = std::min(lo[c], (int)mean[order[i]][c]); hi[c] = std::max(hi[c], (int)mean[order[i]][c]); } }
+        int best = 0, r = -1;
+        for (int c = 0; c < 4; c++) { int v = (hi[c] - lo[c]) * (c == 3 ? 2 : 1); if (v > r) { r = v; best = c; } }
+        *ch = best;
+        return x.b - x.a < 2 ? 0.0 : (double)r * (double)n;
+    };
+    while ((int)boxes.size() < 255) {
+        int bi = -1, ch = 0; double best = 0;
+        for (size_t i = 0; i < boxes.size(); i++) { int c; double v = measure(boxes[i], &c); if (v > best) { best = v; bi = (int)i; ch = c; } }
+        if (bi < 0) break;
+        Box x = boxes[bi];
+        std::sort(order.begin() + x.a, order.begin() + x.b, [&](int p, int q) { return mean[p][ch] < mean[q][ch]; });
+        uint64_t tot = 0, run = 0; for (int i = x.a; i < x.b; i++) tot += bk[order[i]].n;
+        int m = x.a + 1;
+        for (int i = x.a; i < x.b - 1; i++) { run += bk[order[i]].n; m = i + 1; if (run * 2 >= tot) break; }
+        boxes[bi] = { x.a, m }; boxes.push_back({ m, x.b });
+    }
+    int nc = (int)boxes.size() + 1;
+    pal.assign((size_t)nc * 4, 0);                       /* color 0 = transparent */
+    for (size_t i = 0; i < boxes.size(); i++) {
+        QBucket sum; for (int j = boxes[i].a; j < boxes[i].b; j++) { const QBucket& b = bk[order[j]]; sum.n += b.n; for (int c = 0; c < 4; c++) sum.s[c] += b.s[c]; }
+        q_mean(sum, &pal[(i + 1) * 4]);
+    }
+    for (int pass = 0; pass < 3; pass++) {               /* nearest color for every bucket; twice also new means */
+        std::vector<QBucket> acc(nc);
+        for (size_t i = 0; i < bk.size(); i++) {
+            int best = 1, bd = INT32_MAX;
+            for (int c = 1; c < nc; c++) { int d = q_dist(mean[i].data(), &pal[c * 4]); if (d < bd) { bd = d; best = c; } }
+            bk[i].c = best;
+            QBucket& a = acc[best]; a.n += bk[i].n; for (int c = 0; c < 4; c++) a.s[c] += bk[i].s[c];
+        }
+        if (pass < 2) for (int c = 1; c < nc; c++) if (acc[c].n) q_mean(acc[c], &pal[c * 4]);
+    }
+    idx.assign(np, 0);
+    for (size_t i = 0; i < np; i++) if (px[i * 4 + 3]) idx[i] = (uint8_t)bk[at[key(i)]].c;
+    return true;
+}
+
 bool write_png(const std::string& path, const std::vector<uint8_t>& px, int w, int h, std::string* why) {
     unsigned char* png = nullptr; size_t n = 0;
-    if (!lib_png_encode(px.data(), w, h, &png, &n)) { *why = "brak pamieci na PNG"; return false; }
+    std::vector<uint8_t> idx, pal;
+    if (g_pal256) {
+        quantize256(px, w, h, idx, pal);
+        if (!lib_png_encode_indexed(idx.data(), w, h, pal.data(), (int)pal.size() / 4, &png, &n)) { *why = "brak pamieci na PNG"; return false; }
+    } else if (!lib_png_encode(px.data(), w, h, &png, &n)) { *why = "brak pamieci na PNG"; return false; }
     bool ok = write_file(path, png, n);
     free(png);
     if (!ok) *why = "nie zapisuje " + path;
@@ -780,7 +855,7 @@ bool g_pointMode;                       /* Obraz: the D-pad moves the point */
 PadUI g_pad;
 
 enum { H_UPDOWN, H_OPEN, H_UP, H_EXPORT, H_FOLDER, H_PANEL, H_PROJECT, H_CLOSE, H_PREVNEXT, H_ZOOM, H_POINT, H_DONE, H_NOPOINT,
-       H_ANIM, H_DIR, H_PAUSE, H_USE, H_ALL, H_NONE };
+       H_ANIM, H_DIR, H_PAUSE, H_USE, H_ALL, H_NONE, H_PAL };
 
 void move_cursor(int d) {
     if (g_ents.empty()) return;
@@ -817,6 +892,7 @@ bool console_do(int id, bool* open) {
         case H_PAUSE: g_paused = !g_paused; break;
         case H_USE: if (g_isSpr) g_use[g_anim] = !g_use[g_anim]; break;
         case H_ALL: g_use.assign(g_use.size(), true); break;
+        case H_PAL: g_pal256 = !g_pal256; break;
         case H_NONE: g_use.assign(g_use.size(), false); break;
         default: return false;
     }
@@ -948,6 +1024,7 @@ bool console_ui() {
         h.push_back({ "B", "Wyżej", H_UP });
         if (g_tex) h.push_back({ "X", "Eksportuj", H_EXPORT });
         h.push_back({ "Y", "Cały folder", H_FOLDER });
+        h.push_back({ "", g_pal256 ? "Paleta 256: tak" : "Paleta 256: nie", H_PAL });
     } else if (g_isSpr) {
         h.push_back({ "\xe2\x86\x90\xe2\x86\x92", "Animacja", H_ANIM });
         h.push_back({ "\xe2\x86\x91\xe2\x86\x93", "Kierunek", H_DIR });
@@ -1005,6 +1082,7 @@ void assets_open(const std::string& appDir) {
             std::string all = std::string(",") + l + ",";
             for (size_t k = 0; k < g_nanims.size(); k++) g_use[k] = all.find("," + g_nanims[k].name + ",") != std::string::npos;
         }
+        if (getenv("MS_STUDIO_ZASOBY_PAL")) g_pal256 = true;  /* 256-color palette sheets */
         if (getenv("MS_STUDIO_ZASOBY_EXPORT")) { if (getenv("MS_STUDIO_ZASOBY_SEL")) export_shown(); else export_folder(); }
     }
 }
@@ -1094,6 +1172,8 @@ bool assets_ui() {
         for (const Ent& e : g_ents) if (showable(e.kind)) { anyImg = true; break; }
         ImGui::BeginDisabled(!anyImg || g_job.on);
         if (ImGui::Button("Caly folder", ImVec2(-1, big))) export_folder();
+        ImGui::Checkbox("Paleta 256 kolorow", &g_pal256);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("stratnie, pliki ok. 5x mniejsze");
         ImGui::EndDisabled();
         if (g_isSpr) {
             float hw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
