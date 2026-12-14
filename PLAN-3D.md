@@ -151,6 +151,26 @@ Ten plik + kopia założeń.
 - **Test w grze:** model z space-kit stoi na mapie TestSkryptow z poprawnym pudełkiem (zasłanianie z postacią).
 - **Gotowe gdy:** zasób z Studia 3D otwiera się w Zasobach i w edytorze animacji bez zmian w C++.
 
+### 2c. Zasoby animowane w edytorze map [ ] (prośba Mańka 2026-12-14; robić przed 2b)
+Problem: zasoby z formatu neutralnego (`zasoby/3d/*.json`, `zasoby/critters/*.json`) stawia dziś tylko skrypt
+(`skrypty/Pokaz.cs` → `Stwor.Nowy`), więc edytor map ich nie pokazuje – Maniek nie widział astronauty ani łazika
+przy teście punktu 2 (zrzut: edytor map, piwnica, „nie mamy podglądu postaci”).
+- **Na start:** `gui/studio_map.cpp` (paleta kategorii, obiekty mapy, zapis `mapa.json`, strefy `"Pudlo"`),
+  `sdk/examples/lib/IsoMapa/IsoMapa.cs` (wczytanie obiektów: `PunktPlik`, `DodajStrefe`), `gry/TestSkryptow/Animacja.cs`
+  (`AnimZasob`, `OdtwarzaczAnim`, `Stwor`), format neutralny w `gui/studio_assets.cpp` (komentarz przy `export_dir`).
+- **Zakres:** w palecie edytora map kategoria **„Zasoby”** = pliki `.json` formatu neutralnego z `zasoby/` projektu
+  (miniatura = pierwsza klatka kierunku 0). Postawienie na mapie: rysunek tej klatki w punkcie PX/PY + druciak
+  `"Pudlo"` (X, Y = wysokość, Z = głębokość jak w FT), zmiana kierunku (0..N−1) i animacji startowej (lista z
+  `"Animacje"`), podgląd ruchu w edytorze (odtwarzanie kroków z `Czas`). Zapis w `mapa.json` jako nowy, opcjonalny
+  rodzaj obiektu, np. `{"Zasob":"zasoby/3d/astronautA","X","Y","Z","Kierunek":0,"Anim":"Obiekt","Skrypt":""}`
+  (stare mapy i stare czytniki bez zmian). Gra: IsoMapa przy wczytaniu mapy tworzy z tego obiekt z animacją
+  (przenieść `AnimZasob`/`OdtwarzaczAnim`/`Stwor` z TestSkryptow do biblioteki IsoMapa, żeby każda gra je miała),
+  skrypt obiektu jak dziś (`Skrypt` → `Skrypty.Utworz`), żeby np. `Pokaz` mógł nim obracać.
+- **Test w grze:** astronauta i łazik z `zasoby/3d` postawione w edytorze na mapie sala (bez `Pokaz.cs`), „Graj” →
+  stoją tam, z tym kierunkiem i animacją; szpon z `zasoby/critters/deathclaw` chodzi (animacja startowa StandWalk).
+- **Gotowe gdy:** to, co widać w edytorze map, jest tym, co widać w grze (pozycja, kierunek, pudełko, animacja);
+  `Pokaz.cs` można uprościć do samego obracania obiektów znalezionych po nazwie.
+
 ### 2b. Kawałki: ściany, drzwi, narożniki → kafle mapy [ ] (prośba Mańka 2026-12-14)
 Problem: jedno pudełko = jeden prostopadłościan do zasłaniania i chodzenia; futryna drzwi nie przepuści gracza,
 narożnik „L” źle zasłania (zrzuty Mańka: station-kit `wall-door-wide-banner`, `wall-corner`).
@@ -271,10 +291,16 @@ zasób – jak poprzednie. Dziś każdy model ma swoje materiały, tekstury i ja
 
 ---
 
-## Notatka na start punktu 3 (dla nowej sesji)
+## Notatka na start następnej sesji (2c → 2b → 3)
 
 Najpierw zapytaj Mańka o wynik testu punktu 2 (lista „Do sprawdzenia” niżej); poprawki przed punktem 3.
-**Kolejność od 2026-12-14: najpierw punkt 2b (kawałki: ściany, drzwi, narożniki), potem 3.**
+**Kolejność od 2026-12-14: najpierw punkt 2c (zasoby animowane w edytorze map), potem 2b (kawałki: ściany,
+drzwi, narożniki), potem 3.** Test punktu 2 w grze: Run/F5 (start.json = sala) albo edytor map → lista „sala” → Graj;
+obiekty z `Pokaz.cs` widać dopiero w grze, nie w edytorze (to właśnie naprawia 2c).
+Studio 3D po sesji 2026-12-14 ma też: podgląd na całe okno (prawy przycisk/Shift = przesuń, Dopasuj, zoom < 1),
+rodzaje materiałów matowy/metal (metal stylizowany: Phong + odbicie kostki niebo/horyzont/ziemia), w profilu
+`"Kolor"` (Nasycenie, Jasnosc, Kontrast – te same wzory co filtry CSS, podgląd = wypalenie), przyciski „Domyślne”.
+Maniek 2026-12-14: „wystarczą te opcje co są” (materiały) – nie rozbudowywać metalu bez jego prośby.
 Dodatkowo z tej sesji: tekstury materiałów w Studiu 3D (`"Materialy"` w `<nazwa>.3d.json`, UV z rzutu z trzech
 stron, pliki w `build/studio_home/Tekstury/`). Lokalne AI: ComfyUI `D:\AI\ComfyUI_windows_portable` (Flux schnell
 GGUF Q5, SDXL + ControlNet union promax + IPAdapter, Hunyuan3D v2, LoRA VoxelXL; RTX 3050 6 GB) – start:
