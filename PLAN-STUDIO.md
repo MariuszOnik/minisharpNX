@@ -17,8 +17,9 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   układ i ostatni projekt w `<home>/studio_pc.cfg`. ▶ Graj = Program.cs projektu w panelu Scena (Gui.* nad obrazem),
   ■ Stop / Esc. Sprawdzone zrzutem: TestSkryptow gra w panelu Scena; stare `studio.exe` dalej się buduje.
   Maniek przetestował: działa – **krok 0 [x]**. **Następny: krok 1.**
-- 2026-12-14: nowa decyzja 9 – Studio nie tylko do gier iso (platformówki 2D, karcianki): wymaganie 11, kroki 10–11,
-  rodzaj sceny w pliku sceny (T4) i Transform niezależny od iso w kroku 5.
+- 2026-12-14: decyzja 9 (poprawiona z Mańkiem): scena jest ogólna jak w Unity – co to za program, decydują
+  skrypty i komponenty (gra iso, platformówka, roguelike, edytor dialogów). Iso/2D/Ekran to tylko **ustawienia
+  widoku** sceny, nie typ projektu; wymaganie 11, kroki 10–11 = projekty wzorcowe.
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
   - `studio_game.cpp` (Gfx, pad/klawiatura, dźwięk) i `studio_gui.cpp` (Gui.* gier) – już używane przez studio_pc.
   - `studio_map.cpp`, `studio_iso.cpp`, `studio_assets.cpp`, `studio_anim.cpp`: każdy rysuje się „w bieżącym oknie
@@ -53,9 +54,11 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
    (pola w panelu „Profil stylu”, zapis w `studio3d/style/*.json` – już są), nie w Ustawieniach projektu
    (Maniek 2026-12-14). **Prace nad Studiem 3D zawieszone do czasu przebudowy Studia na wzór Unity**
    (wracają po kroku 1).
-9. **Studio do dowolnych gier 2D, nie tylko iso** (Maniek 2026-12-14): platformówki 2D, karcianki, gry z widokiem
-   z góry, a także programy i narzędzia bez scen (np. edytor dialogów). Iso to jeden z rodzajów sceny, a nie
-   założenie całego Studia; rodzaje sceny to pomocnicy, nie ograniczenie (wymaganie 11).
+9. **Scena jest ogólna, jak w Unity** (Maniek 2026-12-14): pusty świat z GameObjectami; o tym, czym jest program,
+   decydują skrypty i komponenty. W tym samym edytorze sceny powstaje gra iso, platformówka, roguelike, karcianka
+   albo narzędzie (np. edytor dialogów z przyciskami i listami). Iso to nie założenie Studia, tylko jedno z ustawień
+   widoku sceny (wymaganie 11). **Narzędzia** (edytor dialogów itp.) to zwykłe projekty: osobny program, który
+   zapisuje pliki, a gra je wczytuje – nie uruchamiamy ich wewnątrz Studia (Maniek: wystarczy osobny program).
 
 ---
 
@@ -104,18 +107,16 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
 9. **Cofnij / Ponów wspólne** dla sceny, hierarchii i inspektora (każda zmiana pozycji, pudełka, pola, komponentu).
 10. **TestSkryptow = projekt wzorcowy:** każdy krok kończy się tym, że TestSkryptow działa w nowym Studiu
     (stare mapy wczytane bez strat); na końcu kroku 2 – także na konsoli z paczki.
-11. **Rodzaj sceny** (decyzja 9) wybierany przy tworzeniu sceny i zapisany w jej pliku: **Iso** (dzisiejsze mapy:
-    pudełka, sortowanie, warstwy wysokości), **2D** (płaski świat w pikselach/kaflach: platformówka z boku albo
-    widok z góry; siatka kafli, kolizje prostokątami, kamera śledząca), **Ekran / UI** (bez świata: karty, plansze,
-    menu – obiekty w pikselach ekranu, kolejność rysowania = kolejność w Hierarchii). Rdzeń jest wspólny
-    (GameObject, komponenty, Inspektor, prefaby, skrypty, Zasoby, Graj, paczka), a różnią się tylko widok sceny,
-    narzędzia układania i komponenty właściwe rodzajowi (Pudełko iso ↔ Kolider 2D). **Pozycja obiektu (Transform)
-    nie zakłada iso:** x, y (i z dla iso), obrót, skala. Projekty wzorcowe: TestSkryptow (iso), dochodzą
-    platformówka i karcianka (kroki 10–11).
-    **To przykłady, nie ograniczenie** (Maniek 2026-12-14): projekt to zawsze `Program.cs` + pliki, a sceny są
-    opcjonalne. Projekt **bez scen** (gra rysowana kodem przez Gfx, program konsolowy, narzędzie z oknami Gui.*,
-    np. edytor dialogów) jest pełnoprawny: ▶ Graj uruchamia `Program.cs`, paczka i odtwarzacz działają tak samo.
-    Lista rodzajów sceny jest otwarta: kolejne dochodzą, gdy jakaś gra ich potrzebuje.
+11. **Scena ogólna, widok jako ustawienie** (decyzja 9). Każda scena ma **ustawienia widoku i siatki**: **Iso**
+    (pudełka, sortowanie, warstwy wysokości – dzisiejsze mapy), **2D** (z boku albo z góry, siatka kafli, kamera),
+    **Ekran** (piksele ekranu, kolejność rysowania z Hierarchii – menu, karty, okna narzędzi); lista otwarta, można
+    zmienić w każdej chwili. To pomoc przy układaniu (narzędzia, siatka, podgląd), **nie typ projektu**.
+    **Komponenty są wspólne i dają się mieszać** w jednej scenie: Sprajt, Animacja, Pudełko iso, Kolider 2D, Kafle
+    (tilemapa), Tekst, Przycisk, Lista, Pole tekstowe, Dźwięk, Skrypt… (np. roguelike na siatce 2D z panelem
+    ekwipunku z elementów UI). **Pozycja obiektu (Transform)** nie zakłada iso: x, y (z dla iso), obrót, skala;
+    elementy UI mogą być przypięte do ekranu zamiast świata. Sceny są opcjonalne: projekt to zawsze `Program.cs`
+    + pliki, ▶ Graj uruchamia `Program.cs` (program rysowany samym kodem też jest pełnoprawny).
+    Projekty wzorcowe: TestSkryptow (iso) + platformówka/roguelike (krok 10) + edytor dialogów (krok 11).
 
 **Potem (zapisane, nie teraz):** mapy proceduralne, superkafle z FreeFT (samo-dopasowanie sąsiednich kafli),
 inspektor na żywo w czasie gry, wiele scen otwartych naraz, własne zdarzenia z kodu (częściowo już są: Zd./Zm.).
@@ -137,7 +138,8 @@ inspektor na żywo w czasie gry, wiele scen otwartych naraz, własne zdarzenia z
   `Assets/zrodla.json` z licencją każdego źródła (FT – tylko lokalnie, nigdy do repo).
 - **T4 Plik sceny.** Rekomendacja: `<projekt>/sceny/<nazwa>.json` (nowy format: obiekty, komponenty, hierarchia,
   `"Wersja"`), stare `mapy/<m>/mapa.json` + `iso.json` czytane i przy zapisie przenoszone (z kopią starego pliku).
-  Dopisane po decyzji 9: plik ma `"Rodzaj": "Iso" | "2D" | "Ekran"` (stare mapy = Iso).
+  Dopisane po decyzji 9: plik ma `"Widok": {"Rodzaj": "Iso" | "2D" | "Ekran", siatka…}` – ustawienie widoku, nie
+  typ sceny (stare mapy = Iso).
 
 ---
 
@@ -196,7 +198,7 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   wczytanie starych map (obiekt = jeden komponent), zapis z kopią starego pliku; IsoMapa w grze tworzy obiekty z
   komponentów (animacja: `AnimZasob`/`OdtwarzaczAnim`/`Stwor` przeniesione z TestSkryptow do biblioteki – dawny
   punkt 2c z PLAN-3D); „Dodaj komponent”, pusty GameObject; przeciąganie zasobu na scenę wg typu.
-  Format i Transform od razu ogólne (wymaganie 11: `"Rodzaj"`, x/y/z, obrót, skala), choć edytujemy na razie
+  Format i Transform od razu ogólne (wymaganie 11: `"Widok"`, x/y/z, obrót, skala, komponenty bez założenia iso), choć edytujemy na razie
   tylko sceny Iso.
 - **Test:** astronauta i łazik postawione w edytorze (bez `Pokaz.cs`) stoją w grze z kierunkiem i animacją;
   stare obiekty sali działają jak przedtem.
@@ -226,19 +228,20 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   na kawałki jako prefab z dziećmi (dawny punkt 2b z PLAN-3D: drzwi przepuszczają gracza, narożnik „L”).
 - **Test:** drzwi `wall-door` ze station-kit: gracz przechodzi pod nadprożem i jest poprawnie zasłaniany.
 
-### 10. Scena 2D: platformówka [ ]
-- **Zakres:** rodzaj sceny 2D (wymaganie 11): widok sceny bez iso, siatka kafli i malowanie kafli (tilemapa),
-  komponent Kolider 2D (prostokąt) i prosta fizyka platformówki (grawitacja, skok, stanie na kaflach) w bibliotece
-  gry, kamera śledząca gracza; nowy projekt wzorcowy (np. `TestPlatformowka`, kafle Kenney CC0).
-- **Test:** w Studiu powstaje poziom z kafli, gracz biega i skacze po platformach, zbiera monetę (skrypt
-  z inspektora); działa na konsoli z paczki.
+### 10. Widok 2D i projekt wzorcowy: platformówka / roguelike [ ]
+- **Zakres:** ustawienie widoku 2D (wymaganie 11): widok sceny bez iso, siatka kafli i malowanie kafli (komponent
+  Kafle), komponent Kolider 2D (prostokąt), w bibliotece gry prosta fizyka platformówki (grawitacja, skok, stanie na
+  kaflach) i ruch po siatce (roguelike), kamera śledząca; nowy projekt wzorcowy (np. `TestPlatformowka`, Kenney CC0).
+- **Test:** w Studiu powstaje poziom z kafli, gracz biega i skacze po platformach, zbiera monetę (skrypt z
+  inspektora); ten sam widok 2D z góry + ruch po siatce = szkic roguelika; działa na konsoli z paczki.
 
-### 11. Scena Ekran / UI: karcianka [ ]
-- **Zakres:** rodzaj sceny Ekran (wymaganie 11): obiekty w pikselach ekranu, kolejność rysowania z Hierarchii,
-  komponent Karta/Obraz z kliknięciem i przeciąganiem (mysz, dotyk, pad), stosy/ręka jako obiekty-rodzice
-  (krok 9); nowy projekt wzorcowy (np. `TestKarcianka`, karty Kenney CC0).
-- **Test:** prosta gra karciana (talia, rozdanie, przeciągnięcie karty na stół, licznik punktów) ułożona
-  w Studiu; działa na konsoli z paczki (dotyk i pad).
+### 11. Widok Ekran i elementy UI: projekt wzorcowy edytor dialogów [ ]
+- **Zakres:** ustawienie widoku Ekran (wymaganie 11): obiekty w pikselach ekranu, kolejność rysowania z Hierarchii,
+  komponenty UI (Tekst, Przycisk, Lista, Pole tekstowe, Panel) z kliknięciem/przeciąganiem (mysz, dotyk, pad),
+  przypinanie UI do ekranu także w scenach Iso/2D (panel ekwipunku); nowy projekt wzorcowy `EdytorDialogow` –
+  osobny program zbudowany na scenie, zapisuje `dialogi/*.json`, które gra (TestSkryptow) wczytuje.
+- **Test:** w EdytorDialogow Maniek układa rozmowę z wyborami i zapisuje; w TestSkryptow postać mówi tę rozmowę;
+  przy okazji karcianka (talia, przeciąganie kart) jako drugi szybki test widoku Ekran.
 
 ---
 
