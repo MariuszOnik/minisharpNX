@@ -151,6 +151,23 @@ Ten plik + kopia założeń.
 - **Test w grze:** model z space-kit stoi na mapie TestSkryptow z poprawnym pudełkiem (zasłanianie z postacią).
 - **Gotowe gdy:** zasób z Studia 3D otwiera się w Zasobach i w edytorze animacji bez zmian w C++.
 
+### 2b. Kawałki: ściany, drzwi, narożniki → kafle mapy [ ] (prośba Mańka 2026-12-14)
+Problem: jedno pudełko = jeden prostopadłościan do zasłaniania i chodzenia; futryna drzwi nie przepuści gracza,
+narożnik „L” źle zasłania (zrzuty Mańka: station-kit `wall-door-wide-banner`, `wall-corner`).
+- **Na start:** `gui/studio_iso.cpp` (struktura `Spr`: `Komorka`, kotwica, `DX`/`DY`/`Z`, `SX`/`SY`/`SZ`),
+  `mapy/sala/iso.json` („Grzadka” = kilka sprajtów jednego obiektu), `sdk/examples/lib/IsoMapa/IsoMapa.cs`
+  (jak mapa wczytuje sprajty z przesunięciem), Studio 3D `www/studio3d.js` (`rogPudla`, `kamera`).
+- **Zakres:** w Studiu 3D lista pudełek modelu zamiast jednego: „dziel wzdłuż siatki” (podstawa cięta na komórki
+  N×M), ręczne dodaj/usuń/przesuń/−+ (X, Y, Z i wysokość podstawy `Z` – nadproże wisi nad głową). Każdy kawałek
+  renderowany tą samą kamerą z **płaszczyznami cięcia** three (`clippingPlanes` = ściany jego pudełka), punkt =
+  róg jego pudełka → kawałki składają się na mapie co do piksela. Wyjście: **format kafli mapy** (`iso.json`:
+  arkusz + `Sprajty` z `KotwicaX/Y`, `DX`, `DY`, `Z`, `SX`, `SY`, `SZ`, wspólna `Nazwa`), nie `Stwor` – ściany
+  i drzwi to statyczne obiekty mapy. Kierunki: dla ścian zwykle 2 lub 4 (obrót o 90°), nie 8.
+  Ustalić z Mańkiem: dopisywać do `iso.json` istniejącej mapy czy osobny plik zestawu kafli.
+- **Test w grze:** drzwi `wall-door` na mapie sali – gracz przechodzi pod nadprożem i jest przez nie poprawnie
+  zasłaniany; narożnik `wall-corner` zasłania z obu stron.
+- **Gotowe gdy:** kawałki otwierają się w edytorze pudełek (Studio → iso) i w edytorze map bez zmian w C++.
+
 ### 3. Kamera, światło, kadr [ ]
 - **Zakres:** presety kamery (FT, izometria 2:1, taktyczny, własne), dowolna liczba kierunków (4/8/16/N), wspólny
   kadr i anchor dla wszystkich kierunków; światło kierunkowe + hemisphere, presety (neutralny, dzienny, nocny,
@@ -169,6 +186,14 @@ zasób – jak poprzednie. Dziś każdy model ma swoje materiały, tekstury i ja
   jasności – rampa), mnożniki jasności/nasycenia/kontrastu, korekta koloru (tint, gradacja jak LUT), wyłączenie
   połysku i PBR-owych odbić, wspólna siła AO. Per model tylko poprawka (np. „ten model +10% jasności”), zapisana w
   `model.json`, nie w profilu.
+- **Rodzaje materiałów (pytanie Mańka 2026-12-14):** w profilu stylu lista presetów, w modelu tylko przypisanie
+  „materiał → preset” (tak jak dziś tekstury w `<nazwa>.3d.json`): **matowy** (Lambert), **metal** (mocny
+  odblask słońca + odbicie otoczenia z mapy środowiska, ciemniejsza baza; w małej skali najlepiej odblask
+  „schodkowy”, 2–3 progi), **połysk/plastik** (słabszy odblask w kolorze światła), **szkło/woda** (półprzezroczysty
+  → alfa w PNG, odblask, lekkie zabarwienie), **świecący** (emisja, bez cienia: lampki, ekrany). Preset w profilu =
+  spójny wygląd metalu we wszystkich modelach. Uwaga: odblask zależy od kierunku kamery, więc przy obrocie
+  modelu „błysk” przesuwa się między klatkami – to dobrze (żywy metal), ale trzeba to ocenić w grze.
+  Zaczątek już jest: tekstura per materiał (2026-12-14, `stal.png` z Fluxa).
 - **Pixel art:** downsampling (najbliższy / średnia / „majority” bez rozmytych krawędzi), alfa twarda (próg) lub
   miękka, wyostrzenie, **kontur** (grubość 0/1 px, kolor: czarny / ciemniejszy od piksela), opcjonalny dithering.
 - **Paleta wspólna:** brak / wspólna paleta projektu (np. paleta FT z `.spr` albo 256 kolorów policzone ze wszystkich
@@ -249,6 +274,14 @@ zasób – jak poprzednie. Dziś każdy model ma swoje materiały, tekstury i ja
 ## Notatka na start punktu 3 (dla nowej sesji)
 
 Najpierw zapytaj Mańka o wynik testu punktu 2 (lista „Do sprawdzenia” niżej); poprawki przed punktem 3.
+**Kolejność od 2026-12-14: najpierw punkt 2b (kawałki: ściany, drzwi, narożniki), potem 3.**
+Dodatkowo z tej sesji: tekstury materiałów w Studiu 3D (`"Materialy"` w `<nazwa>.3d.json`, UV z rzutu z trzech
+stron, pliki w `build/studio_home/Tekstury/`). Lokalne AI: ComfyUI `D:\AI\ComfyUI_windows_portable` (Flux schnell
+GGUF Q5, SDXL + ControlNet union promax + IPAdapter, Hunyuan3D v2, LoRA VoxelXL; RTX 3050 6 GB) – start:
+`python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188`;
+skrypt próby tekstury (Flux → bez szwów) był tylko w scratchpadzie – przenieść do `tools/`, jeśli wrócimy do tekstur.
+Maniek: na modelach Kenney tekstura w tej skali daje głównie zmianę koloru → ważniejsze są rodzaje materiałów
+(punkt 3b, „Rodzaje materiałów”).
 Studio 3D: `studio3d/serwer.mjs` (API: `/api/lista`, `/pliki/…`, `/api/zapisz` – nie do `Kenney/`, `FT/`;
 `/api/style`, `/api/styl`, `/api/log` = dziennik strony w konsoli serwera), strona `studio3d/index.html` +
 `www/studio3d.js` + `www/iso.js`. Test bez klikania: `…/?model=<ścieżka w studio_home>&wypal=1` w Chrome
