@@ -25,8 +25,14 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
    psuć oryginałów grafik.
 6. **Obiekt = GameObject + komponenty;** stare mapy wczytują się jako obiekty z jednym komponentem.
 7. Wszystkie propozycje 1–10 z rozmowy wchodzą do planu (niżej: „Wymagania”).
-8. Studio 3D (PLAN-3D.md) czeka na krok 1 (Biblioteka) – potem wypala wprost do Biblioteki, świat iso bierze
-   z Ustawień projektu.
+8. **Studio 3D eksportuje do BIBLIOTEKI, nie do konkretnego projektu ani folderu gry** (Maniek 2026-12-14).
+   Wynik wypalania = nowy zasób w `Assets/` (podfolder wg typu i źródła, np. `Assets/Animacje/Kenney/space-kit/
+   astronautA`), a do gry trafia dopiero przez „Dodaj do projektu”. Dziś (przed krokiem 1) Studio 3D ma pole
+   „Projekt / Folder” – w kroku 1 zastępuje je wybór miejsca w Bibliotece. Ponowne wypalenie nadpisuje zasób
+   w Bibliotece (to jego źródło), a kopie w projektach zostają nietknięte, dopóki ktoś nie wybierze „Przywróć
+   z Biblioteki”. Świat iso i wygląd bierze z **profilu stylu** (`studio3d/style/*.json`), a nie z projektu; zasób
+   zapisuje nazwę profilu (`"Styl"`), a Ustawienia projektu wskazują, który profil pasuje do gry (ostrzeżenie przy
+   „Dodaj do projektu”, gdy profil zasobu jest inny niż profil projektu). Studio 3D czeka na krok 1.
 
 ---
 
@@ -118,7 +124,9 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Zakres:** folder Biblioteki (T3); przeglądarka z dwiema zakładkami, miniatury, typy (wymaganie 2), filtr i
   szukanie; „Dodaj do projektu” (kopiowanie z plikami towarzyszącymi, `Zrodlo`), „Przywróć z Biblioteki”;
   przeniesienie do Biblioteki tego, co dziś rozsiane: Kenney (link), eksporty FT (`FT/kafle`, critters, dźwięki),
-  wyniki Studia 3D. Studio 3D: zapis do `Assets/…` (PLAN-3D wraca po tym kroku).
+  wyniki Studia 3D. **Studio 3D: „Wypal” zapisuje do Biblioteki** (`Assets/…`, wybór podfolderu zamiast pola
+  „Projekt / Folder”; ustawienia modelu `<nazwa>.3d.json` obok zasobu w Bibliotece) – decyzja 8; PLAN-3D wraca po
+  tym kroku.
 - **Test:** astronauta (Studio 3D) i szpon FT dodane z Biblioteki do TestSkryptow; zmiana w kopii nie rusza
   oryginału (sprawdzić sumą pliku).
 

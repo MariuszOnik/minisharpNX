@@ -13,7 +13,8 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy punkt bez [x] → jego
 
 - **2026-12-14 (wieczór): PLAN-3D WSTRZYMANY** – Maniek: nowe Studio na PC wg [PLAN-STUDIO.md](PLAN-STUDIO.md)
   (gałąź `studio-pc`). PLAN-3D wraca po kroku 1 PLAN-STUDIO (Biblioteka); punkty 2c i 2b przeszły tam jako kroki
-  5 i 9. Studio 3D działa dalej jako osobne narzędzie.
+  5 i 9. Studio 3D działa dalej jako osobne narzędzie. **Decyzja Mańka: Studio 3D eksportuje do Biblioteki
+  (`Assets/`), nie do projektu gry** – szczegóły w PLAN-STUDIO.md, decyzja 8.
 
 - 2026-12-14: punkt 0 zrobiony (audyt + ten plan).
 - 2026-12-14: **decyzje Mańka:** D1 = Three.js + serwer Node; D2 = najpierw Kenney i standardowe formaty, Fallout
