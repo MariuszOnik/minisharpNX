@@ -36,6 +36,7 @@ class Program
         Dane.Wczytaj();
         Obrazy.Wczytaj();
         Podrecznik.Wczytaj();
+        Zapis.UstawieniaWczytaj();
         if (Obrazy.Brakuje.Count > 0) Console.WriteLine("Brak grafik: " + Obrazy.Brakuje.Count + " (np. " + Obrazy.Brakuje[0] + ")");
         if (File.Exists("test_start.txt")) TestStart(File.ReadAllText("test_start.txt").Trim());
         if (File.Exists("demo.txt")) { ludzi = 0; rywali = 4; szybko = true; Gra.Echo = true; NowaGra(); }   // samograj do testów
@@ -419,9 +420,17 @@ class Program
         if (Ui.Klik("mg_wroc", x, y, 400, 52, "Wróć do gry", true, 0x2B4A3A) || Ui.Wstecz() || Input.Pressed(Btn.Start)) { ZamknijNakladke(); return; }
         if (Ui.Klik("mg_zapisz", x, y + 64, 400, 52, "Zapisz grę")) { Zapis.Zapisz(stanPrzedNakladka.ToString(), ludzi, rywali); komunikat = "Zapisano (" + Zapis.Opis() + ")."; }
         if (Ui.Klik("mg_pod", x, y + 128, 400, 52, "Podręcznik")) { nakladka = 3; Ui.Fokus = ""; }
-        if (Ui.Klik("mg_zapwyj", x, y + 192, 400, 52, "Zapisz i wyjdź do menu")) { Zapis.Zapisz(stanPrzedNakladka.ToString(), ludzi, rywali); DoMenu(); return; }
-        if (Ui.Klik("mg_wyj", x, y + 256, 400, 52, "Wyjdź do menu bez zapisu", true, 0x4A2B2B)) { DoMenu(); return; }
+        if (Ui.Klik("mg_litery", x, y + 192, 400, 52, "Litery: " + R.Nazwa() + "  (A zmienia)")) ZmienLitery();
+        if (Ui.Klik("mg_zapwyj", x, y + 256, 400, 52, "Zapisz i wyjdź do menu")) { Zapis.Zapisz(stanPrzedNakladka.ToString(), ludzi, rywali); DoMenu(); return; }
+        if (Ui.Klik("mg_wyj", x, y + 320, 400, 52, "Wyjdź do menu bez zapisu", true, 0x4A2B2B)) { DoMenu(); return; }
         if (Ui.Fokus == "") Ui.Fokus = "mg_wroc";
+    }
+
+    // trzy poziomy po kolei; od razu widać efekt, wybór zostaje na następne uruchomienie
+    static void ZmienLitery()
+    {
+        R.Ustaw((R.Poziom + 1) % 3);
+        Zapis.UstawieniaZapisz();
     }
 
     static void DoMenu()
@@ -439,10 +448,10 @@ class Program
         if (nakladka == 3) { Podrecznik.Rysuj(); return; }
         if (nakladka == 4)
         {
-            Gfx.Rect(400, 110, 480, 430, 0x141B33);
-            Gfx.RectLine(400, 110, 480, 430, 0x6B7AA0, 2);
+            Gfx.Rect(400, 110, 480, 494, 0x141B33);
+            Gfx.RectLine(400, 110, 480, 494, 0x6B7AA0, 2);
             Tekst.Srodek("Menu gry", 640, 130, 0xFFE27A, R.Tytul);
-            if (komunikat != "") Tekst.Srodek(komunikat, 640, 480, 0x9FE8A8, R.Maly);
+            if (komunikat != "") Tekst.Srodek(komunikat, 640, 574, 0x9FE8A8, R.Maly);
             return;
         }
         Gfx.Rect(NX, NY, NW, NH, 0x141B33);
@@ -564,7 +573,8 @@ class Program
         if (Ui.Klik("podrecznik", MX, y, MW / 2 - 4, MH, "Podręcznik")) { stanPrzedNakladka = Stan.Menu; nakladka = 3; Podrecznik.Strona = 0; Ui.Fokus = ""; return; }
         if (Ui.Klik("szybko", MX + MW / 2 + 4, y, MW / 2 - 4, MH, szybko ? "SI: szybko" : "SI: spokojnie")) szybko = !szybko;
         y += MOdstep;
-        if (Ui.Klik("wyjdz", MX, y, MW, MH, "Wyjdź z gry", true, 0x4A2B2B)) App.Quit();
+        if (Ui.Klik("litery", MX, y, MW / 2 - 4, MH, "Litery: " + R.Nazwa())) ZmienLitery();
+        if (Ui.Klik("wyjdz", MX + MW / 2 + 4, y, MW / 2 - 4, MH, "Wyjdź z gry", true, 0x4A2B2B)) App.Quit();
         if (Ui.Fokus == "") Ui.Fokus = zapis ? "kontynuuj" : "start";
     }
 

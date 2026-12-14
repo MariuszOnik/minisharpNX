@@ -118,12 +118,13 @@ static class Plansza
         Gfx.Alpha(1);
         if (!Obrazy.Srodek("planeta_" + u.Id, x, y - unos, 0.85f)) Gfx.Circle(x, y - unos, 42, u.Def.Kolor);
         // nazwa i ochrona
-        Tekst.Srodek(u.Nazwa, x, y - unos - 98, 0xFFFFFF, 22);
+        Tekst.Srodek(u.Nazwa, x, y - unos - 76 - R.Duzy, 0xFFFFFF, R.Duzy - 2);
         string znaczki = (u.Def.Ochrona > 0 ? "ochrona " + u.Def.Ochrona : "bez policji") + (u.Def.Stocznia ? " · stocznia" : "");
-        Tekst.Srodek(znaczki, x, y - unos - 72, 0xB8C4E0, 16);
+        Tekst.Srodek(znaczki, x, y - unos - 55 - R.Maly, 0xB8C4E0, R.Maly - 1);
         // ceny: małe żetony pod polem
-        float w = u.Rynki.Count * 54;
-        float px = x - w / 2 + 27, py = y + KafelH / 2 + 16;
+        float krok = 37 + R.Maly;                            // szerokość żetonu rośnie z literami
+        float w = u.Rynki.Count * krok;
+        float px = x - w / 2 + krok / 2, py = y + KafelH / 2 + 16;
         Gfx.Alpha(0.75f);
         Gfx.Rect(x - w / 2 - 4, py - 15, w + 8, 30, 0x0A0E1C);
         Gfx.Alpha(1);
@@ -131,8 +132,8 @@ static class Plansza
         {
             Obrazy.Towar(r.Towar.Id, px - 12, py, 24);
             int kol = r.Zmiana > 0 ? 0x7CFF8A : (r.Zmiana < 0 ? 0xFF8A7C : 0xFFFFFF);
-            Gfx.Text("" + r.Cena, px + 2, py - 11, kol, 19);
-            px += 54;
+            Gfx.Text("" + r.Cena, px + 2, py - (R.Maly + 2) / 2 - 1, kol, R.Maly + 2);
+            px += krok;
         }
     }
 

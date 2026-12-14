@@ -37,7 +37,10 @@ Na PC mysz zastępuje dotyk, a strzałki – krzyżak.
   }
   ```
 
-  Nic w grze nie jest mniejsze niż `R.Maly`. Większe litery wymusiły zmiany w układzie: podręcznik
+  Nic w grze nie jest mniejsze niż `R.Maly`. Rozmiary nie są stałymi (`const`), tylko polami: gracz
+  wybiera w menu „Litery: mniejsze / normalne / większe” (`R.Ustaw(poziom)` zmienia wszystkie o 2 px na
+  poziom), a wybór zapisuje się w `.zapisy/ustawienia.txt`. Celowo są tylko trzy poziomy, a nie suwak:
+  układ ekranu (wysokość wierszy panelu, szerokość kart) jest sprawdzony dla tych trzech rozmiarów. Większe litery wymusiły zmiany w układzie: podręcznik
   zajmuje cały ekran i sam dobiera czcionkę (od 24 px w dół), napis na przycisku zmniejsza się tylko
   wtedy, gdy się nie mieści, a dziennik zawija wpisy w wąskiej kolumnie w rogu. Wniosek na przyszłość:
   **testuj na docelowym ekranie jak najwcześniej** i nie wpisuj liczb rozmiarów w stu miejscach kodu.

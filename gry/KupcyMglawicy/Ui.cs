@@ -4,9 +4,22 @@
 
 // Rozmiary tekstu w jednym miejscu. Ekran Switcha (720p na 6-7 calach albo telewizor z kanapy)
 // potrzebuje większych liter niż monitor - nic w grze nie powinno być mniejsze niż R.Maly.
+// Gracz wybiera jeden z trzech poziomów w menu ("Litery"). Poziomów jest mało celowo: układ ekranu
+// (wysokość wierszy panelu, szerokość kart) jest policzony na te rozmiary, a nie na dowolne.
 static class R
 {
-    public const float Maly = 17, Tekst = 20, Przycisk = 20, Duzy = 24, Tytul = 32;
+    public static float Maly = 17, Tekst = 20, Przycisk = 20, Duzy = 24, Tytul = 32;
+    public static int Poziom = 1;                                       // 0 mniejsze (PC), 1 normalne, 2 większe
+    static string[] nazwy = { "mniejsze", "normalne", "większe" };
+
+    public static string Nazwa() { return nazwy[Poziom]; }
+
+    public static void Ustaw(int poziom)
+    {
+        Poziom = poziom < 0 ? 0 : (poziom > 2 ? 2 : poziom);
+        float d = (Poziom - 1) * 2;                                     // co poziom: o 2 px
+        Maly = 17 + d; Tekst = 20 + d; Przycisk = 20 + d; Duzy = 24 + d; Tytul = 32 + d;
+    }
 }
 
 class Przycisk

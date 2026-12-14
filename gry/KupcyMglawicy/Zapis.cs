@@ -63,6 +63,21 @@ static class Zapis
 
     public static bool Jest() { return File.Exists(Plik()); }
 
+    // ustawienia gracza (wielkość liter) - osobny maleńki plik, niezależny od partii
+    public static void UstawieniaZapisz()
+    {
+        if (!Directory.Exists(Folder())) Directory.CreateDirectory(Folder());
+        File.WriteAllText(Folder() + "/ustawienia.txt", "litery " + R.Poziom);
+    }
+
+    public static void UstawieniaWczytaj()
+    {
+        string p = Folder() + "/ustawienia.txt";
+        if (!File.Exists(p)) return;
+        string[] a = File.ReadAllText(p).Trim().Split(' ');
+        if (a.Length == 2 && a[0] == "litery") R.Ustaw(int.Parse(a[1]));
+    }
+
     public static string Opis()
     {
         if (!Jest()) return "";
