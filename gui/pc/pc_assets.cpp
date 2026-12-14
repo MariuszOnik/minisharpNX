@@ -382,6 +382,37 @@ void dir_tree(Browser& b, const std::string& d, const std::string& label) {
     }
 }
 
+/* ścieżka tak, jak pisze się ją w skrypcie gry: sprajt bez .json (AnimZasob.Wczytaj("zasoby/critters/x")),
+ * dźwięk z kilku plików = nazwa bez numeru (Plik zdarzenia / Dzwieki.Zagraj), reszta z rozszerzeniem */
+std::string code_path(const Item& a, const std::string& root) {
+    std::string r = rel_to(root, a.path);
+    if ((a.kind == K_SPRITE || a.kind == K_IMAGE) && ext_of(r) == ".json") return r.substr(0, r.size() - 5);
+    if (a.kind == K_SOUND && a.files.size() > 1) return join(dir_of(r), strip_digits(stem_of(name_of(r))));
+    return r;
+}
+void copy_text(const std::string& t, const char* what) {
+    ImGui::SetClipboardText(t.c_str());
+    g_msg = std::string("skopiowano ") + what + ": " + t; g_msgErr = false;
+}
+void show_in_explorer(const std::string& p) {
+    std::string d = is_dir(p) ? p : dir_of(p);
+    for (auto& c : d) if (c == '\\') c = '/';
+    SDL_OpenURL(("file:///" + d).c_str());
+}
+/* menu prawego klika na zasobie (kafelek) */
+void item_menu(const Item& a, const Browser& b) {
+    if (!ImGui::BeginPopupContextItem("##menu")) return;
+    ImGui::TextDisabled("%s", a.name.c_str());
+    ImGui::Separator();
+    if (ImGui::MenuItem("Kopiuj nazwę")) copy_text(a.kind == K_DIR ? a.name : stem_of(name_of(a.path)), "nazwę");
+    if (!b.lib && a.kind != K_DIR && ImGui::MenuItem("Kopiuj ścieżkę do kodu")) copy_text(code_path(a, b.root), "ścieżkę do kodu");
+    if (ImGui::MenuItem(b.lib ? "Kopiuj ścieżkę w Bibliotece" : "Kopiuj ścieżkę pliku")) copy_text(rel_to(b.root, a.path), "ścieżkę");
+    if (ImGui::MenuItem("Kopiuj pełną ścieżkę")) copy_text(a.path, "pełną ścieżkę");
+    ImGui::Separator();
+    if (ImGui::MenuItem("Pokaż w Eksploratorze")) show_in_explorer(a.path);
+    ImGui::EndPopup();
+}
+
 void browser_ui(Browser& b) {
     if (b.root.empty() || !is_dir(b.root)) {
         if (b.lib) ImGui::TextWrapped("Nie ma Biblioteki %s. Ułóż ją skryptem: powershell -ExecutionPolicy Bypass -File tools\\biblioteka.ps1",
@@ -459,8 +490,9 @@ void browser_ui(Browser& b) {
                 ImVec2 p = ImGui::GetCursorScreenPos();
                 ImGui::InvisibleButton("##k", ImVec2(tile, cellH));
                 bool hov = ImGui::IsItemHovered(), sel = g_has && g_selLib == b.lib && g_sel.path == a.path;
-                if (ImGui::IsItemClicked()) select_item(a, b.lib);
+                if (ImGui::IsItemClicked() || ImGui::IsItemClicked(ImGuiMouseButton_Right)) select_item(a, b.lib);
                 if (hov && ImGui::IsMouseDoubleClicked(0) && a.kind == K_DIR) navigate = a.path;
+                item_menu(a, b);
                 if (sel || hov) dl->AddRectFilled(p, ImVec2(p.x + tile, p.y + cellH), sel ? IM_COL32(60, 90, 140, 255) : IM_COL32(255, 255, 255, 20), 4);
                 if (a.kind != K_DIR && !a.thumb.empty()) checker(dl, ImVec2(p.x + 4, p.y + 4), ImVec2(p.x + tile - 4, p.y + tile - 4), 8);
                 draw_item_picture(dl, a, ImVec2(p.x + 4, p.y + 4), tile - 8, 128);
@@ -477,7 +509,7 @@ void browser_ui(Browser& b) {
                 if (n.size() < a.name.size()) n += "…";
                 float tw = ImGui::CalcTextSize(n.c_str()).x;
                 dl->AddText(ImVec2(p.x + (tile - tw) / 2, p.y + tile + 2), IM_COL32(220, 220, 225, 255), n.c_str());
-                if (hov) ImGui::SetTooltip("%s\n%s\n%s", a.name.c_str(), KIND_NAME[a.kind], rel_to(b.root, a.path).c_str());
+                if (hov && !ImGui::IsPopupOpen("##menu")) ImGui::SetTooltip("%s\n%s\n%s", a.name.c_str(), KIND_NAME[a.kind], rel_to(b.root, a.path).c_str());
                 ImGui::PopID();
             }
         }
@@ -616,10 +648,13 @@ void json_tree(const char* key, const JVal& v, int depth) {
     }
     ImGui::Bullet(); ImGui::SameLine();
     ImGui::TextUnformatted(key); ImGui::SameLine();
+    char num[64]; snprintf(num, sizeof num, "%g", v.n);
+    std::string val = v.t == 2 ? v.s : v.t == 1 ? num : v.t == 5 ? (v.n != 0 ? "true" : "false") : "null";
     if (v.t == 2) ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.5f, 1), "\"%s\"", v.s.c_str());
-    else if (v.t == 1) ImGui::TextColored(ImVec4(0.6f, 0.85f, 1, 1), "%g", v.n);
-    else if (v.t == 5) ImGui::TextColored(ImVec4(0.6f, 0.85f, 1, 1), "%s", v.n != 0 ? "true" : "false");
+    else if (v.t == 1 || v.t == 5) ImGui::TextColored(ImVec4(0.6f, 0.85f, 1, 1), "%s", val.c_str());
     else ImGui::TextDisabled("null");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("prawy klik = kopiuj");
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) copy_text(val, "wartość");
 }
 
 /* dźwięki animacji: które są, których brak (nic nie dzieje się samo – „Dodaj z Biblioteki” klika użytkownik) */
@@ -675,7 +710,10 @@ void inspector_body() {
     ImGui::SameLine();
     ImGui::TextDisabled(g_selLib ? "– Biblioteka" : "– projekt");
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", rel_to(root, a.path).c_str());
+    std::string shown = g_selLib ? rel_to(root, a.path) : code_path(a, root);
+    ImGui::TextDisabled("%s", shown.c_str());
+    if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("klik = kopiuj%s", g_selLib ? "" : " (ścieżka do kodu)"); }
+    if (ImGui::IsItemClicked()) copy_text(shown, g_selLib ? "ścieżkę" : "ścieżkę do kodu");
     ImGui::PopTextWrapPos();
     if (a.kind == K_DIR) return;
     g_loadBudget = std::max(g_loadBudget, 1);
