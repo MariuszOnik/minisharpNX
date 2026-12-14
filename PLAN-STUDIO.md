@@ -207,7 +207,11 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Zakres:** widok sceny z edytora map w środkowym panelu; Hierarchia = lista obiektów sceny (zaznaczanie,
   nazwy, ukrywanie); Inspektor = dzisiejszy panel właściwości (nazwa, opis, kursor, skrypt, pola); pasek narzędzi
   kontekstowy (wymaganie 7); Cofnij/Ponów (wymaganie 9); Graj i Graj stąd w oknie, Stop przywraca scenę (wymaganie 8).
-- **Test:** mapa sala z TestSkryptow edytowana i grana w nowym Studiu; Graj stąd przy dźwigni.
+  **Widok gry przy Graj** (Maniek 2026-12-14; gra zawsze liczy w 1280×720 jak Switch, Studio ją tylko skaluje):
+  „Maksymalizuj” (zaznaczane, zapamiętane w `studio_pc.cfg`) – gra na całe okno Studia zamiast panelu Scena, Stop/Esc
+  wraca do układu; **F11** – pełny ekran okna Studia; skala **„Dopasuj / 1:1”** – 1:1 = piksel w piksel 1280×720
+  (jak na telewizorze ze Switchem; do oceny wielkości napisów i sprajtów, przewijanie gdy okno mniejsze).
+- **Test:** mapa sala z TestSkryptow edytowana i grana w nowym Studiu; Graj stąd przy dźwigni; Graj z „Maksymalizuj” i w skali 1:1, F11.
 
 ### 4. Precyzja układania i Ustawienia projektu [ ]
 - **Zakres:** wymaganie 6 (osie iso, przyciąganie do pudełka, warstwy wysokości, zakaz przecinania, rysowanie
