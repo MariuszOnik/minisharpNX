@@ -1,0 +1,514 @@
+/* MiniSharpNX Studio - the animation editor (studio_anim.h). PC first (decision 2026-12-14: tools on the PC, games on the
+ * console); with a touch screen it works the same, there is no pad layout.
+ *   left:   the file's animations (name, loop, the step the loop goes back to)
+ *   middle: the preview (play / pause, step by step, direction, zoom) with the point on the ground
+ *   bottom: the time line: one box per step, its width = its time; events as orange marks over the step
+ *   right:  the chosen step: frame, time, events (add / change / remove), moving and copying steps
+ * Only "Animacje" changes; the rest of the file (sheets, frames, box) is written back as it was read. */
+#include "studio_anim.h"
+#include "json_mini.h"
+extern "C" {
+#include "image.h"
+}
+#include <SDL.h>
+#include "imgui.h"
+#include <vector>
+#include <string>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+
+struct AEv { std::string name; std::vector<int> p; };
+struct AStep { int frame = 0, ms = 67; std::vector<AEv> ev; };
+struct AAnim { std::string name; int dirs = 1, frames = 1, first = 0, jump = 0; bool loop = false; std::vector<AStep> steps; };
+struct AFrame { int a = 0, x = 0, y = 0, w = 0, h = 0, px = 0, py = 0; };
+struct Sheet { std::string file; SDL_Texture* tex = nullptr; bool tried = false; int w = 0, h = 0; };
+
+SDL_Renderer* g_ren;
+bool g_on;
+std::string g_path, g_folder, g_status;
+JVal g_root;                                /* the file as read; "Animacje" is replaced on save */
+std::vector<Sheet> g_sheets;
+std::vector<AFrame> g_frames;
+std::vector<AAnim> g_anims;
+std::vector<std::vector<AAnim>> g_undo, g_redo;
+std::vector<AAnim> g_pre;                   /* the animations before the current click / typing (what "Cofnij" brings back) */
+bool g_dirty;
+int g_anim, g_dir, g_step, g_zoom = 2;
+bool g_play = true;
+float g_clock;                              /* ms in the current step */
+std::string g_flash; float g_flashT;        /* the last event, shown on the preview */
+char g_newEv[64] = "krok L";
+
+const char* KNOWN[] = { "krok L", "krok P", "trafienie", "strzal", "dzwiek", "podniesienie", "atak", "koniec" };
+
+/* ---------- reading ---------- */
+int ival(const JVal* o, const char* k, int def) { return o ? (int)o->num(k, def) : def; }
+
+bool parse_anims(const JVal* arr) {
+    g_anims.clear();
+    if (!arr) return true;
+    if (arr->t != 3) return false;
+    for (const JVal& a : arr->a) {
+        AAnim n;
+        n.name = a.str("Nazwa");
+        n.dirs = std::max(1, ival(&a, "Kierunki", 1));
+        n.frames = std::max(1, ival(&a, "Ramek", 1));
+        n.first = ival(&a, "Pierwsza", 0);
+        n.jump = ival(&a, "Skok", 0);
+        const JVal* l = a.get("Petla"); n.loop = l && l->t == 5 && l->n != 0;
+        if (const JVal* ks = a.get("Kroki"))
+            for (const JVal& k : ks->a) {
+                AStep s; s.frame = ival(&k, "Klatka", 0); s.ms = ival(&k, "Czas", 67);
+                if (const JVal* es = k.get("Zdarzenia"))
+                    for (const JVal& e : es->a) {
+                        AEv v; v.name = e.str("Nazwa");
+                        if (const JVal* p = e.get("P")) for (const JVal& q : p->a) v.p.push_back((int)q.n);
+                        s.ev.push_back(v);
+                    }
+                n.steps.push_back(s);
+            }
+        g_anims.push_back(n);
+    }
+    return true;
+}
+
+void free_sheets() {
+    for (Sheet& s : g_sheets) if (s.tex) SDL_DestroyTexture(s.tex);
+    g_sheets.clear();
+}
+
+SDL_Texture* sheet_tex(int a) {
+    if (a < 0 || a >= (int)g_sheets.size()) return nullptr;
+    Sheet& s = g_sheets[a];
+    if (!s.tried) {
+        s.tried = true;
+        const char* why = nullptr;
+        unsigned char* px = image_load_file((g_folder + s.file).c_str(), &s.w, &s.h, &why);
+        if (!px) { g_status = "nie wczytuje " + s.file + (why ? std::string(": ") + why : ""); return nullptr; }
+        s.tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, s.w, s.h);
+        if (s.tex) { SDL_UpdateTexture(s.tex, nullptr, px, s.w * 4); SDL_SetTextureBlendMode(s.tex, SDL_BLENDMODE_BLEND); }
+        image_free_pixels(px);
+    }
+    return s.tex;
+}
+
+/* ---------- writing: the other keys as they were, "Animacje" from the editor ---------- */
+void put_num(std::string& o, double n) {
+    char b[32];
+    if (n == std::floor(n) && std::fabs(n) < 1e15) snprintf(b, sizeof b, "%lld", (long long)n); else snprintf(b, sizeof b, "%g", n);
+    o += b;
+}
+void put_val(std::string& o, const JVal& v, bool linePerItem) {
+    switch (v.t) {
+        case 1: put_num(o, v.n); break;
+        case 2: o += json_quote(v.s); break;
+        case 5: o += v.n != 0 ? "true" : "false"; break;
+        case 3:
+            o += "[";
+            for (size_t i = 0; i < v.a.size(); i++) { if (i) o += ","; if (linePerItem) o += "\n"; put_val(o, v.a[i], false); }
+            o += "]";
+            break;
+        case 4:
+            o += "{";
+            for (size_t i = 0; i < v.o.size(); i++) { if (i) o += ","; o += json_quote(v.o[i].first) + ":"; put_val(o, v.o[i].second, false); }
+            o += "}";
+            break;
+        default: o += "null";
+    }
+}
+void put_anims(std::string& o) {
+    o += "[";
+    for (size_t i = 0; i < g_anims.size(); i++) {
+        const AAnim& a = g_anims[i];
+        o += std::string(i ? ",\n" : "\n") + "{\"Nazwa\":" + json_quote(a.name) + ",\"Kierunki\":" + std::to_string(a.dirs) +
+             ",\"Ramek\":" + std::to_string(a.frames) + ",\"Pierwsza\":" + std::to_string(a.first) +
+             ",\"Petla\":" + (a.loop ? "true" : "false") + ",\"Skok\":" + std::to_string(a.jump) + ",\"Kroki\":[";
+        for (size_t k = 0; k < a.steps.size(); k++) {
+            const AStep& s = a.steps[k];
+            o += std::string(k ? "," : "") + "{\"Klatka\":" + std::to_string(s.frame) + ",\"Czas\":" + std::to_string(s.ms);
+            if (!s.ev.empty()) {
+                o += ",\"Zdarzenia\":[";
+                for (size_t e = 0; e < s.ev.size(); e++) {
+                    o += std::string(e ? "," : "") + "{\"Nazwa\":" + json_quote(s.ev[e].name);
+                    if (!s.ev[e].p.empty()) {
+                        o += ",\"P\":[";
+                        for (size_t q = 0; q < s.ev[e].p.size(); q++) o += (q ? "," : "") + std::to_string(s.ev[e].p[q]);
+                        o += "]";
+                    }
+                    o += "}";
+                }
+                o += "]";
+            }
+            o += "}";
+        }
+        o += "]}";
+    }
+    o += "]";
+}
+bool save() {
+    std::string o = "{";
+    bool had = false;
+    for (size_t i = 0; i < g_root.o.size(); i++) {
+        if (i) o += ",\n";
+        o += json_quote(g_root.o[i].first) + ":";
+        if (g_root.o[i].first == "Animacje") { put_anims(o); had = true; }
+        else put_val(o, g_root.o[i].second, g_root.o[i].first == "Ramki");
+    }
+    if (!had && !g_anims.empty()) { o += ",\n\"Animacje\":"; put_anims(o); }
+    o += "}\n";
+    FILE* f = fopen((g_path + ".tmp").c_str(), "wb");
+    if (!f) { g_status = "nie zapisuje " + g_path; return false; }
+    bool ok = fwrite(o.data(), 1, o.size(), f) == o.size();
+    ok = fclose(f) == 0 && ok;
+    remove(g_path.c_str());
+    if (!ok || rename((g_path + ".tmp").c_str(), g_path.c_str()) != 0) { g_status = "nie zapisuje " + g_path; return false; }
+    g_dirty = false;
+    g_status = "zapisane: " + g_path.substr(g_path.find_last_of('/') + 1);
+    return true;
+}
+
+/* ---------- editing ---------- */
+void mark() { g_undo.push_back(g_pre); if (g_undo.size() > 200) g_undo.erase(g_undo.begin()); g_redo.clear(); g_dirty = true; }
+void undo() { if (g_undo.empty()) return; g_redo.push_back(g_anims); g_anims = g_undo.back(); g_undo.pop_back(); g_dirty = true; }
+void redo() { if (g_redo.empty()) return; g_undo.push_back(g_anims); g_anims = g_redo.back(); g_redo.pop_back(); g_dirty = true; }
+
+AAnim* cur() { return g_anim >= 0 && g_anim < (int)g_anims.size() ? &g_anims[g_anim] : nullptr; }
+void clamp_sel() {
+    g_anim = std::max(0, std::min(g_anim, (int)g_anims.size() - 1));
+    AAnim* a = cur();
+    if (!a) { g_step = 0; return; }
+    g_dir = std::max(0, std::min(g_dir, a->dirs - 1));
+    g_step = std::max(0, std::min(g_step, (int)a->steps.size() - 1));
+}
+void choose_anim(int i) { g_anim = i; g_step = 0; g_clock = 0; clamp_sel(); }
+
+const AFrame* frame_of(const AAnim& a, int d, int k) {
+    size_t i = (size_t)a.first + (size_t)d * a.frames + k;
+    return k >= 0 && k < a.frames && i < g_frames.size() ? &g_frames[i] : nullptr;
+}
+
+void tick() {
+    AAnim* a = cur();
+    float dt = ImGui::GetIO().DeltaTime * 1000.0f;
+    if (g_flashT > 0) g_flashT -= dt;
+    if (!a || a->steps.empty() || !g_play) return;
+    g_clock += dt;
+    for (int guard = 0; guard < 64 && g_clock >= std::max(1, a->steps[g_step].ms); guard++) {
+        g_clock -= std::max(1, a->steps[g_step].ms);
+        if (g_step + 1 < (int)a->steps.size()) g_step++;
+        else if (a->loop) g_step = std::max(0, std::min(a->jump, (int)a->steps.size() - 1));
+        else { g_clock = 0; g_play = false; break; }
+        if (!a->steps[g_step].ev.empty()) { g_flash = a->steps[g_step].ev[0].name; for (size_t e = 1; e < a->steps[g_step].ev.size(); e++) g_flash += ", " + a->steps[g_step].ev[e].name; g_flashT = 700; }
+    }
+}
+
+/* the frame's picture into the box [p0, p0+size] at the zoom, its point at `at` */
+void draw_frame(ImDrawList* dl, const AFrame& f, ImVec2 at, float z) {
+    SDL_Texture* t = sheet_tex(f.a);
+    if (!t) return;
+    const Sheet& s = g_sheets[f.a];
+    ImVec2 a(at.x - f.px * z, at.y - f.py * z);
+    dl->AddImage((ImTextureID)(intptr_t)t, a, ImVec2(a.x + f.w * z, a.y + f.h * z),
+                 ImVec2((float)f.x / s.w, (float)f.y / s.h), ImVec2((float)(f.x + f.w) / s.w, (float)(f.y + f.h) / s.h));
+}
+
+void checker(ImDrawList* dl, ImVec2 p0, ImVec2 size) {
+    dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), IM_COL32(52, 52, 58, 255));
+    float c = 16;
+    for (float y = 0; y < size.y; y += c)
+        for (float x = ((int)(y / c) % 2) * c; x < size.x; x += c * 2)
+            dl->AddRectFilled(ImVec2(p0.x + x, p0.y + y), ImVec2(p0.x + std::min(x + c, size.x), p0.y + std::min(y + c, size.y)), IM_COL32(62, 62, 70, 255));
+}
+
+/* ---------- the parts of the screen ---------- */
+void ui_list(float fs) {
+    float propsH = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing() * 2;
+    ImGui::BeginChild("anim_lista", ImVec2(0, std::max(fs * 4, ImGui::GetContentRegionAvail().y - propsH)), ImGuiChildFlags_Borders);
+    for (int i = 0; i < (int)g_anims.size(); i++) {
+        bool ev = false;
+        for (const AStep& s : g_anims[i].steps) if (!s.ev.empty()) ev = true;
+        std::string l = g_anims[i].name + (ev ? "  *" : "");
+        if (ImGui::Selectable((l + "##" + std::to_string(i)).c_str(), i == g_anim)) choose_anim(i);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%d kier. x %d klatek, %d krokow%s", g_anims[i].dirs, g_anims[i].frames,
+                                                      (int)g_anims[i].steps.size(), ev ? ", ma zdarzenia (*)" : "");
+    }
+    ImGui::EndChild();
+    AAnim* a = cur();
+    if (!a) return;
+    char name[96]; snprintf(name, sizeof name, "%s", a->name.c_str());
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##nazwa", name, sizeof name)) { a->name = name; g_dirty = true; }
+    if (ImGui::IsItemActivated()) mark();
+    bool loop = a->loop;
+    if (ImGui::Checkbox("Petla", &loop)) { mark(); a->loop = loop; }
+    if (a->loop) {
+        ImGui::SameLine();
+        int j = a->jump + 1;
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputInt("##skok", &j)) { mark(); a->jump = std::max(0, std::min(j - 1, (int)a->steps.size() - 1)); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("od ktorego kroku petla gra dalej");
+    }
+    int total = 0; for (const AStep& s : a->steps) total += s.ms;
+    ImGui::TextDisabled("%dx%d kl., %.2f s", a->dirs, a->frames, total / 1000.0f);
+}
+
+void ui_preview(float fs, ImVec2 size) {
+    AAnim* a = cur();
+    float big = ImGui::GetFrameHeight();
+    auto B = [&](const char* l, float w = 0) { bool r = ImGui::Button(l, ImVec2(w, big)); ImGui::SameLine(); return r; };
+    if (B("|<")) { g_step = 0; g_clock = 0; }
+    if (B("<")) { g_play = false; g_clock = 0; if (a && !a->steps.empty()) g_step = (g_step + (int)a->steps.size() - 1) % (int)a->steps.size(); }
+    if (B(g_play ? "Pauza" : "Graj", fs * 4.5f)) { g_play = !g_play; if (g_play && a && !a->loop && g_step + 1 >= (int)a->steps.size()) { g_step = 0; g_clock = 0; } }
+    if (B(">")) { g_play = false; g_clock = 0; if (a && !a->steps.empty()) g_step = (g_step + 1) % (int)a->steps.size(); }
+    ImGui::NewLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("kier."); ImGui::SameLine();
+    if (B("-##d") && a) g_dir = (g_dir + a->dirs - 1) % a->dirs;
+    ImGui::Text("%d/%d", g_dir + 1, a ? a->dirs : 0); ImGui::SameLine();
+    if (B("+##d") && a) g_dir = (g_dir + 1) % a->dirs;
+    ImGui::TextDisabled(" zoom"); ImGui::SameLine();
+    if (B("-##z")) g_zoom = std::max(1, g_zoom - 1);
+    ImGui::Text("%dx", g_zoom); ImGui::SameLine();
+    if (B("+##z")) g_zoom = std::min(8, g_zoom + 1);
+    ImGui::NewLine();
+
+    ImVec2 p0 = ImGui::GetCursorScreenPos(), box(size.x, std::max(50.0f, size.y - (ImGui::GetCursorScreenPos().y - ImGui::GetWindowPos().y)));
+    ImGui::InvisibleButton("anim_podglad", box);
+    if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g_zoom = std::max(1, std::min(8, g_zoom + (ImGui::GetIO().MouseWheel > 0 ? 1 : -1)));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(p0, ImVec2(p0.x + box.x, p0.y + box.y), true);
+    checker(dl, p0, box);
+    ImVec2 at(std::floor(p0.x + box.x / 2), std::floor(p0.y + box.y * 0.72f));
+    /* the ground: a diamond around the point (where the object stands) */
+    float r = 24.0f * g_zoom;
+    dl->AddQuad(ImVec2(at.x - r, at.y), ImVec2(at.x, at.y - r / 2), ImVec2(at.x + r, at.y), ImVec2(at.x, at.y + r / 2), IM_COL32(255, 255, 255, 40));
+    if (a && !a->steps.empty())
+        if (const AFrame* f = frame_of(*a, g_dir, a->steps[g_step].frame)) draw_frame(dl, *f, at, (float)g_zoom);
+    ImU32 g = IM_COL32(60, 255, 120, 220);
+    dl->AddLine(ImVec2(at.x - 10, at.y), ImVec2(at.x + 10, at.y), g, 1.5f);
+    dl->AddLine(ImVec2(at.x, at.y - 10), ImVec2(at.x, at.y + 10), g, 1.5f);
+    if (g_flashT > 0 && !g_flash.empty()) dl->AddText(ImVec2(p0.x + 10, p0.y + box.y - fs * 1.6f), IM_COL32(255, 170, 40, 255), g_flash.c_str());
+    if (!a) dl->AddText(ImVec2(p0.x + 10, p0.y + 10), IM_COL32(200, 200, 200, 255), "Ten plik nie ma animacji (to obrazek).");
+    dl->PopClipRect();
+}
+
+void ui_timeline(float fs, float h) {
+    AAnim* a = cur();
+    ImGui::BeginChild("anim_os", ImVec2(0, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+    if (!a) { ImGui::EndChild(); return; }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float pxPerMs = fs * 3.2f / 67.0f, th = h - fs * 3.2f;     /* a 67 ms step (15 per second) = 3.2 letters wide */
+    for (int k = 0; k < (int)a->steps.size(); k++) {
+        AStep& s = a->steps[k];
+        float w = std::max(fs * 1.6f, s.ms * pxPerMs);
+        ImGui::PushID(k);
+        ImVec2 p0 = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("krok", ImVec2(w, th + fs * 1.4f))) { g_step = k; g_clock = 0; g_play = false; }
+        if (ImGui::IsItemHovered()) {
+            std::string t = "krok " + std::to_string(k + 1) + ": klatka " + std::to_string(s.frame) + ", " + std::to_string(s.ms) + " ms";
+            for (const AEv& e : s.ev) t += "\n" + e.name;
+            ImGui::SetTooltip("%s", t.c_str());
+        }
+        bool sel = k == g_step;
+        ImVec2 b0(p0.x, p0.y + fs * 1.4f), b1(p0.x + w - 2, p0.y + fs * 1.4f + th);
+        dl->AddRectFilled(b0, b1, sel ? IM_COL32(70, 90, 140, 255) : IM_COL32(40, 42, 50, 255), 3);
+        if (const AFrame* f = frame_of(*a, g_dir, s.frame)) {      /* the frame, fitted into the box */
+            float z = std::min((w - 6) / std::max(1, f->w), (th - fs * 1.3f) / std::max(1, f->h));
+            z = std::min(z, 1.0f);
+            dl->PushClipRect(b0, b1, true);
+            draw_frame(dl, *f, ImVec2(b0.x + (w - 2) / 2 - (f->w / 2.0f - f->px) * z, b0.y + 3 + f->py * z), z);
+            dl->PopClipRect();
+        }
+        char lab[32]; snprintf(lab, sizeof lab, "%d %dms", s.frame, s.ms);
+        dl->AddText(ImVec2(b0.x + 3, b1.y - fs * 1.15f), IM_COL32(210, 210, 220, 255), lab);
+        if (sel) dl->AddRect(b0, b1, IM_COL32(140, 180, 255, 255), 3, 0, 2);
+        if (a->loop && k == a->jump) dl->AddText(ImVec2(b0.x + 2, b0.y + 1), IM_COL32(120, 200, 255, 255), "od");
+        if (!s.ev.empty()) {                                       /* the events: an orange mark with the first name */
+            dl->AddTriangleFilled(ImVec2(p0.x + 2, p0.y + fs * 0.2f), ImVec2(p0.x + 2 + fs * 0.9f, p0.y + fs * 0.2f),
+                                  ImVec2(p0.x + 2 + fs * 0.45f, p0.y + fs * 1.1f), IM_COL32(255, 160, 30, 255));
+            std::string n = s.ev[0].name + (s.ev.size() > 1 ? " +" + std::to_string(s.ev.size() - 1) : "");
+            dl->PushClipRect(ImVec2(p0.x + fs, p0.y), ImVec2(p0.x + w - 2, p0.y + fs * 1.4f), true);
+            dl->AddText(ImVec2(p0.x + fs * 1.1f, p0.y + fs * 0.1f), IM_COL32(255, 180, 70, 255), n.c_str());
+            dl->PopClipRect();
+        }
+        if (g_play && k == g_step && s.ms > 0)                        /* where the playing is inside the step */
+            dl->AddLine(ImVec2(b0.x + (w - 2) * std::min(1.0f, g_clock / s.ms), b0.y), ImVec2(b0.x + (w - 2) * std::min(1.0f, g_clock / s.ms), b1.y), IM_COL32(255, 255, 255, 200), 2);
+        ImGui::PopID();
+        ImGui::SameLine(0, 0);
+    }
+    ImGui::NewLine();
+    ImGui::EndChild();
+}
+
+void ui_step(float fs) {
+    AAnim* a = cur();
+    if (!a || a->steps.empty()) { ImGui::TextDisabled("Brak krokow."); return; }
+    AStep& s = a->steps[g_step];
+    ImGui::Text("Krok %d / %d", g_step + 1, (int)a->steps.size());
+    ImGui::Separator();
+    int fr = s.frame;
+    ImGui::TextDisabled("Klatka (0-%d)", a->frames - 1);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderInt("##klatka", &fr, 0, a->frames - 1)) s.frame = fr, g_dirty = true;
+    if (ImGui::IsItemActivated()) mark();
+    int ms = s.ms;
+    ImGui::TextDisabled("Czas (ms)");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputInt("##czas", &ms, 10, 100)) { if (!ImGui::IsItemActive()) mark(); s.ms = std::max(1, std::min(ms, 10000)); g_dirty = true; }
+    if (ImGui::IsItemActivated()) mark();
+    float hw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    if (ImGui::Button("Ten czas wszystkim", ImVec2(-1, 0))) { mark(); for (AStep& t : a->steps) t.ms = s.ms; }
+
+    ImGui::Spacing(); ImGui::TextDisabled("Kroki");
+    if (ImGui::Button("\xe2\x86\x90 Przesun", ImVec2(hw, 0)) && g_step > 0) { mark(); std::swap(a->steps[g_step], a->steps[g_step - 1]); g_step--; }
+    ImGui::SameLine();
+    if (ImGui::Button("Przesun \xe2\x86\x92", ImVec2(hw, 0)) && g_step + 1 < (int)a->steps.size()) { mark(); std::swap(a->steps[g_step], a->steps[g_step + 1]); g_step++; }
+    if (ImGui::Button("Powiel", ImVec2(hw, 0))) { mark(); AStep c = a->steps[g_step]; a->steps.insert(a->steps.begin() + g_step + 1, c); g_step++; }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(a->steps.size() < 2);
+    if (ImGui::Button("Usun krok", ImVec2(hw, 0))) {
+        mark(); a->steps.erase(a->steps.begin() + g_step);
+        if (a->jump >= (int)a->steps.size()) a->jump = 0;
+        clamp_sel();
+    }
+    ImGui::EndDisabled();
+    AStep& t = a->steps[g_step];
+
+    ImGui::Spacing(); ImGui::TextDisabled("Zdarzenia przy tym kroku");
+    int del = -1;
+    for (int e = 0; e < (int)t.ev.size(); e++) {
+        ImGui::PushID(e);
+        char n[64]; snprintf(n, sizeof n, "%s", t.ev[e].name.c_str());
+        ImGui::SetNextItemWidth(-fs * 2);
+        if (ImGui::InputText("##ev", n, sizeof n)) { t.ev[e].name = n; g_dirty = true; }
+        if (ImGui::IsItemActivated()) mark();
+        ImGui::SameLine();
+        if (ImGui::Button("x", ImVec2(-1, 0))) del = e;
+        std::string ps;
+        for (size_t q = 0; q < t.ev[e].p.size(); q++) ps += (q ? ", " : "") + std::to_string(t.ev[e].p[q]);
+        char pb[96]; snprintf(pb, sizeof pb, "%s", ps.c_str());
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputTextWithHint("##p", "parametry: 1, 2, 3", pb, sizeof pb)) {
+            t.ev[e].p.clear();
+            for (const char* c = pb; *c;) { char* end; long v = strtol(c, &end, 10); if (end == c) { c++; continue; } t.ev[e].p.push_back((int)v); c = end; }
+            g_dirty = true;
+        }
+        if (ImGui::IsItemActivated()) mark();
+        ImGui::PopID();
+    }
+    if (del >= 0) { mark(); t.ev.erase(t.ev.begin() + del); }
+    ImGui::SetNextItemWidth(-fs * 4.5f);
+    if (ImGui::BeginCombo("##nowe", g_newEv)) {
+        for (const char* k : KNOWN) if (ImGui::Selectable(k, !strcmp(k, g_newEv))) snprintf(g_newEv, sizeof g_newEv, "%s", k);
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Dodaj", ImVec2(-1, 0)) && g_newEv[0]) { mark(); t.ev.push_back({ g_newEv, {} }); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("klawisz E: to samo przy dowolnym kroku linii czasu");
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##wlasne", "albo wpisz wlasna nazwe", g_newEv, sizeof g_newEv);
+}
+
+} // namespace
+
+bool anim_edit_active() { return g_on; }
+
+bool anim_edit_open(SDL_Renderer* ren, const std::string& path, std::string* why) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) { *why = "nie otwiera " + path; return false; }
+    std::string text; char b[65536]; size_t n;
+    while ((n = fread(b, 1, sizeof b, f)) > 0) text.append(b, n);
+    fclose(f);
+    JVal root;
+    if (!json_parse(text, root) || root.t != 4) { *why = "to nie jest plik JSON z obiektem: " + path; return false; }
+    const JVal* ram = root.get("Ramki");
+    const JVal* ark = root.get("Arkusze");
+    if (!ram || !ark) { *why = "to nie jest zasob (brak \"Ramki\" / \"Arkusze\"): " + path; return false; }
+    free_sheets();
+    g_ren = ren; g_root = root; g_path = path;
+    size_t k = path.find_last_of('/');
+    g_folder = k == std::string::npos ? "" : path.substr(0, k + 1);
+    for (const JVal& s : ark->a) { Sheet sh; sh.file = s.s; g_sheets.push_back(sh); }
+    g_frames.clear();
+    for (const JVal& r : ram->a) {
+        AFrame fr; fr.a = ival(&r, "A", 0); fr.x = ival(&r, "X", 0); fr.y = ival(&r, "Y", 0); fr.w = ival(&r, "W", 0); fr.h = ival(&r, "H", 0);
+        fr.px = ival(&r, "PX", fr.w / 2); fr.py = ival(&r, "PY", fr.h); g_frames.push_back(fr);
+    }
+    if (!parse_anims(root.get("Animacje"))) { *why = "\"Animacje\" to nie lista"; return false; }
+    g_undo.clear(); g_redo.clear(); g_dirty = false; g_status.clear();
+    g_anim = 0; g_dir = 0; g_step = 0; g_clock = 0; g_play = true;
+    for (int i = 0; i < (int)g_anims.size(); i++) if (g_anims[i].name == "StandWalk" || g_anims[i].name == "Walk") { g_anim = i; break; }
+    clamp_sel();
+    g_on = true;
+    return true;
+}
+
+bool anim_edit_ui() {
+    if (!g_on) return false;
+    if (!ImGui::IsAnyItemActive()) g_pre = g_anims;
+    tick();
+    float fs = ImGui::GetFontSize(), sp = ImGui::GetStyle().ItemSpacing.x, big = ImGui::GetFrameHeight() * 1.3f;
+    bool open = true;
+    /* the top: back, the file, save */
+    if (ImGui::Button("\xe2\x86\x90 Zasoby", ImVec2(0, big))) {
+        if (g_dirty && !ImGui::GetIO().KeyShift) g_status = "Niezapisane zmiany: Zapisz albo Shift + klik = wyjdz bez zapisu";
+        else open = false;
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!g_dirty);
+    if (ImGui::Button(g_dirty ? "Zapisz *" : "Zapisz", ImVec2(fs * 6, big))) save();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_undo.empty());
+    if (ImGui::Button("Cofnij", ImVec2(0, big))) undo();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_redo.empty());
+    if (ImGui::Button("Ponow", ImVec2(0, big))) redo();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%s  %s", g_path.substr(g_path.find_last_of('/') + 1).c_str(), g_status.c_str());
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) save();
+    if (!io.WantTextInput) {
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) redo();
+        if (ImGui::IsKeyPressed(ImGuiKey_Space)) g_play = !g_play;
+        AAnim* a = cur();
+        if (a && !a->steps.empty() && ImGui::IsKeyPressed(ImGuiKey_E) && g_newEv[0]) {      /* E = the chosen event onto this step */
+            mark(); a->steps[g_step].ev.push_back({ g_newEv, {} }); g_play = false;
+            g_status = std::string("dodane \"") + g_newEv + "\" do kroku " + std::to_string(g_step + 1);
+        }
+        if (a && !a->steps.empty()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { g_play = false; g_clock = 0; g_step = (g_step + (int)a->steps.size() - 1) % (int)a->steps.size(); }
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { g_play = false; g_clock = 0; g_step = (g_step + 1) % (int)a->steps.size(); }
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) && g_anim > 0) choose_anim(g_anim - 1);
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) && g_anim + 1 < (int)g_anims.size()) choose_anim(g_anim + 1);
+    }
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    float listW = std::max(fs * 9, avail.x * 0.2f), stepW = std::max(fs * 12, avail.x * 0.25f), lineH = std::max(fs * 6.0f, avail.y * 0.28f);
+    float topH = avail.y - lineH - ImGui::GetStyle().ItemSpacing.y;
+    ImGui::BeginChild("anim_lewa", ImVec2(listW, topH), ImGuiChildFlags_Borders);
+    ui_list(fs);
+    ImGui::EndChild();
+    ImGui::SameLine();
+    float midW = avail.x - listW - stepW - sp * 2;
+    ImGui::BeginChild("anim_srodek", ImVec2(midW, topH));
+    ui_preview(fs, ImVec2(midW, topH));
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("anim_prawa", ImVec2(stepW, topH), ImGuiChildFlags_Borders);
+    ui_step(fs);
+    ImGui::EndChild();
+    ui_timeline(fs, lineH);
+    if (!open) { g_on = false; free_sheets(); }
+    return open;
+}

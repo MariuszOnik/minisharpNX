@@ -4,6 +4,7 @@
 #include "padui.h"
 #include "ft_formats.h"
 #include "json_mini.h"
+#include "studio_anim.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <string>
@@ -113,7 +114,7 @@ bool zar_decode(const std::vector<uint8_t>& d, std::vector<uint8_t>& px, int* w,
 }
 
 /* ---------- the place shown: a folder, or a folder inside an archive ---------- */
-enum Kind { K_UP, K_DIR, K_ARCHIVE, K_IMAGE, K_SPRITE, K_OTHER };
+enum Kind { K_UP, K_DIR, K_ARCHIVE, K_IMAGE, K_SPRITE, K_ANIM, K_OTHER };   /* K_ANIM = .json (the neutral format) */
 bool showable(Kind k) { return k == K_IMAGE || k == K_SPRITE; }
 struct Ent { std::string name; Kind kind; };
 
@@ -176,6 +177,7 @@ Kind kind_of(const std::string& name) {
     if (e == ".zar" || e == ".png") return K_IMAGE;
     if (e == ".bos" || e == ".zip") return K_ARCHIVE;
     if (e == ".spr") return K_SPRITE;
+    if (e == ".json") return K_ANIM;
     return K_OTHER;
 }
 
@@ -426,6 +428,10 @@ void enter(int i) {
         g_status = e.name + ": " + std::to_string(g_arc.ents.size()) + " plikow";
         if (!g_cfgPoints.empty()) g_status += ", punkty " + std::to_string(g_cfgPoints.size()) + " kursorow z cursors.cfg";
         list_place();
+    } else if (e.kind == K_ANIM) {
+        if (studio_compact()) { g_status = "edytor animacji jest na PC (na konsoli gramy)"; return; }
+        if (!g_arc.path.empty()) { g_status = "najpierw wyeksportuj - edytor zmienia pliki projektu, nie archiwa"; return; }
+        if (!anim_edit_open(g_ren, g_dir + "/" + e.name, &why)) g_status = why;
     } else if (showable(e.kind)) show(i);
 }
 
@@ -977,6 +983,7 @@ bool console_ui() {
             ImGui::PushID(i);
             if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             else if (e.kind == K_SPRITE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
+        else if (e.kind == K_ANIM) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.4f, 1));
             else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
             if (i == g_sel) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.24f, 0.36f, 0.56f, 1));
             if (ImGui::Selectable(l.c_str(), i == g_sel, 0, ImVec2(0, fs * 1.7f))) go = i;
@@ -1085,6 +1092,11 @@ void assets_open(const std::string& appDir) {
         if (getenv("MS_STUDIO_ZASOBY_PAL")) g_pal256 = true;  /* 256-color palette sheets */
         if (getenv("MS_STUDIO_ZASOBY_EXPORT")) { if (getenv("MS_STUDIO_ZASOBY_SEL")) export_shown(); else export_folder(); }
     }
+    if (const char* a = getenv("MS_STUDIO_ANIM")) {          /* the animation editor at the start (screenshots) */
+        static bool once; std::string why;
+        if (!once && !anim_edit_open(g_ren, g_appDir + "/" + a, &why)) g_status = why;
+        once = true;
+    }
 }
 
 void assets_pad(int dx, int dy) {
@@ -1094,6 +1106,7 @@ void assets_pad(int dx, int dy) {
 }
 
 bool assets_ui() {
+    if (anim_edit_active()) { if (!anim_edit_ui()) list_place(); return true; }
     if (studio_compact()) return console_ui();
     bool open = true;
     sprite_tick();
@@ -1118,6 +1131,7 @@ bool assets_ui() {
         ImGui::PushID(i);
         if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         else if (e.kind == K_SPRITE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 1, 0.65f, 1));
+        else if (e.kind == K_ANIM) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.4f, 1));
         else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
         if (ImGui::Selectable(l.c_str(), i == g_sel, 0, ImVec2(0, fs * 1.5f)) && e.kind != K_OTHER) go = i;
         if (e.kind != K_IMAGE) ImGui::PopStyleColor();
@@ -1192,6 +1206,13 @@ bool assets_ui() {
             if (ImGui::Button("Wszystkie", ImVec2(hw, 0))) g_use.assign(g_use.size(), true);
             ImGui::SameLine();
             if (ImGui::Button("Zadna", ImVec2(hw, 0))) g_use.assign(g_use.size(), false);
+            std::string js = export_dir() + "/" + base_of(g_ents[g_sel].name) + ".json";
+            struct stat st;
+            ImGui::Spacing();
+            ImGui::BeginDisabled(stat(js.c_str(), &st) != 0 || g_job.on);
+            if (ImGui::Button("Edytuj animacje", ImVec2(-1, big))) { std::string why; if (!anim_edit_open(g_ren, js, &why)) g_status = why; }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("wyeksportowany %s (najpierw Eksportuj)", js.substr(g_appDir.size() + 1).c_str());
         } else {
             ImGui::BeginDisabled(!g_hasPoint);
             if (ImGui::Button("Bez punktu", ImVec2(-1, big))) g_hasPoint = false;

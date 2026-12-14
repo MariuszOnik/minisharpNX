@@ -324,8 +324,15 @@ Na konsoli niesprawdzone (nie wgrane).
    `Stwor.Update` woła na razie `Pokaz` (obiekty spoza mapy nie są w `skryptowe`).
    Dalej: reszta GUI FT (okna `gui/back`, przyciski `gui/btn`), PNG w archiwum, paczki Kenney. Opis pierwotny: Dokończyć import: `.spr` w przeglądarce (animacje, kierunki), reszta GUI FT (okna `gui/back`, przyciski `gui/btn` Up/Dn),
    PNG w archiwum, paczki Kenney.
-3. **Edytor animacji** (dla wszystkich zasobów, nie tylko FT): klatki, **linia czasu**, **zdarzenia przypięte do klatki jak w
-   Unity** (krok, strzał, dźwięk…), zapis w formacie neutralnym; test: animowany obiekt w TestSkryptow.
+3. **Edytor animacji ZROBIONE [x] (2026-12-14, prototyp PC)**: `gui/studio_anim.cpp`, tryb ekranu Zasoby – `.json` na
+   liście (pomarańczowe) albo „Edytuj animacje” przy sprajcie po eksporcie; `MS_STUDIO_ANIM=<ścieżka od appDir>` = start
+   w edytorze. Lewa: animacje (nazwa, pętla, skok); środek: podgląd (Graj/Pauza, krok po kroku, kierunek, zoom, punkt);
+   dół: linia czasu (szerokość = czas, znacznik zdarzenia nad krokiem, „od” = początek pętli); prawa: krok (klatka, czas,
+   „Ten czas wszystkim”, przesuń/powiel/usuń), zdarzenia (lista + własna nazwa, parametry liczbowe). Skróty: Spacja,
+   ←→ krok, ↑↓ animacja, E = dodaj zdarzenie, Ctrl+S/Z/Y. Zapis zmienia tylko „Animacje”. Na konsoli nie otwiera
+   (decyzja: na PC narzędzia). Test w grze [x]: „krok L” dodany na krok 4 StandWalk → dziennik `Pokaz` L, L, P.
+   Dalej: nowa animacja z zakresu klatek, kopiowanie zdarzeń między kierunkami/animacjami, oś czasu z przeciąganiem.
+   **Paleta 256 [x]**: opcja eksportu (median cut + k-means, PNG z paletą `lib_png_encode_indexed`), szpon 4,6 → 1,3 MB.
 4. Potem `lib/UI` (skórki z wyeksportowanych okien/przycisków) i okno ekwipunku.
 5. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,
    ~1,8 ms/klatkę na PC; potem może `.glb`) → kamera iso jak w mapie → 8 kierunków × klatki animacji → arkusz PNG + JSON
