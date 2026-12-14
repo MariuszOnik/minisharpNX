@@ -88,11 +88,12 @@ const std::vector<Item>& list_items(const std::string& dir) {
         if (ark && ram) {
             const JVal* an = jarr(j, "Animacje");
             a.kind = ram->a.size() > 1 || (an && !an->a.empty()) ? K_SPRITE : K_IMAGE;
+            std::set<std::string> dirsUsed;     /* foldery z arkuszami tego sprajtu */
             for (auto& s : ark->a) if (s.t == 2) {
                 std::string p = dir + "/" + s.s;
                 if (is_file(p)) a.files.push_back(p);
                 size_t sl = s.s.find('/');
-                if (sl == std::string::npos) hidden.insert(s.s); else hiddenDirs.insert(s.s.substr(0, sl));
+                if (sl == std::string::npos) hidden.insert(s.s); else dirsUsed.insert(s.s.substr(0, sl));
             }
             if (!ram->a.empty() && ram->a[0].t == 4) {
                 const JVal& r = ram->a[0];
@@ -100,18 +101,15 @@ const std::vector<Item>& list_items(const std::string& dir) {
                 if (ai < ark->a.size()) a.thumb = dir + "/" + ark->a[ai].s;
                 a.tx = (int)r.num("X", 0); a.ty = (int)r.num("Y", 0); a.tw = (int)r.num("W", 0); a.th = (int)r.num("H", 0);
             }
-            for (auto& g : files) {             /* <nazwa>.png, <nazwa>_N.png, <nazwa>.3d.json */
-                bool own = g == base + ".png" || g == base + ".3d.json";
-                if (!own && g.size() > base.size() + 5 && g.compare(0, base.size() + 1, base + "_") == 0 && ends_with(g, ".png")) {
-                    std::string mid = g.substr(base.size() + 1, g.size() - base.size() - 5);
-                    own = !mid.empty() && strspn(mid.c_str(), "0123456789") == mid.size();
-                }
-                if (own) { hidden.insert(g); a.files.push_back(dir + "/" + g); }
-            }
-            if (is_dir(dir + "/" + base)) hiddenDirs.insert(base);
-            for (auto& hd : hiddenDirs) if (hd == base || std::any_of(ark->a.begin(), ark->a.end(), [&](const JVal& s) { return s.s.compare(0, hd.size() + 1, hd + "/") == 0; })) {
+            /* tylko to, co zasób wskazuje (Maniek 2026-12-14): arkusze z "Arkusze" + <nazwa>.3d.json (ustawienia Studia 3D);
+             * inne pliki obok (np. stare <nazwa>_N.png) zostają osobnymi zasobami */
+            for (auto& g : files) if (g == base + ".3d.json") { hidden.insert(g); a.files.push_back(dir + "/" + g); }
+            /* folder z arkuszami chowamy tylko wtedy, gdy nie ma w nim nic poza arkuszami */
+            for (auto& hd : dirsUsed) {
                 std::vector<std::string> sub; add_tree(dir + "/" + hd, sub);
-                for (auto& p : sub) if (std::find(a.files.begin(), a.files.end(), p) == a.files.end()) a.files.push_back(p);
+                bool all = std::all_of(sub.begin(), sub.end(), [&](const std::string& p) {
+                    return std::find(a.files.begin(), a.files.end(), p) != a.files.end(); });
+                if (all) hiddenDirs.insert(hd);
             }
         } else if (obr && j->get("Kafel")) {
             a.kind = K_TILES;

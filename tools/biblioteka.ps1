@@ -38,13 +38,14 @@ function Kopiuj($z, $do) {           # plik albo folder; istniejacych plikow nie
         Write-Host "kopia: $do"
     }
 }
-function Zasob($folderZ, $nazwa, $folderDo) {   # <nazwa>.json + <nazwa>.png, <nazwa>_N.png, <nazwa>.3d.json, folder <nazwa>\
-    foreach ($e in Get-ChildItem -LiteralPath $folderZ) {
-        $n = $e.Name
-        if ($n -eq $nazwa -or $n -eq "$nazwa.json" -or $n -eq "$nazwa.3d.json" -or $n -eq "$nazwa.png" -or $n -match ('^' + [regex]::Escape($nazwa) + '_\d+\.png$')) {
-            Kopiuj $e.FullName (Join-Path $folderDo $n)
-        }
-    }
+function Zasob($folderZ, $nazwa, $folderDo) {   # <nazwa>.json + arkusze z jego "Arkusze" + <nazwa>.3d.json (nic wiecej)
+    $j = Join-Path $folderZ "$nazwa.json"
+    if (-not (Test-Path -LiteralPath $j)) { Write-Host "BRAK (pomijam): $j"; return }
+    Kopiuj $j (Join-Path $folderDo "$nazwa.json")
+    $d = [IO.File]::ReadAllText($j, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    foreach ($a in $d.Arkusze) { Kopiuj (Join-Path $folderZ $a) (Join-Path $folderDo $a) }
+    $u = Join-Path $folderZ "$nazwa.3d.json"
+    if (Test-Path -LiteralPath $u) { Kopiuj $u (Join-Path $folderDo "$nazwa.3d.json") }
 }
 
 foreach ($f in 'Grafika', 'Kafle', 'Animacje', 'Dzwieki', 'Modele', 'Prefaby') { Nowy-Folder (Join-Path $A $f) }

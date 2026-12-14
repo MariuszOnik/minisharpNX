@@ -40,7 +40,7 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   `Kenney/kenney_space-kit/…` → `Animacje/Kenney/space-kit`), `.3d.json` czytany stamtąd; serwer pisze tylko w prawdziwym
   `Assets/` (nie przez dowiązania do Kenney/FT, nie do projektów) – sprawdzone na próbnym folderze.
   Sprawdzone (próbny projekt w scratchpadzie, nie TestSkryptow): dodanie deathclaw = 24 pliki z dźwiękami, zmiana kopii
-  wykryta, suma pliku w Bibliotece bez zmian; po zmianie: deathclaw = 13 plików, bez dźwięków. Zmienne do zrzutów: `MS_STUDIO_PC_TAB`, `MS_STUDIO_PC_LIBDIR`,
+  wykryta, suma pliku w Bibliotece bez zmian; po zmianach: deathclaw = 7 plików (json + 6 arkuszy z `"Arkusze"`; stare `<nazwa>_N.png` nie należą do zasobu – Maniek: tylko to, co zasób wskazuje; skrypt Biblioteki też kopiuje tylko arkusze), bez dźwięków. Zmienne do zrzutów: `MS_STUDIO_PC_TAB`, `MS_STUDIO_PC_LIBDIR`,
   `MS_STUDIO_PC_PROJDIR`, `MS_STUDIO_PC_PICK`, `MS_STUDIO_PC_ADD` (opis w `pc_assets.cpp`). Przy dodawaniu do
   TestSkryptow zasoby, które już tam są i są takie same, dostają tylko wpis w `biblioteka.json` (nic się nie kopiuje).
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
