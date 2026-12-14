@@ -79,9 +79,14 @@ struct Obj {
     std::string script;                 /* "Skrypt": the class of the game that runs it; "" = a plain tile */
     std::vector<std::pair<std::string, std::string>> props;    /* "Wlasciwosci": texts for the script (nazwa, opis, cel...) */
     bool del = false;                   /* deleted (kept for undo; left out when saving) */
+    bool hide = false;                  /* hidden in the editor (Studio PC's Hierarchy), not saved; still blocks */
 };
-enum UndoKind { U_MOVE, U_ADD, U_DEL };
-struct Undo { int obj; float x, y, z; int kind = U_MOVE; int group = 0; };   /* group: undone together (a rectangle) */
+enum UndoKind { U_MOVE, U_ADD, U_DEL, U_PROPS };
+/* group: undone together (a rectangle); U_PROPS: the script and properties before a change */
+struct Undo {
+    int obj; float x, y, z; int kind = U_MOVE; int group = 0;
+    std::string script; std::vector<std::pair<std::string, std::string>> props;
+};
 /* the tile catalogue: categories from kategorie.json; a category's sheets are added to g_imgs when first needed */
 struct Cat { std::string name; int tiles = 0, sheets = 0; bool loaded = false; int img0 = -1, nimg = 0; };
 
@@ -99,6 +104,7 @@ std::vector<int> g_ofId;                /* the sorter's id -> object */
 JVal g_root;                            /* mapa.json as read: written back with new X, Y, Z */
 JVal g_meta;                            /* the map's iso.json as read: its sheets for the game (arkusz_N.png) made on save */
 std::vector<Undo> g_undo;
+std::vector<Undo> g_redo;               /* undone steps (Studio PC: Ponow); emptied by a new change */
 std::vector<int> g_order;               /* the last frame's drawing order (objects) */
 int g_sel = -1, g_view = V_SPRITES, g_step = S_SPRITE;
 int g_layer = 0;                        /* the layer shown on top */
@@ -242,6 +248,13 @@ void mlog(const char* fmt, ...) {
         fclose(f);
     }
 }
+/* Studio PC (map_pc_*): the editor in Unity-like panels */
+bool g_pc;                              /* opened by Studio PC: the scene's right-click menu, "Graj stad" */
+bool g_selChanged;                      /* the scene or the Hierarchy changed the selection (the Inspector follows) */
+bool g_hereMode;                        /* "Graj stad": the next click in the scene is where the player stands */
+bool g_playHere; float g_herePt[3];     /* the place picked; Studio takes it (map_pc_take_play_here) */
+bool g_hierScroll;                      /* the Hierarchy scrolls to the selected object */
+float g_ctxBx, g_ctxBy;                 /* the right click (base px), for its menu */
 int g_noTex, g_logFrames;               /* g_logFrames: frames after a load still written to the diary */                            /* sprites the last frame could not draw: their sheet has no texture */
 
 const Spr& spr_of(const Obj& o) { return g_imgs[o.img].spr[o.spr]; }
@@ -295,6 +308,7 @@ bool cut_away(const Obj& o, float wz) {
 }
 bool hidden(const Obj& o) {
     if (g_sel >= 0 && &o == &g_objs[g_sel]) return false;     /* the object in hand is always seen */
+    if (o.hide) return true;
     if (!g_showInvisible && spr_of(o).invisible) return true;
     static float wz; static int frame = -1;             /* once a frame, not for each of 17 000 objects */
     if (frame != ImGui::GetFrameCount()) { frame = ImGui::GetFrameCount(); wz = work_z(); }
@@ -316,7 +330,7 @@ void put_in_sorter(int i, bool moving) {
 void free_all() {
     g_gh.on = false;
     for (Img& i : g_imgs) if (i.tex) SDL_DestroyTexture(i.tex);
-    g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_order.clear();
+    g_imgs.clear(); g_objs.clear(); g_ofId.clear(); g_undo.clear(); g_redo.clear(); g_order.clear();
     g_zoneImg = -1;
     for (Cat& c : g_cats) { c.loaded = false; c.img0 = -1; c.nimg = 0; }   /* its sheets were in g_imgs */
     g_byName.clear(); g_pal.clear(); g_stash.clear(); g_vars.clear();
@@ -1837,12 +1851,43 @@ void undo_one() {
     if (g_undo.empty()) return;
     Undo u = g_undo.back(); g_undo.pop_back();
     Obj& o = g_objs[u.obj];
-    if (u.kind == U_ADD) { remove_obj(u.obj); return; }
-    if (u.kind == U_DEL) { o.del = false; put_in_sorter(u.obj, false); g_dirty = true; return; }
+    Undo r = u;                         /* the step for Ponow (redo) */
+    if (u.kind == U_ADD) { remove_obj(u.obj); g_redo.push_back(r); return; }
+    if (u.kind == U_DEL) { o.del = false; put_in_sorter(u.obj, false); g_dirty = true; g_redo.push_back(r); return; }
+    if (u.kind == U_PROPS) {
+        r.script = o.script; r.props = o.props;
+        o.script = u.script; o.props = u.props;
+        g_dirty = true; g_redo.push_back(r); return;
+    }
+    r.x = o.x; r.y = o.y; r.z = o.z;
     o.x = u.x; o.y = u.y; o.z = u.z;
     float b[6]; box_of(o, b);
     iso_move(g_iso, o.id, b[0], b[1], b[2]);
     g_dirty = true;
+    g_redo.push_back(r);
+}
+/* Ponow: the undone step again (and back on the undo list) */
+void redo_one() {
+    if (g_redo.empty()) return;
+    Undo r = g_redo.back(); g_redo.pop_back();
+    Obj& o = g_objs[r.obj];
+    Undo u = r;
+    if (r.kind == U_ADD) { o.del = false; put_in_sorter(r.obj, false); }
+    else if (r.kind == U_DEL) remove_obj(r.obj);
+    else if (r.kind == U_PROPS) { u.script = o.script; u.props = o.props; o.script = r.script; o.props = r.props; }
+    else {
+        u.x = o.x; u.y = o.y; u.z = o.z;
+        o.x = r.x; o.y = r.y; o.z = r.z;
+        float b[6]; box_of(o, b);
+        iso_move(g_iso, o.id, b[0], b[1], b[2]);
+    }
+    g_dirty = true;
+    g_undo.push_back(u);
+}
+void redo() {
+    if (g_redo.empty()) return;
+    int g = g_redo.back().group;
+    do redo_one(); while (g && !g_redo.empty() && g_redo.back().group == g);
 }
 
 /* ---------- where a character can stand (modules/iso/navi.c, FreeFT's NaviHeightmap) ---------- */
@@ -1917,7 +1962,7 @@ bool way_pick(float bx, float by, float out[3], int top = 1 << 30) {
 }
 /* "Start gracza": the character's middle under the finger, else a little beside it (it does not fit at a wall); with
    "Przekroj" on only what it shows - so also a floor under a roof */
-void start_tap(float bx, float by) {
+bool floor_point(float bx, float by, float p[3]) {
     int agent = g_naviAgent;
     g_naviAgent = 3;
     navi_update();
@@ -1926,13 +1971,17 @@ void start_tap(float bx, float by) {
     iso_to_screen(g_iso, 0, 0, 0, &ox, &oy); iso_to_screen(g_iso, 1.5f, 1.5f, 0, &mx, &my);
     bx -= mx - ox; by -= my - oy;
     int top = g_cut ? (int)std::floor(work_z() + g_cutH) : 1 << 30;
-    float p[3];
     bool ok = false;
     for (int r = 0; r <= 2 && !ok; r++)
         for (int k = 0; k < (r ? 8 : 1) && !ok; k++)
             ok = way_pick(bx + r * 12 * std::cos(k * 0.785398f), by + r * 6 * std::sin(k * 0.785398f), p, top);
-    if (!ok) { g_status = "tu postac nie stanie"; return; }
+    if (!ok) return false;
     for (int k = 0; k < 2; k++) p[k] = std::floor(p[k]);
+    return true;
+}
+void start_tap(float bx, float by) {
+    float p[3];
+    if (!floor_point(bx, by, p)) { g_status = "tu postac nie stanie"; return; }
     memcpy(g_start, p, sizeof p);
     g_hasStart = true; g_startMode = false; g_dirty = true;
     JVal j; j.t = 4;
@@ -2069,6 +2118,12 @@ void canvas(ImVec2 size) {
         own = false;
         if (!g_dragging && !g_touchPan) {
             if (g_startMode) start_tap((g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom);
+            else if (g_hereMode) {              /* Studio PC "Graj stad": the floor under the click */
+                float p[3];
+                if (floor_point((g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom, p)) {
+                    memcpy(g_herePt, p, sizeof p); g_playHere = true; g_hereMode = false; g_status.clear();
+                } else g_status = "tu postac nie stanie - kliknij podloge";
+            }
             else if (g_gh.on) {                 /* the tile in hand goes where the finger was */
                 float x, y;
                 iso_from_screen(g_iso, (g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom, g_base, &x, &y);
@@ -2076,8 +2131,28 @@ void canvas(ImVec2 size) {
                 ghost_at(x, y, b[2]);
                 g_blocker = -1;
             } else if (g_naviAgent > 0) way_tap((g_dragFrom.x - c.org.x) / c.zoom, (g_dragFrom.y - c.org.y) / c.zoom);
-            else { select(pick(c, g_dragFrom)); g_status.clear(); }
+            else { select(pick(c, g_dragFrom)); g_status.clear(); g_selChanged = g_hierScroll = true; }
         }
+    }
+    if (g_pc && hov && ImGui::IsMouseClicked(1)) {      /* Studio PC: the right button's menu at that place */
+        g_ctxBx = (io.MousePos.x - c.org.x) / c.zoom; g_ctxBy = (io.MousePos.y - c.org.y) / c.zoom;
+        int k = pick(c, io.MousePos);
+        if (k >= 0 && !g_gh.on) { select(k); g_selChanged = g_hierScroll = true; }
+        ImGui::OpenPopup("scena_menu");
+    }
+    if (ImGui::BeginPopup("scena_menu")) {
+        if (ImGui::MenuItem("▶ Graj stąd (gracz tutaj)")) {
+            float p[3];
+            if (floor_point(g_ctxBx, g_ctxBy, p)) { memcpy(g_herePt, p, sizeof p); g_playHere = true; }
+            else g_status = "tu postac nie stanie - kliknij podloge";
+        }
+        if (ImGui::MenuItem("Start gracza tutaj (zapisany w scenie)")) start_tap(g_ctxBx, g_ctxBy);
+        if (g_sel >= 0) {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Ukryj obiekt")) { int i = g_sel; select(-1); g_objs[i].hide = true; g_selChanged = true; }
+            if (ImGui::MenuItem("Usuń obiekt", "Delete")) { delete_sel(); g_selChanged = true; }
+        }
+        ImGui::EndPopup();
     }
     /* the sticks: left = move the view (speed by how far it is pushed), right up / down = zoom */
     {
@@ -2489,6 +2564,145 @@ void palette() {
     ImGui::EndChild();
 }
 
+/* the tile in hand: what it is, Postaw, the rectangle, variants (old Studio's strip and Studio PC's inspector) */
+void hand_panel(float big, float w2) {
+    auto Sel = [&](const char* l, bool on, float w) {
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+        bool r = ImGui::Button(l, ImVec2(w, big));
+        if (on) ImGui::PopStyleColor();
+        return r;
+    };
+    const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
+    float b[6]; ghost_box(b);
+    bool hit = collides(b) >= 0;
+    ImGui::PushTextWrapPos();
+    ImGui::TextColored(hit ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.4f, 1, 0.5f, 1), "W rece: %s", s.name.substr(s.name.find_last_of('/') + 1).c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Text("X %g  Y %g  Z %g", g_gh.x, g_gh.y, g_gh.z);
+    ImGui::PushStyleColor(ImGuiCol_Button, hit ? ImVec4(0.45f, 0.2f, 0.2f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
+    if (ImGui::Button(g_rect.on ? "Postaw prostokat" : "Postaw", ImVec2(-1, big))) ghost_put();
+    ImGui::PopStyleColor();
+    if (Sel(g_rect.on ? "Prostokat: anuluj" : "Prostokat od tu", g_rect.on, -1)) rect_toggle();
+    /* how the rectangle fills (seen at once, not only after "Prostokat od tu") */
+    if (tg_main() >= 0) {
+        char tt[64];
+        if (g_trans && g_rect.on) snprintf(tt, sizeof tt, "Przejscia: tak (%d)", g_transCells);
+        else snprintf(tt, sizeof tt, g_trans ? "Przejscia: tak" : "Przejscia: nie");
+        if (Sel(tt, g_trans, -1)) g_trans = !g_trans;
+    } else if (tg_rand() >= 0) {
+        int rg = tg_rand();
+        ImGui::TextDisabled("losowo z grupy (%d kafli)", (int)(g_tg[rg].clean.empty() ? g_tg[rg].dirty : g_tg[rg].clean).size());
+    } else if (g_gh.mode == 0) {
+        const Spr& s3 = g_imgs[g_gh.img].spr[g_gh.spr];
+        if (s3.var >= 0 || s3.rot >= 0) {   /* none -> turned -> all numbers -> none */
+            int vg = g_varMode == 2 ? s3.var : g_varMode == 1 ? s3.rot : -1;
+            char vt[64];
+            if (vg >= 0) snprintf(vt, sizeof vt, "Odmiany: %s (%d)", g_varMode == 1 ? "obroty" : "wszystkie", (int)g_vars[vg].size());
+            else snprintf(vt, sizeof vt, "Odmiany: %s", g_varMode == 0 ? "nie" : "brak");
+            if (Sel(vt, vg >= 0, -1)) g_varMode = (g_varMode + 1) % 3;
+        }
+    }
+    if (g_rect.on) {
+        rect_cells();
+        int hits = 0; for (const RectCell& rc : g_cells) hits += rc.hit;
+        const Spr& s2 = g_imgs[g_gh.img].spr[g_gh.spr];
+        int nx = (int)std::lround(std::fabs(g_gh.x - g_rect.ax) / std::max(0.01f, s2.sx)) + 1;
+        int ny = (int)std::lround(std::fabs(g_gh.y - g_rect.ay) / std::max(0.01f, s2.sy)) + 1;
+        ImGui::Text("%d x %d = %d", std::min(nx, RECT_MAX), std::min(ny, RECT_MAX), (int)g_cells.size());
+        if (hits) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "koliduje %d (pominie)", hits);
+        if (nx > RECT_MAX || ny > RECT_MAX) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "najwyzej %d x %d", RECT_MAX, RECT_MAX);
+    }
+    if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);
+    ImGui::SameLine();
+    if (ImGui::Button("Z +", ImVec2(w2, big))) ghost_move(2, 1);
+    if (Sel(g_gravity ? "Grawitacja: tak" : "Grawitacja: nie", !g_gravity, -1)) g_gravity = !g_gravity;
+    if (ImGui::Button("Anuluj (odloz)", ImVec2(-1, big))) { g_gh.on = false; g_status.clear(); }
+}
+/* the selected object: place, box, script, properties, moving (old Studio's strip and Studio PC's inspector) */
+void sel_panel(float big, float w2) {
+    auto Sel = [&](const char* l, bool on, float w) {
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+        bool r = ImGui::Button(l, ImVec2(w, big));
+        if (on) ImGui::PopStyleColor();
+        return r;
+    };
+    const Obj& o = g_objs[g_sel];
+    const Spr& s = spr_of(o);
+    std::string sn = s.name.empty() ? g_imgs[o.img].file : s.name.substr(s.name.find_last_of('/') + 1);
+    ImGui::PushTextWrapPos();
+    ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "%s", sn.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
+    ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
+    if (is_zone(o)) {                   /* the size: width (X), depth (Y), height (Z) */
+        const char* nm[3] = { "Szer. X", "Dl. Y", "Wys. Z" };
+        for (int ax = 0; ax < 3; ax++) {   /* step: the "Krok" setting (Sprajt: 6 sideways, 1 up) */
+            float st = g_step != S_SPRITE ? STEPS[g_stepIdx] : ax == 2 ? 1 : GRID;
+            ImGui::PushID(ax);
+            ImGui::Text("%s %g  (krok %g)", nm[ax], ax == 0 ? s.sx : ax == 1 ? s.sy : s.sz, st);
+            if (ImGui::Button("-", ImVec2(w2, big))) zone_size(ax, -st);
+            ImGui::SameLine();
+            if (ImGui::Button("+", ImVec2(w2, big))) zone_size(ax, st);
+            ImGui::PopID();
+        }
+    }
+    /* the object's script */
+    if (Sel(((o.script.empty() ? std::string("Skrypt: brak") : "Skrypt: " + o.script) + (g_pickScript ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickScript, -1)) {
+        g_pickScript = !g_pickScript; g_newScript = false; g_scriptErr.clear();
+    }
+    if (g_pickScript) {
+        ImGui::Indent(16);
+        std::string pick = o.script;
+        if (Sel("(brak)", o.script.empty(), -1)) pick = "";
+        for (const char* n : READY_SCRIPTS) if (Sel((std::string(n) + " (gotowy)").c_str(), o.script == n, -1)) pick = n;
+        for (const std::string& n : map_scripts()) if (!script_global(n) && Sel((n + "##skr").c_str(), o.script == n, -1)) pick = n;
+        if (pick != o.script) { set_script(pick); g_pickScript = false; }
+        else if (!g_newScript && ImGui::Button("+ Nowy skrypt", ImVec2(-1, big))) {
+            g_scriptErr.clear();
+            if (g_askText) { char t[48] = ""; if (g_askText("Nazwa nowego skryptu", t, sizeof t) && script_new(t)) g_pickScript = false; }
+            else { g_newScript = true; g_scriptName[0] = 0; }
+        }
+        if (g_newScript) {
+            ImGui::TextUnformatted("Nazwa nowego skryptu:");
+            ImGui::SetNextItemWidth(-1);
+            bool enter = ImGui::InputText("##skrypt", g_scriptName, sizeof g_scriptName, ImGuiInputTextFlags_EnterReturnsTrue);
+            if ((ImGui::Button("Utworz##skr", ImVec2(-1, big)) || enter) && script_new(g_scriptName)) g_pickScript = g_newScript = false;
+            if (ImGui::Button("Anuluj##skr", ImVec2(-1, big))) { g_newScript = false; g_scriptErr.clear(); }
+        }
+        if (!g_scriptErr.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.45f, 1));
+            ImGui::TextWrapped("%s", g_scriptErr.c_str());
+            ImGui::PopStyleColor();
+        }
+        ImGui::Unindent(16);
+    }
+    if (!o.script.empty() && exists(script_path(o.script)) && ImGui::Button("Edytuj kod", ImVec2(-1, big))) g_codeReq = script_path(o.script);
+    props_ui(big, w2);
+    ImGui::Separator();
+    if (!g_allLayers && layer_of(o) > g_layer)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
+        ImGui::TextWrapped("na schowanej warstwie: po odznaczeniu zniknie (+ przy Warstwa pokaze)");
+        ImGui::PopStyleColor();
+    }
+    if (ImGui::Button("Z -", ImVec2(w2, big))) move_sel(2, -1);
+    ImGui::SameLine();
+    if (ImGui::Button("Z +", ImVec2(w2, big))) move_sel(2, 1);
+    if (g_freeMove) {
+        float b[6]; box_of(o, b);
+        if (collides(b, g_sel) >= 0) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
+            ImGui::TextWrapped("koliduje: po odznaczeniu wroci na miejsce");
+            ImGui::PopStyleColor();
+        }
+    }
+    if (Sel(g_freeMove ? "Przesuw: swobodny" : "Przesuw: z blokada", g_freeMove, -1)) g_freeMove = !g_freeMove;
+    if (Sel(g_gravity ? "Grawitacja: tak" : "Grawitacja: nie", !g_gravity, -1)) g_gravity = !g_gravity;
+    if (ImGui::Button("Odznacz", ImVec2(w2, big))) select(-1);
+    ImGui::SameLine();
+    if (ImGui::Button("Usun", ImVec2(w2, big))) delete_sel();
+}
+
 } // namespace
 
 void map_editor_init(SDL_Renderer* ren) {
@@ -2675,128 +2889,10 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     }
     /* first what is in hand or selected (on the console the bottom of the strip is out of sight) */
     if (g_gh.on) {
-        const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
-        float b[6]; ghost_box(b);
-        bool hit = collides(b) >= 0;
-        ImGui::PushTextWrapPos();
-        ImGui::TextColored(hit ? ImVec4(1, 0.4f, 0.4f, 1) : ImVec4(0.4f, 1, 0.5f, 1), "W rece: %s", s.name.substr(s.name.find_last_of('/') + 1).c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::Text("X %g  Y %g  Z %g", g_gh.x, g_gh.y, g_gh.z);
-        ImGui::PushStyleColor(ImGuiCol_Button, hit ? ImVec4(0.45f, 0.2f, 0.2f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
-        if (ImGui::Button(g_rect.on ? "Postaw prostokat" : "Postaw", ImVec2(-1, big))) ghost_put();
-        ImGui::PopStyleColor();
-        if (Sel(g_rect.on ? "Prostokat: anuluj" : "Prostokat od tu", g_rect.on, -1)) rect_toggle();
-        /* how the rectangle fills (seen at once, not only after "Prostokat od tu") */
-        if (tg_main() >= 0) {
-            char tt[64];
-            if (g_trans && g_rect.on) snprintf(tt, sizeof tt, "Przejscia: tak (%d)", g_transCells);
-            else snprintf(tt, sizeof tt, g_trans ? "Przejscia: tak" : "Przejscia: nie");
-            if (Sel(tt, g_trans, -1)) g_trans = !g_trans;
-        } else if (tg_rand() >= 0) {
-            int rg = tg_rand();
-            ImGui::TextDisabled("losowo z grupy (%d kafli)", (int)(g_tg[rg].clean.empty() ? g_tg[rg].dirty : g_tg[rg].clean).size());
-        } else if (g_gh.mode == 0) {
-            const Spr& s3 = g_imgs[g_gh.img].spr[g_gh.spr];
-            if (s3.var >= 0 || s3.rot >= 0) {   /* none -> turned -> all numbers -> none */
-                int vg = g_varMode == 2 ? s3.var : g_varMode == 1 ? s3.rot : -1;
-                char vt[64];
-                if (vg >= 0) snprintf(vt, sizeof vt, "Odmiany: %s (%d)", g_varMode == 1 ? "obroty" : "wszystkie", (int)g_vars[vg].size());
-                else snprintf(vt, sizeof vt, "Odmiany: %s", g_varMode == 0 ? "nie" : "brak");
-                if (Sel(vt, vg >= 0, -1)) g_varMode = (g_varMode + 1) % 3;
-            }
-        }
-        if (g_rect.on) {
-            rect_cells();
-            int hits = 0; for (const RectCell& rc : g_cells) hits += rc.hit;
-            const Spr& s2 = g_imgs[g_gh.img].spr[g_gh.spr];
-            int nx = (int)std::lround(std::fabs(g_gh.x - g_rect.ax) / std::max(0.01f, s2.sx)) + 1;
-            int ny = (int)std::lround(std::fabs(g_gh.y - g_rect.ay) / std::max(0.01f, s2.sy)) + 1;
-            ImGui::Text("%d x %d = %d", std::min(nx, RECT_MAX), std::min(ny, RECT_MAX), (int)g_cells.size());
-            if (hits) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "koliduje %d (pominie)", hits);
-            if (nx > RECT_MAX || ny > RECT_MAX) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "najwyzej %d x %d", RECT_MAX, RECT_MAX);
-        }
-        if (ImGui::Button("Z -", ImVec2(w2, big))) ghost_move(2, -1);
-        ImGui::SameLine();
-        if (ImGui::Button("Z +", ImVec2(w2, big))) ghost_move(2, 1);
-        if (Sel(g_gravity ? "Grawitacja: tak" : "Grawitacja: nie", !g_gravity, -1)) g_gravity = !g_gravity;
-        if (ImGui::Button("Anuluj (odloz)", ImVec2(-1, big))) { g_gh.on = false; g_status.clear(); }
+        hand_panel(big, w2);
         ImGui::Separator();
     } else if (g_sel >= 0) {
-        const Obj& o = g_objs[g_sel];
-        const Spr& s = spr_of(o);
-        std::string sn = s.name.empty() ? g_imgs[o.img].file : s.name.substr(s.name.find_last_of('/') + 1);
-        ImGui::PushTextWrapPos();
-        ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "%s", sn.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
-        ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
-        if (is_zone(o)) {                   /* the size: width (X), depth (Y), height (Z) */
-            const char* nm[3] = { "Szer. X", "Dl. Y", "Wys. Z" };
-            for (int ax = 0; ax < 3; ax++) {   /* step: the "Krok" setting (Sprajt: 6 sideways, 1 up) */
-                float st = g_step != S_SPRITE ? STEPS[g_stepIdx] : ax == 2 ? 1 : GRID;
-                ImGui::PushID(ax);
-                ImGui::Text("%s %g  (krok %g)", nm[ax], ax == 0 ? s.sx : ax == 1 ? s.sy : s.sz, st);
-                if (ImGui::Button("-", ImVec2(w2, big))) zone_size(ax, -st);
-                ImGui::SameLine();
-                if (ImGui::Button("+", ImVec2(w2, big))) zone_size(ax, st);
-                ImGui::PopID();
-            }
-        }
-        /* the object's script */
-        if (Sel(((o.script.empty() ? std::string("Skrypt: brak") : "Skrypt: " + o.script) + (g_pickScript ? "  \xe2\x96\xb2" : "  \xe2\x96\xbc")).c_str(), g_pickScript, -1)) {
-            g_pickScript = !g_pickScript; g_newScript = false; g_scriptErr.clear();
-        }
-        if (g_pickScript) {
-            ImGui::Indent(16);
-            std::string pick = o.script;
-            if (Sel("(brak)", o.script.empty(), -1)) pick = "";
-            for (const char* n : READY_SCRIPTS) if (Sel((std::string(n) + " (gotowy)").c_str(), o.script == n, -1)) pick = n;
-            for (const std::string& n : map_scripts()) if (!script_global(n) && Sel((n + "##skr").c_str(), o.script == n, -1)) pick = n;
-            if (pick != o.script) { set_script(pick); g_pickScript = false; }
-            else if (!g_newScript && ImGui::Button("+ Nowy skrypt", ImVec2(-1, big))) {
-                g_scriptErr.clear();
-                if (g_askText) { char t[48] = ""; if (g_askText("Nazwa nowego skryptu", t, sizeof t) && script_new(t)) g_pickScript = false; }
-                else { g_newScript = true; g_scriptName[0] = 0; }
-            }
-            if (g_newScript) {
-                ImGui::TextUnformatted("Nazwa nowego skryptu:");
-                ImGui::SetNextItemWidth(-1);
-                bool enter = ImGui::InputText("##skrypt", g_scriptName, sizeof g_scriptName, ImGuiInputTextFlags_EnterReturnsTrue);
-                if ((ImGui::Button("Utworz##skr", ImVec2(-1, big)) || enter) && script_new(g_scriptName)) g_pickScript = g_newScript = false;
-                if (ImGui::Button("Anuluj##skr", ImVec2(-1, big))) { g_newScript = false; g_scriptErr.clear(); }
-            }
-            if (!g_scriptErr.empty()) {
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.45f, 1));
-                ImGui::TextWrapped("%s", g_scriptErr.c_str());
-                ImGui::PopStyleColor();
-            }
-            ImGui::Unindent(16);
-        }
-        if (!o.script.empty() && exists(script_path(o.script)) && ImGui::Button("Edytuj kod", ImVec2(-1, big))) g_codeReq = script_path(o.script);
-        props_ui(big, w2);
-        ImGui::Separator();
-        if (!g_allLayers && layer_of(o) > g_layer)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
-            ImGui::TextWrapped("na schowanej warstwie: po odznaczeniu zniknie (+ przy Warstwa pokaze)");
-            ImGui::PopStyleColor();
-        }
-        if (ImGui::Button("Z -", ImVec2(w2, big))) move_sel(2, -1);
-        ImGui::SameLine();
-        if (ImGui::Button("Z +", ImVec2(w2, big))) move_sel(2, 1);
-        if (g_freeMove) {
-            float b[6]; box_of(o, b);
-            if (collides(b, g_sel) >= 0) {
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.4f, 0.4f, 1));
-                ImGui::TextWrapped("koliduje: po odznaczeniu wroci na miejsce");
-                ImGui::PopStyleColor();
-            }
-        }
-        if (Sel(g_freeMove ? "Przesuw: swobodny" : "Przesuw: z blokada", g_freeMove, -1)) g_freeMove = !g_freeMove;
-        if (Sel(g_gravity ? "Grawitacja: tak" : "Grawitacja: nie", !g_gravity, -1)) g_gravity = !g_gravity;
-        if (ImGui::Button("Odznacz", ImVec2(w2, big))) select(-1);
-        ImGui::SameLine();
-        if (ImGui::Button("Usun", ImVec2(w2, big))) delete_sel();
+        sel_panel(big, w2);
         ImGui::Separator();
     } else {
         ImGui::TextWrapped("Stuknij obiekt, zeby go zaznaczyc, albo kafel w palecie. Przeciagnij = przesun widok.");
@@ -2861,4 +2957,334 @@ bool map_editor_ui(int (*askText)(const char*, char*, int)) {
     ImGui::EndChild();
     if (!open) select(-1);
     return open;
+}
+
+/* ---------- Studio PC (PLAN-STUDIO krok 3): the same editor cut into panels like Unity's ----------
+   Scene = canvas + palette (map_pc_scene), a context toolbar over it (map_pc_tools), Hierarchy = the objects of the
+   scene (map_pc_hierarchy), Inspector = the tile in hand / the selected object (map_pc_inspector) or, with nothing
+   selected, the scene itself (map_pc_scene_inspector). Undo / redo for moves, adding, deleting, script and properties. */
+namespace {
+size_t g_undoSeen;                      /* the undo list's length last frame: longer = a new change, the redo list goes */
+int g_selSeen = -2;
+char g_hierFind[64];
+bool g_hierNamed;
+
+void center_on(int i) {
+    float b[6]; box_of(g_objs[i], b);
+    iso_to_screen(g_iso, b[0] + b[3] * 0.5f, b[1] + b[4] * 0.5f, b[2] + b[5] * 0.5f, &g_panX, &g_panY);
+}
+void pc_redo() { redo(); g_undoSeen = g_undo.size(); }
+void pc_tick() {
+    if (g_undo.size() > g_undoSeen) g_redo.clear();
+    g_undoSeen = g_undo.size();
+    int cur = g_gh.on ? -3 : g_sel;
+    if (cur != g_selSeen) { g_selSeen = cur; g_selChanged = g_hierScroll = true; }
+}
+void pc_keys() {
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput) return;
+    if (io.KeyCtrl) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Z)) { if (io.KeyShift) pc_redo(); else undo(); }
+        if (ImGui::IsKeyPressed(ImGuiKey_Y)) pc_redo();
+        if (ImGui::IsKeyPressed(ImGuiKey_S)) save();
+        return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) map_editor_pad(-1, 0);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) map_editor_pad(1, 0);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) map_editor_pad(0, -1);
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) map_editor_pad(0, 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) move_sel(2, 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) move_sel(2, -1);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (g_hereMode) { g_hereMode = false; g_status.clear(); }
+        else if (g_startMode) g_startMode = false;
+        else if (g_gh.on) { g_gh.on = false; g_status.clear(); }
+        else select(-1);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) ghost_put();
+    if (ImGui::IsKeyPressed(ImGuiKey_R, false) && g_gh.on) rect_toggle();
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) delete_sel();
+    if (ImGui::IsKeyPressed(ImGuiKey_F, false) && g_sel >= 0) center_on(g_sel);
+}
+bool tog(const char* l, bool on) {
+    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+    bool r = ImGui::Button(l);
+    if (on) ImGui::PopStyleColor();
+    return r;
+}
+std::string obj_label(const Obj& o) {
+    std::string n = prop_of(o, "nazwa");
+    std::string k = is_zone(o) ? std::string("Strefa") : short_name(o);
+    return n.empty() ? k : n + "  (" + k + ")";
+}
+} // namespace
+
+void map_pc_open(const std::string& mapDir, const std::string& appDir) {
+    g_pc = true;
+    if (g_appDir != appDir || g_cats.empty()) { g_appDir = appDir; read_categories(); }
+    choose_project(project_of(mapDir));
+    g_pickMap = g_pickCat = g_askPlay = false;
+    g_hereMode = g_playHere = false;
+    g_hierFind[0] = 0;
+    if (mapDir.empty() || !exists(mapDir + "/mapa.json")) {
+        free_all(); g_dir.clear(); g_root = JVal();
+        g_status = mapDir.empty() ? "projekt nie ma scen (mapy/<nazwa>/mapa.json)" : "brak " + mapDir + "/mapa.json";
+        return;
+    }
+    load(mapDir);
+    g_undoSeen = 0; g_selSeen = -2;
+    if (getenv("MS_STUDIO_MAP_SEL")) {          /* zrzuty: the object nearest the middle, something standing */
+        int best = -1; float bd = 1e30f;
+        for (size_t i = 0; i < g_objs.size(); i++) {
+            const Obj& o = g_objs[i];
+            if (o.del || hidden(o) || spr_of(o).sz < 4) continue;
+            float sx, sy; iso_to_screen(g_iso, o.x, o.y, o.z, &sx, &sy);
+            float d = (sx - g_panX) * (sx - g_panX) + (sy - g_panY) * (sy - g_panY);
+            if (d < bd) { bd = d; best = (int)i; }
+        }
+        select(best);
+    }
+}
+void map_pc_close() { free_all(); g_dir.clear(); g_root = JVal(); g_hereMode = g_playHere = false; }
+bool map_pc_loaded() { return g_root.t == 4; }
+std::string map_pc_dir() { return g_root.t == 4 ? g_dir : std::string(); }
+bool map_pc_dirty() { return g_root.t == 4 && g_dirty; }
+bool map_pc_save() { if (g_root.t != 4) return false; save(); return !g_dirty; }
+const std::string& map_pc_status() { return g_status; }
+bool map_pc_take_select() { bool r = g_selChanged; g_selChanged = false; return r; }
+bool map_pc_selected() { return g_root.t == 4 && (g_gh.on || g_sel >= 0); }
+
+void map_pc_here_mode(bool on) {
+    g_hereMode = on && g_root.t == 4;
+    if (g_hereMode) { g_gh.on = false; g_startMode = false; g_status = "Graj stąd: kliknij podłogę, na której ma stanąć gracz (Esc = anuluj)"; }
+}
+bool map_pc_here_mode_on() { return g_hereMode; }
+bool map_pc_take_play_here(float p[3]) {
+    if (!g_playHere) return false;
+    memcpy(p, g_herePt, sizeof g_herePt);
+    g_playHere = false;
+    return true;
+}
+/* the game's files for this scene (Skrypty.cs, uses.txt, start.json - as the old editor's Graj); here = the player's
+   place for "Graj stad" (the scene's own start is not changed) */
+bool map_pc_play_prepare(const float* here) {
+    if (g_root.t != 4) return false;
+    bool had = g_hasStart; float st[3]; memcpy(st, g_start, sizeof st);
+    if (here) { g_hasStart = true; memcpy(g_start, here, sizeof g_start); }
+    play_prepare();
+    g_hasStart = had; memcpy(g_start, st, sizeof st);
+    g_playReq.clear();
+    return true;
+}
+
+void map_pc_scene(bool keys) {
+    pc_tick();
+    if (keys) pc_keys();
+    if (g_root.t != 4) { ImGui::TextDisabled("%s", g_status.c_str()); return; }
+    if (g_pickCat) {
+        if (ImGui::Button("◂ wróć do sceny")) g_pickCat = false;
+        category_list();
+        return;
+    }
+    ImVec2 v = ImGui::GetContentRegionAvail(), a = ImGui::GetCursorScreenPos();
+    canvas(ImVec2(v.x, std::max(100.0f, v.y - palette_height() - ImGui::GetStyle().ItemSpacing.y)));
+    if (g_hereMode || g_startMode) {
+        const char* t = g_hereMode ? "Graj stąd: kliknij podłogę, na której ma stanąć gracz   (Esc = anuluj)"
+                                   : "Start gracza: kliknij podłogę   (Esc = anuluj)";
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 ts = ImGui::CalcTextSize(t);
+        dl->AddRectFilled(ImVec2(a.x + 8, a.y + 8), ImVec2(a.x + ts.x + 24, a.y + ts.y + 20), IM_COL32(30, 110, 50, 235), 4);
+        dl->AddText(ImVec2(a.x + 16, a.y + 14), IM_COL32(255, 255, 255, 255), t);
+    }
+    palette();
+}
+
+void map_pc_tools() {
+    if (g_root.t != 4) return;
+    ImGui::AlignTextToFramePadding();
+    /* what can be done now: the tile in hand / the selected object / nothing (inserting) */
+    if (g_gh.on) {
+        ImGui::TextColored(ImVec4(0.4f, 1, 0.5f, 1), "W ręce:");
+        ImGui::SameLine();
+        if (ImGui::Button(g_rect.on ? "Postaw prostokąt" : "Postaw")) ghost_put();
+        ImGui::SameLine();
+        if (tog(g_rect.on ? "Prostokąt: anuluj" : "Prostokąt od tu", g_rect.on)) rect_toggle();
+        ImGui::SameLine();
+        if (ImGui::Button("Z −")) ghost_move(2, -1);
+        ImGui::SameLine();
+        if (ImGui::Button("Z +")) ghost_move(2, 1);
+        ImGui::SameLine();
+        if (ImGui::Button("Odłóż")) { g_gh.on = false; g_status.clear(); }
+    } else if (g_sel >= 0) {
+        const Obj& o = g_objs[g_sel];
+        ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "Zaznaczony:");
+        ImGui::SameLine();
+        if (ImGui::Button("Z −")) move_sel(2, -1);
+        ImGui::SameLine();
+        if (ImGui::Button("Z +")) move_sel(2, 1);
+        ImGui::SameLine();
+        if (ImGui::Button("Usuń")) delete_sel();
+        if (!o.script.empty() && exists(script_path(o.script))) {
+            ImGui::SameLine();
+            if (ImGui::Button("Edytuj skrypt")) g_codeReq = script_path(o.script);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Odznacz")) select(-1);
+    } else {
+        ImGui::TextDisabled("Wstawianie: kafel z palety pod sceną");
+    }
+    ImGui::SameLine(0, 24);
+    ImGui::BeginDisabled(g_undo.empty());
+    if (ImGui::Button(("Cofnij (" + std::to_string(g_undo.size()) + ")###cofnij").c_str())) undo();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Ctrl+Z");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_redo.empty());
+    if (ImGui::Button(("Ponów (" + std::to_string(g_redo.size()) + ")###ponow").c_str())) pc_redo();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Ctrl+Y albo Ctrl+Shift+Z");
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, g_dirty ? ImVec4(0.16f, 0.45f, 0.22f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    if (ImGui::Button(g_dirty ? "Zapisz scenę *###zapisz" : "Zapisz scenę###zapisz")) save();
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl+S; poprzednia wersja zostaje w mapa.json.bak");
+
+    /* the view and the rules of moving */
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Widok");
+    ImGui::SameLine(); if (tog("Sprajty", g_view == V_SPRITES)) g_view = V_SPRITES;
+    ImGui::SameLine(0, 2); if (tog("Pudła", g_view == V_BOXES)) g_view = V_BOXES;
+    ImGui::SameLine(0, 2); if (tog("Oba", g_view == V_BOTH)) g_view = V_BOTH;
+    ImGui::SameLine(0, 16);
+    ImGui::TextDisabled("Krok");
+    ImGui::SameLine(); if (tog("Sprajt", g_step == S_SPRITE)) g_step = S_SPRITE;
+    int nSteps = (int)(sizeof STEPS / sizeof STEPS[0]);
+    ImGui::SameLine(0, 2); if (ImGui::Button("−##krok")) { g_step = S_ONE; g_stepIdx = std::max(0, g_stepIdx - 1); }
+    char sv[16]; snprintf(sv, sizeof sv, "%g##krokw", STEPS[g_stepIdx]);
+    ImGui::SameLine(0, 2); if (tog(sv, g_step != S_SPRITE)) g_step = S_ONE;
+    ImGui::SameLine(0, 2); if (ImGui::Button("+##krok")) { g_step = S_ONE; g_stepIdx = std::min(nSteps - 1, g_stepIdx + 1); }
+    ImGui::SameLine(0, 16); if (tog("Kolizja", g_collide)) g_collide = !g_collide;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("pudełka nie wchodzą w siebie przy przesuwaniu");
+    ImGui::SameLine(0, 2); if (tog("Grawitacja", g_gravity)) g_gravity = !g_gravity;
+    ImGui::SameLine(0, 2); if (tog("Przesuw swobodny", g_freeMove)) g_freeMove = !g_freeMove;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("przez sąsiadów; puszczony w kolizji wraca na miejsce");
+    ImGui::SameLine(0, 16); if (tog("Przekrój", g_cut)) g_cut = !g_cut;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("chowa to, co zaczyna się wyżej niż %g nad wysokością pracy (dachy, piętra)", g_cutH);
+    ImGui::SameLine(0, 2); if (tog("Niewidzialne", g_showInvisible)) { g_showInvisible = !g_showInvisible; select(-1); }
+    char nt[48];
+    if (g_naviAgent) snprintf(nt, sizeof nt, "Chodzenie: postać %d###chodz", g_naviAgent); else snprintf(nt, sizeof nt, "Chodzenie###chodz");
+    ImGui::SameLine(0, 2);
+    if (tog(nt, g_naviAgent > 0)) g_naviAgent = g_naviAgent == 0 ? 3 : g_naviAgent == 3 ? 4 : g_naviAgent == 4 ? 7 : g_naviAgent == 7 ? 2 : 0;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("gdzie postać danej wielkości stanie (klikaj: 3, 4, 7, 2, wył.)");
+    if (!g_status.empty()) {
+        ImGui::SameLine(0, 16);
+        bool bad = ImGui::GetTime() < g_blockedUntil + 1.5;
+        if (bad) ImGui::TextColored(ImVec4(1, 0.45f, 0.45f, 1), "%s", g_status.c_str());
+        else ImGui::TextDisabled("%s", g_status.c_str());
+    }
+}
+
+void map_pc_hierarchy() {
+    if (g_root.t != 4) { ImGui::TextDisabled("(brak otwartej sceny)"); return; }
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##szukaj", "szukaj: nazwa, skrypt, kafel", g_hierFind, sizeof g_hierFind);
+    ImGui::Checkbox("tylko nazwane / ze skryptem", &g_hierNamed);
+    std::string f = lower(g_hierFind);
+    std::vector<int> rows;
+    int hid = 0, all = 0;
+    for (size_t i = 0; i < g_objs.size(); i++) {
+        const Obj& o = g_objs[i];
+        if (o.del) continue;
+        all++;
+        if (o.hide) hid++;
+        if (g_hierNamed && o.script.empty() && prop_of(o, "nazwa").empty() && !is_zone(o)) continue;
+        if (!f.empty() && lower(obj_label(o) + " " + o.script).find(f) == std::string::npos) continue;
+        rows.push_back((int)i);
+    }
+    ImGui::TextDisabled("%d z %d obiektów", (int)rows.size(), all);
+    if (hid) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1, 0.75f, 0.3f, 1), "ukryte: %d", hid);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("pokaż")) for (Obj& o : g_objs) o.hide = false;
+    }
+    ImGui::BeginChild("##obiekty", ImVec2(0, 0));
+    int selRow = -1;
+    for (size_t r = 0; r < rows.size(); r++) if (rows[r] == g_sel) selRow = (int)r;
+    ImGuiListClipper clip;
+    clip.Begin((int)rows.size());
+    if (g_hierScroll && selRow >= 0) clip.IncludeItemByIndex(selRow);
+    while (clip.Step())
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; r++) {
+            int i = rows[r];
+            Obj& o = g_objs[i];
+            ImGui::PushID(i);
+            if (ImGui::SmallButton(o.hide ? "○" : "●")) { o.hide = !o.hide; if (o.hide && g_sel == i) select(-1); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(o.hide ? "ukryty w edytorze: kliknij, żeby pokazać" : "ukryj w edytorze (gra i zapis bez zmian)");
+            ImGui::SameLine();
+            if (o.hide) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            std::string l = obj_label(o);
+            if (ImGui::Selectable(l.c_str(), g_sel == i, ImGuiSelectableFlags_AllowDoubleClick)) {
+                g_gh.on = false; g_hereMode = false;
+                select(i); g_selChanged = true;
+                if (ImGui::IsMouseDoubleClicked(0)) center_on(i);
+            }
+            if (o.hide) ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("X %g  Y %g  Z %g\nklik = zaznacz, dwuklik = pokaż w scenie (w scenie: F)", o.x, o.y, o.z);
+            if (!o.script.empty()) {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", o.script.c_str());
+            }
+            if (g_hierScroll && i == g_sel) ImGui::SetScrollHereY(0.5f);
+            ImGui::PopID();
+        }
+    clip.End();
+    g_hierScroll = false;
+    ImGui::EndChild();
+}
+
+bool map_pc_inspector() {
+    if (g_root.t != 4) return false;
+    float big = ImGui::GetFrameHeight() * 1.15f, w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    if (g_gh.on) { ImGui::TextDisabled("Kafel w ręce (z palety)"); hand_panel(big, w2); return true; }
+    if (g_sel < 0) return false;
+    int i = g_sel;
+    std::string script = g_objs[i].script;
+    auto props = g_objs[i].props;
+    ImGui::TextDisabled("Obiekt sceny");
+    sel_panel(big, w2);
+    const Obj& o = g_objs[i];             /* a change of the script or a property: one undo step */
+    if (!o.del && (o.script != script || o.props != props)) {
+        Undo u; u.obj = i; u.x = o.x; u.y = o.y; u.z = o.z; u.kind = U_PROPS; u.script = script; u.props = props;
+        g_undo.push_back(u);
+    }
+    return true;
+}
+
+void map_pc_scene_inspector() {
+    if (g_root.t != 4) { ImGui::TextWrapped("%s", g_status.c_str()); return; }
+    float big = ImGui::GetFrameHeight() * 1.15f, w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    int n = 0; for (const Obj& o : g_objs) n += !o.del;
+    ImGui::Text("Scena: %s%s", g_dir.substr(g_dir.find_last_of('/') + 1).c_str(), g_dirty ? "  *" : "");
+    ImGui::TextDisabled("%s/mapa.json", g_dir.c_str());
+    ImGui::Text("Obiektów: %d   grunt Z %g", n, g_base);
+    ImGui::Text("Widok: Iso (kafel %g, proporcja %g, kąt %g)", g_tile, g_ratio, g_angle);
+    ImGui::SeparatorText("Start gracza");
+    if (g_hasStart) ImGui::Text("X %g  Y %g  Z %g", g_start[0], g_start[1], g_start[2]);
+    else ImGui::TextDisabled("brak: gracz stanie na środku widoku");
+    if (tog(g_startMode ? "kliknij podłogę w scenie..." : g_hasStart ? "Zmień start" : "Ustaw start", g_startMode)) {
+        g_startMode = !g_startMode;
+        if (g_startMode) { select(-1); g_gh.on = false; g_hereMode = false; }
+    }
+    if (g_hasStart) { ImGui::SameLine(); if (ImGui::Button("Usuń start")) start_remove(); }
+    ImGui::SeparatorText("Dodaj");
+    if (ImGui::Button("+ Nowa strefa", ImVec2(-1, 0))) zone_new();
+    ImGui::Spacing();
+    names_ui(big, w2);
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos();
+    ImGui::TextDisabled("Scena: klik = zaznacz, przeciągnij = przesuń widok, kółko = powiększenie, prawy klik = menu "
+                        "(Graj stąd, start gracza). Strzałki = przesuń zaznaczony po osiach iso, PgUp/PgDn = wysokość, "
+                        "Delete = usuń, F = pokaż, Esc = odznacz.");
+    ImGui::PopTextWrapPos();
 }

@@ -23,4 +23,25 @@ bool map_editor_play_request(std::string* program);
 /* the D-pad: moves the selected object (or the cursor) along the map's axes */
 void map_editor_pad(int dx, int dy);
 
+/* ---- Studio PC (PLAN-STUDIO krok 3): the same editor in Unity-like panels; map_editor_init first ---- */
+void map_pc_open(const std::string& mapDir, const std::string& appDir);  /* loads mapDir/mapa.json ("" = none) */
+void map_pc_close();
+bool map_pc_loaded();
+std::string map_pc_dir();               /* the open scene's folder, "" = none */
+bool map_pc_dirty();                    /* unsaved changes */
+bool map_pc_save();                     /* false = not saved (map_pc_status says why) */
+const std::string& map_pc_status();
+void map_pc_scene(bool keys);           /* canvas + palette in the current window; keys: the editor's keyboard */
+void map_pc_tools();                    /* the context toolbar (two rows) */
+void map_pc_hierarchy();                /* the scene's objects: select, hide, find */
+bool map_pc_inspector();                /* the tile in hand / the selected object; false = nothing selected */
+void map_pc_scene_inspector();          /* the scene itself (start of the player, zones, events and variables) */
+bool map_pc_take_select();              /* the selection changed in the scene or Hierarchy (once) */
+bool map_pc_selected();                 /* something selected or in hand */
+void map_pc_here_mode(bool on);         /* "Graj stąd": the next click in the scene picks the player's place */
+bool map_pc_here_mode_on();
+bool map_pc_take_play_here(float p[3]); /* the place was picked (click or the right-click menu): play from there */
+/* writes the game's start.json (+ Skrypty.cs, uses.txt) for the open scene; here = the player's place or null */
+bool map_pc_play_prepare(const float* here);
+
 #endif

@@ -97,6 +97,30 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   `PostacPlik` – rozszerzenie wybiera format (`.spr` → `SprajtFT.cs`, `.json` → arkusze PNG, `Animacja.cs`), ścieżka
   od „/” = w plikach FT, inna = w projekcie (`zasoby/characters/leathermale.json` + PNG, start na PC 25 ms zamiast
   180 ms). Stare `bdc_4..6`, `deathclaw_N.png` usunięte (Kosz); zestaw `bdc` (14 MB, nieużywany) zostaje.
+- 2026-12-14 (krok 3, **czeka na test Mańka**): edytor map w panelach Studia PC. `gui/studio_map.cpp` dostał
+  funkcje `map_pc_*` (opis w `studio_map.h`); stare Studio używa tych samych kawałków (panele „w ręce” i „zaznaczony”
+  wydzielone do `hand_panel` / `sel_panel`, bez zmian w środku). **Scena** = płótno + paleta kafli, nad nią pasek
+  kontekstowy: w ręce (Postaw, Prostokąt, Z±, Odłóż) / zaznaczony (Z±, Usuń, Edytuj skrypt → VS Code, Odznacz) /
+  nic (wstawianie z palety) + Cofnij (n) / **Ponów (n)** / Zapisz scenę *; drugi rząd: Widok Sprajty/Pudła/Oba,
+  Krok, Kolizja, Grawitacja, Przesuw swobodny, Przekrój, Niewidzialne, Chodzenie, status. Klawisze: strzałki = osie
+  iso, PgUp/PgDn = wysokość, Delete, Enter = Postaw, R = prostokąt, F = pokaż zaznaczony, Esc, Ctrl+Z / Ctrl+Y
+  (Ctrl+Shift+Z) / Ctrl+S. Prawy klik w scenie: Graj stąd, Start gracza tutaj, Ukryj / Usuń obiekt. **Hierarchia**:
+  projekt → sceny (`mapy/<m>`; ▸ = otwarta, * = niezapisana, klik = otwórz) + „Obiekty: <scena>” (szukanie, „tylko
+  nazwane / ze skryptem”, ● / ○ = ukryj w edytorze – nie zapisuje się, nadal blokuje; klik = zaznacz, dwuklik =
+  pokaż; przewija się do obiektu zaznaczonego w scenie). **Inspektor**: obiekt (pozycja, pudło, skrypt, właściwości),
+  kafel w ręce albo – bez zaznaczenia – scena (start gracza, + Nowa strefa, Zdarzenia i zmienne). **Cofnij/Ponów**:
+  ruch, dodanie, usunięcie i (nowe) zmiana skryptu / właściwości obiektu; zmiany startu gracza i rozmiaru strefy
+  jeszcze bez cofania. **Niezapisana scena** = okno „Zapisz / Odrzuć (Graj bez zapisu) / Anuluj” przed ▶ Graj, Graj
+  stąd, zmianą sceny, Zamknij projekt i wyjściem (nic nie zapisuje się samo). **▶ Graj** = otwarta scena od jej startu,
+  **Graj stąd** (przycisk, potem klik w podłogę; albo prawy klik) = gracz w tym miejscu; oba piszą `start.json` gry
+  (+ `Skrypty.cs`, `uses.txt` jak stary Graj) tylko na czas gry – kopia w `start.json.graj.bak`, po Stop wraca
+  (też przy następnym otwarciu projektu, gdyby Studio padło). Scena startowa projektu się nie zmienia. Stop przywraca
+  scenę sam z siebie (gra jej nie rusza – edytor trzyma ją w pamięci). **Widok gry**: „Maksymalizuj” (gra na całe
+  okno, pasek Stop/skala), „Dopasuj / 1:1” (1280×720 piksel w piksel, przewijane) – oba w `studio_pc.cfg`
+  (`graj.maks`, `graj.skala`); **F11** = pełny ekran okna Studia. Przy otwarciu projektu otwiera się scena startowa.
+  Sprawdzone zrzutami na kopii TestSkryptow (scratchpad): układ, zaznaczenie (`MS_STUDIO_MAP_SEL=1`), Graj stąd
+  (`MS_STUDIO_PC_PLAY=tu:9,9,1` – start.json po wyjściu taki jak przed), Maksymalizuj + 1:1. 746 testów PC, stare
+  `studio.exe` i `.nro` się budują. Nie zrobione: warstwy wysokości (krok 4), przeciąganie myszą obiektu po scenie.
 - **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
   - `studio_game.cpp` (Gfx, pad/klawiatura, dźwięk) i `studio_gui.cpp` (Gui.* gier) – już używane przez studio_pc.
   - `studio_map.cpp`, `studio_iso.cpp`, `studio_assets.cpp`, `studio_anim.cpp`: każdy rysuje się „w bieżącym oknie
@@ -255,7 +279,7 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Test:** TestSkryptow z paczki działa na Switchu (i w yuzu) tak samo jak na PC.
 - **Gotowe gdy:** Maniek eksportuje, wgrywa, gra na konsoli bez kopiowania plików ręcznie po folderach.
 
-### 3. Scena, Hierarchia (płaska), Inspektor, Graj / Graj stąd [ ]
+### 3. Scena, Hierarchia (płaska), Inspektor, Graj / Graj stąd [~] (zrobione 2026-12-14, czeka na test Mańka)
 - **Na start:** `gui/studio_map.cpp` (rysowanie mapy, obiekty, panel właściwości, strefy, Graj),
   `sdk/examples/lib/IsoMapa/IsoMapa.cs`.
 - **Zakres:** widok sceny z edytora map w środkowym panelu; Hierarchia = lista obiektów sceny (zaznaczanie,
@@ -359,9 +383,12 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
 ## Notatka na start (dla nowej sesji)
 
-Krok 2 [x] – potwierdzony na konsoli (14.12): paczki, paczki zmian, odtwarzacz z odbiorem przez Wi-Fi, „▶ Graj na
-konsoli”, Konsola Switch na żywo. **Następny: krok 3** (scena, hierarchia, inspektor, Graj / Graj stąd; tam też
-„Zapisz scenę” + gwiazdka + zapis przed Graj). Na konsoli Maniek używa `/switch/MiniSharpNX_gracz.nro` (nowe `.nro`
+Krok 3 zrobiony (14.12), **czeka na test Mańka** (opis w „Stan”): najpierw jego uwagi do kroku 3, potem [x] i
+**krok 4** (precyzja układania, warstwy wysokości, Ustawienia projektu, szablony „Pusty” / „Iso”). Kod kroku 3:
+`map_pc_*` na końcu `gui/studio_map.cpp` (+ `studio_map.h`), w Studiu `play_scene` / `request` / `ask_ui` /
+`game_view` w `gui/pc/studio_pc.cpp`. Zrzuty: `MS_STUDIO_PC_PLAY=1|tu:x,y,z`, `MS_STUDIO_MAP_SEL=1`. Gdy Studio
+PC jest otwarte u Mańka, `build/studio_pc.exe` jest zablokowany – testowy build: `make studio_pc
+STUDIO_PC=build/studio_pc_test.exe`. Krok 2 [x] – potwierdzony na konsoli (14.12). Na konsoli Maniek używa `/switch/MiniSharpNX_gracz.nro` (nowe `.nro`
 wgrywaj pod tę nazwę; stare `/switch/MiniSharpNX.nro` zostaw – prosił, żeby go nie kasować). Czekają decyzje Mańka:
 (1) TestSkryptow i `FT/` – dziś postać idzie przez „Dołącz” (`FT/sprajty/...`), drzwi i kroki dojdą po ▶ Graj, które
 ich użyje; ewentualnie przenieść do Zasobów projektu; (2) stare `bdc_N.png` / `deathclaw_N.png` w `zasoby/critters`

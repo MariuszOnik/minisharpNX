@@ -6,7 +6,12 @@
  * Scena. Moduły gry (studio_game.cpp: Gfx, studio_gui.cpp: Gui) są te same co w starym Studiu.
  * Krok 1: dół = Zasoby projektu i Biblioteka (pc_assets.cpp), zaznaczony zasób w Inspektorze.
  * Krok 2: „Eksportuj grę” (pc_export.cpp: paczka .zip + FTP na konsolę); gra chodzi przez gui/game_run.cpp.
+ * Krok 3: Scena = edytor map (studio_map.cpp, map_pc_*): Hierarchia = sceny projektu + obiekty otwartej sceny,
+ * Inspektor = zaznaczony obiekt / kafel w ręce / scena, pasek narzędzi nad sceną; ▶ Graj = otwarta scena od jej
+ * startu, Graj stąd = gracz w klikniętym miejscu (start.json gry pisany na czas gry i potem przywracany);
+ * niezapisana scena = pytanie przed Graj / zmianą sceny / zamknięciem. Widok gry: Maksymalizuj, Dopasuj / 1:1, F11.
  * Do zrzutów: MS_STUDIO_PC_PROJECT=<nazwa> otwiera projekt, MS_STUDIO_PC_PLAY=1 od razu Graj,
+ * MS_STUDIO_PC_PLAY=tu:x,y,z = Graj stąd, MS_STUDIO_MAP_SEL=1 zaznacza obiekt najbliżej środka sceny,
  * MS_STUDIO_PC_TAB=biblioteka|konsola wybiera zakładkę dołu,
  * MS_STUDIO_SHOT=<plik.bmp> zapisuje okno po MS_STUDIO_PC_FRAMES klatkach (domyślnie 90) i kończy. */
 #define SDL_MAIN_HANDLED                /* main() jest nasze, bez SDL2main */
@@ -22,6 +27,8 @@
 #include "pc_export.h"
 #include "pc_remote.h"
 #include "game_run.h"
+#include "studio_map.h"
+#include "pc_open.h"
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -124,6 +131,8 @@ void out_write(const char* s) {
 /* ---------- ustawienia: układ paneli i ostatni projekt (<home>/studio_pc.cfg) ---------- */
 float g_leftW = 260, g_rightW = 320, g_bottomH = 240;
 std::string g_lastProject;
+bool g_maximize;                        /* gra przy Graj na całe okno Studia (zapamiętane) */
+bool g_oneToOne;                        /* skala gry 1:1 (piksel w piksel 1280x720), inaczej Dopasuj */
 std::string cfg_path() { return g_home + "/studio_pc.cfg"; }
 void load_settings() {
     bool ok;
@@ -141,12 +150,14 @@ void load_settings() {
         if (k == "uklad.prawy" && f >= 120) g_rightW = f;
         if (k == "uklad.dol" && f >= 80) g_bottomH = f;
         if (k == "projekt") g_lastProject = v;
+        if (k == "graj.maks") g_maximize = v == "1";
+        if (k == "graj.skala") g_oneToOne = v == "1:1";
     }
 }
 void save_settings() {
-    char t[512];
-    snprintf(t, sizeof t, "uklad.lewy=%.0f\nuklad.prawy=%.0f\nuklad.dol=%.0f\nprojekt=%s\n", g_leftW, g_rightW, g_bottomH,
-             g_lastProject.c_str());
+    char t[640];
+    snprintf(t, sizeof t, "uklad.lewy=%.0f\nuklad.prawy=%.0f\nuklad.dol=%.0f\nprojekt=%s\ngraj.maks=%d\ngraj.skala=%s\n", g_leftW,
+             g_rightW, g_bottomH, g_lastProject.c_str(), g_maximize ? 1 : 0, g_oneToOne ? "1:1" : "dopasuj");
     write_file(cfg_path(), t);
 }
 
@@ -162,7 +173,7 @@ std::string g_project;                  /* otwarty projekt (nazwa), "" = ekran s
 std::string g_projDir;
 std::vector<std::string> g_scenes;      /* na razie: mapy/<m> projektu (krok 5: sceny/<nazwa>.json) */
 std::string g_startScene;               /* mapa ze start.json */
-enum { SEL_NONE, SEL_PROJECT, SEL_SCENE, SEL_ASSET };
+enum { SEL_NONE, SEL_PROJECT, SEL_SCENE, SEL_ASSET, SEL_OBJECT };   /* SEL_OBJECT: obiekt sceny (albo sama scena) */
 int g_selKind = SEL_NONE;
 std::string g_sel;                      /* scena (nazwa); zasób zaznacza pc_assets */
 
@@ -179,6 +190,16 @@ void open_project(const std::string& name) {
     g_selKind = SEL_PROJECT; g_sel.clear();
     g_lastProject = name;
     save_settings();
+    /* start.json zostawiony przez Graj (Studio zamknięte w czasie gry): wraca */
+    std::string bak = g_projDir + "/start.json.graj.bak";
+    if (is_file(bak)) { remove((g_projDir + "/start.json").c_str()); rename(bak.c_str(), (g_projDir + "/start.json").c_str()); }
+    /* otwarta scena: startowa, inaczej pierwsza */
+    std::string sc = !g_startScene.empty() && is_dir(g_projDir + "/mapy/" + g_startScene) ? g_startScene : g_scenes.empty() ? "" : g_scenes[0];
+    map_pc_open(sc.empty() ? "" : g_projDir + "/mapy/" + sc, g_home);
+}
+std::string open_scene_name() {
+    std::string d = map_pc_dir();
+    return d.empty() ? "" : d.substr(d.find_last_of('/') + 1);
 }
 
 /* ---------- uruchamianie gry: gui/game_run.cpp (wspólne z odtwarzaczem na konsoli) ---------- */
@@ -197,11 +218,116 @@ void play(const std::string& dir) {
     pc_export_play_begin(dir);
     gr_play(dir);
 }
-void game_stop() { out_write("\n(zatrzymano)\n"); gr_stop(); }
-void send_input(const char* line) { gr_send_input(line); }
-
 /* gra w prostokącie (panel Scena albo całe okno); jej okna Gui.* nad obrazem – po zamknięciu okna Studia */
 void game_in_rect(ImDrawList* dl, ImVec2 p, ImVec2 sz) { gr_render(dl, p.x, p.y, sz.x, sz.y, g_font); }
+void game_stop() { out_write("\n(zatrzymano)\n"); gr_stop(); }
+
+/* ▶ Graj / Graj stąd ze sceny: gra czyta start.json (jaka mapa, gdzie gracz) – Studio pisze go na czas gry
+   (map_pc_play_prepare), a po Stop przywraca poprzedni (kopia w start.json.graj.bak, gdyby Studio padło w trakcie) */
+bool g_restoreStart;
+void restore_start() {
+    if (!g_restoreStart) return;
+    g_restoreStart = false;
+    std::string sj = g_projDir + "/start.json", bak = sj + ".graj.bak";
+    remove(sj.c_str());
+    if (is_file(bak)) rename(bak.c_str(), sj.c_str());
+}
+void play_scene(const float* here) {
+    if (running()) return;
+    if (map_pc_loaded()) {
+        std::string sj = g_projDir + "/start.json", bak = sj + ".graj.bak";
+        remove(bak.c_str());
+        if (is_file(sj)) {
+            bool ok; std::string old;
+            if (FILE* f = fopen(sj.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) old.append(b, n); fclose(f); ok = true; }
+            else ok = false;
+            if (!ok || !write_file(bak, old)) { out_write("nie umiem zrobić kopii start.json - gram bez zmiany startu\n"); play(g_projDir); return; }
+        }
+        g_restoreStart = true;
+        map_pc_play_prepare(here);
+    }
+    play(g_projDir);
+    if (here && running()) {
+        char t[128]; snprintf(t, sizeof t, "Graj stąd: gracz w X %g  Y %g  Z %g\n", here[0], here[1], here[2]);
+        out_write(t);
+    }
+    if (!running()) restore_start();
+}
+
+/* niezapisana scena: pytanie przed Graj / inną sceną / zamknięciem (nic nie zapisuje się samo) */
+enum { ACT_NONE, ACT_PLAY, ACT_PLAY_HERE, ACT_OPEN_SCENE, ACT_CLOSE, ACT_QUIT };
+int g_ask;
+float g_askPt[3];
+std::string g_askScene;
+bool g_quitNow;
+void close_project() { map_pc_close(); g_project.clear(); scan_projects(); }
+void do_action(int a) {
+    if (a == ACT_PLAY) play_scene(nullptr);
+    if (a == ACT_PLAY_HERE) play_scene(g_askPt);
+    if (a == ACT_OPEN_SCENE) { map_pc_open(g_projDir + "/mapy/" + g_askScene, g_home); g_selKind = SEL_OBJECT; }
+    if (a == ACT_CLOSE) close_project();
+    if (a == ACT_QUIT) g_quitNow = true;
+}
+void request(int a, const float* pt = nullptr, const std::string& scene = "") {
+    if (pt) memcpy(g_askPt, pt, sizeof g_askPt);
+    g_askScene = scene;
+    if (map_pc_dirty()) g_ask = a; else do_action(a);
+}
+void ask_ui() {
+    if (!g_ask) return;
+    if (!ImGui::IsPopupOpen("Niezapisane zmiany")) ImGui::OpenPopup("Niezapisane zmiany");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Niezapisane zmiany", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        bool play = g_ask == ACT_PLAY || g_ask == ACT_PLAY_HERE;
+        ImGui::Text("Scena %s ma niezapisane zmiany.", open_scene_name().c_str());
+        if (play) ImGui::TextDisabled("Gra czyta scenę z pliku: bez zapisu zagrasz w wersję z dysku (zmiany zostają w edytorze).");
+        ImGui::Spacing();
+        int a = g_ask;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.22f, 1));
+        bool save = ImGui::Button(play ? "Zapisz i graj" : "Zapisz", ImVec2(220, 0));
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        bool skip = ImGui::Button(play ? "Graj bez zapisu" : "Odrzuć zmiany", ImVec2(220, 0));
+        ImGui::SameLine();
+        bool cancel = ImGui::Button("Anuluj", ImVec2(140, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+        if (save) {
+            if (map_pc_save()) { g_ask = 0; ImGui::CloseCurrentPopup(); do_action(a); }
+            else out_write(("nie zapisano: " + map_pc_status() + "\n").c_str());
+        }
+        if (skip) { g_ask = 0; ImGui::CloseCurrentPopup(); do_action(a); }
+        if (cancel) { g_ask = 0; ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+}
+
+/* obraz gry: Dopasuj (cały prostokąt) albo 1:1 (1280x720 piksel w piksel, przewijane, gdy się nie mieści) */
+void game_view(ImVec2 p, ImVec2 sz) {
+    if (!g_oneToOne) { game_in_rect(ImGui::GetWindowDrawList(), p, sz); return; }
+    ImGui::SetCursorScreenPos(p);
+    ImGui::BeginChild("##gra11", sz, 0, ImGuiWindowFlags_HorizontalScrollbar);
+    ImVec2 av = ImGui::GetContentRegionAvail(), q = ImGui::GetCursorScreenPos();
+    float ox = std::max(0.0f, (av.x - 1280) / 2), oy = std::max(0.0f, (av.y - 720) / 2);
+    ImGui::GetWindowDrawList()->AddRectFilled(q, ImVec2(q.x + std::max(av.x, 1280.0f), q.y + std::max(av.y, 720.0f)), IM_COL32(10, 10, 12, 255));
+    ImGui::Dummy(ImVec2(1280 + ox, 720 + oy));
+    game_in_rect(ImGui::GetWindowDrawList(), ImVec2(q.x + ox, q.y + oy), ImVec2(1280, 720));
+    ImGui::EndChild();
+}
+/* przełączniki widoku gry (na pasku w czasie gry) */
+void game_view_switches() {
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Maksymalizuj", &g_maximize)) save_settings();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("gra na całe okno Studia; Stop / Esc wraca do układu");
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Dopasuj", !g_oneToOne)) { g_oneToOne = false; save_settings(); }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("1:1", g_oneToOne)) { g_oneToOne = true; save_settings(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("piksel w piksel 1280x720 – jak na telewizorze ze Switchem (wielkość napisów i sprajtów)");
+    ImGui::SameLine(0, 16);
+    ImGui::TextDisabled("F11 = pełny ekran");
+    ImGui::SameLine(0, 16);
+}
+void send_input(const char* line) { gr_send_input(line); }
+
 
 /* ---------- ekran startowy ---------- */
 char g_newName[64];
@@ -303,27 +429,46 @@ void hierarchy_ui() {
     if (open) {
         for (auto& s : g_scenes) {
             ImGuiTreeNodeFlags f = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
+            bool open = s == open_scene_name();
             if (g_selKind == SEL_SCENE && g_sel == s) f |= ImGuiTreeNodeFlags_Selected;
-            std::string label = s + (s == g_startScene ? "  (start)" : "");
+            std::string label = (open ? "▸ " : "  ") + s + (open && map_pc_dirty() ? " *" : "") + (s == g_startScene ? "  (start)" : "");
+            if (open) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.85f, 0.45f, 1));
             ImGui::TreeNodeEx(s.c_str(), f, "%s", label.c_str());
-            if (ImGui::IsItemClicked()) { g_selKind = SEL_SCENE; g_sel = s; }
+            if (open) ImGui::PopStyleColor();
+            if (ImGui::IsItemClicked()) {
+                g_selKind = SEL_SCENE; g_sel = s;
+                if (!open && !running()) request(ACT_OPEN_SCENE, nullptr, s);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(open ? "otwarta w panelu Scena" : "klik = otwórz w panelu Scena");
         }
         if (g_scenes.empty()) ImGui::TextDisabled("brak scen");
         ImGui::TreePop();
     }
-    ImGui::Dummy(ImVec2(0, 8));
-    ImGui::TextDisabled("Obiekty sceny: krok 3.");
+    if (map_pc_loaded()) {
+        ImGui::SeparatorText(("Obiekty: " + open_scene_name()).c_str());
+        map_pc_hierarchy();
+    }
 }
 
+bool g_escStop;                         /* Esc zatrzymał grę w tej klatce (nie odznacza w scenie) */
 void scene_ui() {
     ImVec2 p = ImGui::GetCursorScreenPos(), sz = ImGui::GetContentRegionAvail();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (gr_in_frames()) { game_in_rect(dl, p, sz); return; }
+    if (gr_in_frames()) { game_view(p, sz); return; }
+    if (map_pc_loaded() && !running()) {
+        map_pc_tools();
+        bool keys = !g_escStop && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) && !g_ask;
+        map_pc_scene(keys);
+        return;
+    }
     panel_title("Scena");
     dl->AddRectFilled(ImGui::GetCursorScreenPos(), ImVec2(p.x + sz.x, p.y + sz.y), IM_COL32(28, 30, 38, 255));
     ImGui::Dummy(ImVec2(0, 20));
-    ImGui::TextDisabled("  Widok sceny (edytor map) przyjdzie w kroku 3.");
-    ImGui::TextDisabled("  ▶ Graj uruchamia grę tutaj, ■ Stop albo Esc ją zatrzymuje.");
+    if (running()) ImGui::TextDisabled("  Gra działa (wyjście w zakładce Konsola). ■ Stop albo Esc ją zatrzymuje.");
+    else {
+        ImGui::TextDisabled("  %s", map_pc_status().c_str());
+        ImGui::TextDisabled("  ▶ Graj uruchamia Program.cs projektu tutaj, ■ Stop albo Esc ją zatrzymuje.");
+    }
 }
 
 void inspector_ui() {
@@ -336,11 +481,16 @@ void inspector_ui() {
         ImGui::Text("Sceny: %d", (int)g_scenes.size());
         std::string uses = read_file(g_projDir + "/uses.txt");
         if (!uses.empty()) { ImGui::SeparatorText("uses.txt"); ImGui::TextWrapped("%s", uses.c_str()); }
+    } else if (g_selKind == SEL_SCENE && g_sel == open_scene_name()) {
+        map_pc_scene_inspector();
     } else if (g_selKind == SEL_SCENE) {
         ImGui::Text("Scena: %s", g_sel.c_str());
         std::string d = g_projDir + "/mapy/" + g_sel;
         ImGui::TextDisabled("mapy/%s", g_sel.c_str());
         for (auto& f : list_dir(d, false)) ImGui::BulletText("%s  %s", f.c_str(), size_text(file_size(d + "/" + f)).c_str());
+        if (!running() && ImGui::Button("Otwórz w panelu Scena")) request(ACT_OPEN_SCENE, nullptr, g_sel);
+    } else if (g_selKind == SEL_OBJECT) {
+        if (!map_pc_inspector()) map_pc_scene_inspector();
     } else if (g_selKind == SEL_ASSET) {
         pc_assets_inspector();
     } else ImGui::TextDisabled("nic nie zaznaczono");
@@ -395,12 +545,19 @@ void toolbar_ui() {
     float bh = ImGui::GetFrameHeight();
     if (!running()) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.22f, 1));
-        if (ImGui::Button("▶ Graj", ImVec2(110, bh))) play(g_projDir);
+        if (ImGui::Button("▶ Graj", ImVec2(110, bh))) request(ACT_PLAY);
         ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(map_pc_loaded() ? "otwarta scena od startu gracza (start projektu wraca po Stop)" : "Program.cs projektu");
         ImGui::SameLine();
-        ImGui::BeginDisabled();
-        ImGui::Button("Graj stąd", ImVec2(110, bh));   /* krok 3 */
+        ImGui::BeginDisabled(!map_pc_loaded());
+        bool here = map_pc_here_mode_on();
+        if (here) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+        if (ImGui::Button("Graj stąd", ImVec2(110, bh))) map_pc_here_mode(!here);
+        if (here) ImGui::PopStyleColor();
         ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("kliknij potem podłogę w scenie: tam stanie gracz (albo prawy klik w scenie → Graj stąd)");
         ImGui::SameLine();
         if (ImGui::Button("Eksportuj grę", ImVec2(150, bh))) pc_export_open(g_projDir, g_project);
         ImGui::SameLine();
@@ -414,6 +571,7 @@ void toolbar_ui() {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1));
         if (ImGui::Button("■ Stop", ImVec2(110, bh))) game_stop();
         ImGui::PopStyleColor();
+        game_view_switches();
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -440,10 +598,11 @@ bool project_screen() {        /* false = zamknij Studio */
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoScrollbar);
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("Plik")) {
+            if (ImGui::MenuItem("Zapisz scenę", "Ctrl+S", false, map_pc_loaded() && !running())) map_pc_save();
             if (ImGui::MenuItem("Eksportuj grę...", nullptr, false, !running())) pc_export_open(g_projDir, g_project);
             ImGui::Separator();
-            if (ImGui::MenuItem("Zamknij projekt", nullptr, false, !running())) { g_project.clear(); scan_projects(); }
-            if (ImGui::MenuItem("Wyjście")) quit = true;
+            if (ImGui::MenuItem("Zamknij projekt", nullptr, false, !running())) request(ACT_CLOSE);
+            if (ImGui::MenuItem("Wyjście")) request(ACT_QUIT);
             ImGui::EndMenu();
         }
         ImGui::TextDisabled("  %s", g_project.c_str());
@@ -496,6 +655,25 @@ void play_only_screen() {       /* „Graj” z ekranu startowego */
         console_ui();
         ImGui::EndChild();
     }
+    ImGui::End();
+}
+
+/* ▶ Graj z „Maksymalizuj”: gra na całe okno Studia, nad nią wąski pasek (Stop, skala); Stop / Esc wraca do układu */
+void play_max_screen() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::Begin("##grajmaks", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1));
+    if (ImGui::Button("■ Stop", ImVec2(110, 0))) game_stop();
+    ImGui::PopStyleColor();
+    game_view_switches();
+    ImGui::SameLine(0, 24);
+    ImGui::TextDisabled("%s  –  %s", g_project.c_str(), gr_status().c_str());
+    ImVec2 p = ImGui::GetCursorScreenPos(), sz = ImGui::GetContentRegionAvail();
+    if (gr_in_frames() && !gr_waiting()) game_view(p, sz);
+    else { ImGui::BeginChild("##konsola", sz); console_ui(); ImGui::EndChild(); }
     ImGui::End();
 }
 
@@ -560,6 +738,7 @@ int main(int argc, char** argv) {
     game_init(ren);
     game_set_font(g_font);
     gui_init(nullptr);
+    map_editor_init(ren);
     pc_assets_init(ren, g_home);
     pc_remote_init();
     pc_export_init(g_home);
@@ -568,7 +747,11 @@ int main(int argc, char** argv) {
     scan_projects();
     if (const char* p = getenv("MS_STUDIO_PC_PROJECT")) {
         open_project(p);
-        if (getenv("MS_STUDIO_PC_PLAY")) play(g_projDir);
+        if (const char* pl = getenv("MS_STUDIO_PC_PLAY")) {    /* 1 = ▶ Graj, "tu:x,y,z" = Graj stąd */
+            float h[3] = { 0, 0, 0 };
+            if (!strncmp(pl, "tu:", 3) && sscanf(pl + 3, "%f,%f,%f", &h[0], &h[1], &h[2]) == 3) play_scene(h);
+            else play_scene(nullptr);
+        }
         if (getenv("MS_STUDIO_PC_EXPORT") && !getenv("MS_STUDIO_PC_EXPORT_AT")) pc_export_open(g_projDir, g_project);
         if (getenv("MS_STUDIO_PC_KONSOLA")) { pc_export_play_on_console(g_projDir, g_project); g_showSwitch = true; }   /* test */
         if (const char* t = getenv("MS_STUDIO_PC_TAB")) { g_showLibrary = !strcmp(t, "biblioteka"); g_showConsole = !strcmp(t, "konsola"); }
@@ -581,22 +764,44 @@ int main(int argc, char** argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             ImGui_ImplSDL2_ProcessEvent(&ev);
-            if (ev.type == SDL_QUIT) quit = true;
-            if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win)) quit = true;
+            bool close = ev.type == SDL_QUIT ||
+                         (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win));
+            if (close) { if (map_pc_dirty() && !shot) request(ACT_QUIT); else quit = true; }
+            if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F11 && !ev.key.repeat) {   /* pełny ekran okna Studia */
+                bool full = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+                SDL_SetWindowFullscreen(win, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+            }
         }
         gr_frame();
         if (g_playOnly && !running()) g_playOnly = false;
+        if (!running()) restore_start();
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
         gr_new_frame();
-        if (running() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !io.WantTextInput) game_stop();
+        g_escStop = false;
+        if (running() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !io.WantTextInput) { game_stop(); g_escStop = true; }
         if (g_playOnly) play_only_screen();
         else if (g_project.empty()) start_screen();
+        else if (running() && g_maximize) play_max_screen();
         else if (!project_screen()) quit = true;
+        if (!g_project.empty()) {
+            float here[3];
+            if (map_pc_take_play_here(here)) request(ACT_PLAY_HERE, here);
+            if (map_pc_take_select()) g_selKind = SEL_OBJECT;
+            std::string code;
+            if (map_editor_code_request(&code)) {
+                std::string how;
+                bool ok = pc_open_code(code, g_projDir, &how);
+                out_write(((ok ? "otwarto " : "nie umiem otworzyć ") + code + (how.empty() ? "" : " (" + how + ")") + "\n").c_str());
+            }
+        }
+        ask_ui();
+        if (g_quitNow) quit = true;
         pc_export_window();
         gr_gui_after();
         std::string title = g_project.empty() ? "MiniSharpNX Studio PC" : "MiniSharpNX Studio PC – " + g_project;
+        if (map_pc_loaded()) title += " – " + open_scene_name() + (map_pc_dirty() ? " *" : "");
         SDL_SetWindowTitle(win, title.c_str());
         ImGui::Render();
         SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
@@ -609,6 +814,7 @@ int main(int argc, char** argv) {
         SDL_RenderPresent(ren);
     }
     gr_stop();
+    restore_start();
     save_settings();
     gui_shutdown();
     pc_remote_shutdown();
