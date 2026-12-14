@@ -331,7 +331,11 @@ Na konsoli niesprawdzone (nie wgrane).
    „Ten czas wszystkim”, przesuń/powiel/usuń), zdarzenia (lista + własna nazwa, parametry liczbowe). Skróty: Spacja,
    ←→ krok, ↑↓ animacja, E = dodaj zdarzenie, Ctrl+S/Z/Y. Zapis zmienia tylko „Animacje”. Na konsoli nie otwiera
    (decyzja: na PC narzędzia). Test w grze [x]: „krok L” dodany na krok 4 StandWalk → dziennik `Pokaz` L, L, P.
-   Dalej: nowa animacja z zakresu klatek, kopiowanie zdarzeń między kierunkami/animacjami, oś czasu z przeciąganiem.
+   Dodane [x]: Shift+klik = zakres kroków → „Nowa animacja z kroków” (też wspak; te same ramki sprajta, zdarzenia idą
+   z krokami); „Kopiuj zdarzenia do...” (w to samo miejsce czasu, np. chód 12 kroków → bieg 10; opcja „zastąp”);
+   przeciąganie prawej krawędzi kroku = czas (co 5 ms, Shift co 1 ms). Sprawdzone myszą + zapis + diff JSON.
+   Następne: **dźwięki** – FT `dzwiek` nie ma parametru, plik wynika z nazwy: `dzwieki/game/<stwór><akcja>[N].wav`
+   (deathclaw + attack/death/hit/walk/run/fidget/getup/magic; bdc → `babdeathclaw`), wariant N losowy.
    **Paleta 256 [x]**: opcja eksportu (median cut + k-means, PNG z paletą `lib_png_encode_indexed`), szpon 4,6 → 1,3 MB.
 4. Potem `lib/UI` (skórki z wyeksportowanych okien/przycisków) i okno ekwipunku.
 5. **Generator sprajtów z 3D** (prośba Mańka 2026-12-14): w studiu model 3D (`.m3d` z modułu M3D – już rysowany procesorem,

@@ -43,6 +43,11 @@ bool g_play = true;
 float g_clock;                              /* ms in the current step */
 std::string g_flash; float g_flashT;        /* the last event, shown on the preview */
 char g_newEv[64] = "krok L";
+int g_selA = -1, g_selB = -1;               /* Shift + click on the time line: steps g_selA..g_selB (either order) */
+char g_newName[64];
+bool g_newBack;                             /* the new animation plays the steps backwards */
+std::vector<bool> g_copyTo; bool g_copyReplace = true;
+float g_dragMs0;                            /* the step's time when its edge was grabbed */
 
 const char* KNOWN[] = { "krok L", "krok P", "trafienie", "strzal", "dzwiek", "podniesienie", "atak", "koniec" };
 
@@ -185,7 +190,50 @@ void clamp_sel() {
     g_dir = std::max(0, std::min(g_dir, a->dirs - 1));
     g_step = std::max(0, std::min(g_step, (int)a->steps.size() - 1));
 }
-void choose_anim(int i) { g_anim = i; g_step = 0; g_clock = 0; clamp_sel(); }
+void choose_anim(int i) { g_anim = i; g_step = 0; g_clock = 0; g_selA = g_selB = -1; clamp_sel(); }
+void sel_range(int* lo, int* hi) {
+    if (g_selA < 0) { *lo = *hi = g_step; return; }
+    *lo = std::min(g_selA, g_selB); *hi = std::max(g_selA, g_selB);
+}
+
+/* a new animation from the steps lo..hi of `a` (the same frames of the sprite; events go along) */
+void new_from_steps(int lo, int hi, bool back, const std::string& name) {
+    AAnim n = g_anims[g_anim];
+    n.name = name; n.steps.assign(n.steps.begin() + lo, n.steps.begin() + hi + 1);
+    if (back) std::reverse(n.steps.begin(), n.steps.end());
+    n.jump = 0;
+    mark();
+    g_anims.insert(g_anims.begin() + g_anim + 1, n);
+    choose_anim(g_anim + 1);
+    g_status = "nowa animacja \"" + name + "\": " + std::to_string(n.steps.size()) + " krokow";
+}
+
+/* the events of `src` into `dst` at the same place in time (the step whose start is nearest; equal lengths = the same steps) */
+int copy_events(const AAnim& src, AAnim& dst, bool replace) {
+    if (dst.steps.empty()) return 0;
+    if (replace) for (AStep& s : dst.steps) s.ev.clear();
+    double ts = 0, td = 0;
+    for (const AStep& s : src.steps) ts += s.ms;
+    for (const AStep& s : dst.steps) td += s.ms;
+    int n = 0; double at = 0;
+    for (const AStep& s : src.steps) {
+        double t = ts > 0 ? at / ts : 0;
+        at += s.ms;
+        if (s.ev.empty()) continue;
+        int best = 0; double bd = 1e9, d0 = 0;
+        for (int j = 0; j < (int)dst.steps.size(); j++) {
+            double d = std::fabs((td > 0 ? d0 / td : 0) - t);
+            if (d < bd - 1e-9) { bd = d; best = j; }
+            d0 += dst.steps[j].ms;
+        }
+        for (const AEv& e : s.ev) {
+            bool dup = false;
+            for (const AEv& x : dst.steps[best].ev) if (x.name == e.name && x.p == e.p) dup = true;
+            if (!dup) { dst.steps[best].ev.push_back(e); n++; }
+        }
+    }
+    return n;
+}
 
 const AFrame* frame_of(const AAnim& a, int d, int k) {
     size_t i = (size_t)a.first + (size_t)d * a.frames + k;
@@ -308,15 +356,36 @@ void ui_timeline(float fs, float h) {
         float w = std::max(fs * 1.6f, s.ms * pxPerMs);
         ImGui::PushID(k);
         ImVec2 p0 = ImGui::GetCursorScreenPos();
-        if (ImGui::InvisibleButton("krok", ImVec2(w, th + fs * 1.4f))) { g_step = k; g_clock = 0; g_play = false; }
-        if (ImGui::IsItemHovered()) {
+        float grip = std::min(fs * 0.5f, w * 0.3f);
+        if (ImGui::InvisibleButton("krok", ImVec2(w - grip, th + fs * 1.4f))) {
+            if (ImGui::GetIO().KeyShift) { if (g_selA < 0) g_selA = g_step; g_selB = k; }   /* Shift = a range */
+            else g_selA = g_selB = -1;
+            g_step = k; g_clock = 0; g_play = false;
+        }
+        bool tip = ImGui::IsItemHovered();
+        ImGui::SameLine(0, 0);
+        ImGui::InvisibleButton("krawedz", ImVec2(grip, th + fs * 1.4f));      /* the right edge: drag = the step's time */
+        bool edge = ImGui::IsItemHovered() || ImGui::IsItemActive();
+        if (edge) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (ImGui::IsItemActivated()) { mark(); g_dragMs0 = (float)s.ms; g_step = k; g_play = false; }
+        if (ImGui::IsItemActive()) {
+            float v = g_dragMs0 + ImGui::GetMouseDragDelta(0, 0).x / pxPerMs;
+            int snap = ImGui::GetIO().KeyShift ? 1 : 5;
+            int ms = std::max(5, std::min(10000, (int)std::lround(v / snap) * snap));
+            if (ms != s.ms) { s.ms = ms; g_dirty = true; }
+            ImGui::SetTooltip("%d ms (Shift = co 1 ms)", s.ms);
+        }
+        if (tip) {
             std::string t = "krok " + std::to_string(k + 1) + ": klatka " + std::to_string(s.frame) + ", " + std::to_string(s.ms) + " ms";
             for (const AEv& e : s.ev) t += "\n" + e.name;
             ImGui::SetTooltip("%s", t.c_str());
         }
         bool sel = k == g_step;
+        int lo, hi; sel_range(&lo, &hi);
+        bool inRange = g_selA >= 0 && k >= lo && k <= hi;
         ImVec2 b0(p0.x, p0.y + fs * 1.4f), b1(p0.x + w - 2, p0.y + fs * 1.4f + th);
-        dl->AddRectFilled(b0, b1, sel ? IM_COL32(70, 90, 140, 255) : IM_COL32(40, 42, 50, 255), 3);
+        dl->AddRectFilled(b0, b1, sel ? IM_COL32(70, 90, 140, 255) : inRange ? IM_COL32(55, 70, 105, 255) : IM_COL32(40, 42, 50, 255), 3);
+        if (edge) dl->AddRectFilled(ImVec2(b1.x - 3, b0.y), ImVec2(b1.x + 1, b1.y), IM_COL32(255, 200, 80, 255));
         if (const AFrame* f = frame_of(*a, g_dir, s.frame)) {      /* the frame, fitted into the box */
             float z = std::min((w - 6) / std::max(1, f->w), (th - fs * 1.3f) / std::max(1, f->h));
             z = std::min(z, 1.0f);
@@ -372,7 +441,7 @@ void ui_step(float fs) {
     ImGui::SameLine();
     ImGui::BeginDisabled(a->steps.size() < 2);
     if (ImGui::Button("Usun krok", ImVec2(hw, 0))) {
-        mark(); a->steps.erase(a->steps.begin() + g_step);
+        mark(); a->steps.erase(a->steps.begin() + g_step); g_selA = g_selB = -1;
         if (a->jump >= (int)a->steps.size()) a->jump = 0;
         clamp_sel();
     }
@@ -412,6 +481,53 @@ void ui_step(float fs) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("klawisz E: to samo przy dowolnym kroku linii czasu");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##wlasne", "albo wpisz wlasna nazwe", g_newEv, sizeof g_newEv);
+
+    /* a new animation from the chosen steps */
+    int lo, hi; sel_range(&lo, &hi);
+    ImGui::Spacing(); ImGui::Separator();
+    ImGui::TextDisabled("Nowa animacja z krokow %d-%d", lo + 1, hi + 1);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shift + klik na linii czasu zaznacza zakres krokow");
+    if (!g_newName[0]) snprintf(g_newName, sizeof g_newName, "%s2", a->name.c_str());
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##nowa", "nazwa", g_newName, sizeof g_newName);
+    ImGui::Checkbox("wspak", &g_newBack);
+    ImGui::SameLine();
+    if (ImGui::Button("Utworz", ImVec2(-1, 0)) && g_newName[0]) { new_from_steps(lo, hi, g_newBack, g_newName); g_newName[0] = 0; return; }   /* `a` moved */
+
+    /* the events of this animation into others */
+    ImGui::Spacing(); ImGui::Separator();
+    if (ImGui::Button("Kopiuj zdarzenia do...", ImVec2(-1, 0))) { g_copyTo.assign(g_anims.size(), false); ImGui::OpenPopup("Kopiuj zdarzenia###kopiuj_zdarzenia"); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("zdarzenia tej animacji trafiaja w to samo miejsce czasu innych animacji");
+    ImGui::SetNextWindowSize(ImVec2(fs * 18, fs * 20), ImGuiCond_Appearing);
+    if (ImGui::BeginPopupModal("Kopiuj zdarzenia###kopiuj_zdarzenia", nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::Text("Zdarzenia z: %s", a->name.c_str());
+        float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        if (ImGui::Button("Wszystkie", ImVec2(bw, 0))) for (size_t i = 0; i < g_copyTo.size(); i++) g_copyTo[i] = (int)i != g_anim;
+        ImGui::SameLine();
+        if (ImGui::Button("Zadna", ImVec2(bw, 0))) g_copyTo.assign(g_anims.size(), false);
+        ImGui::BeginChild("cel", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 2.2f), ImGuiChildFlags_Borders);
+        for (int i = 0; i < (int)g_anims.size() && i < (int)g_copyTo.size(); i++) {
+            if (i == g_anim) continue;
+            bool v = g_copyTo[i];
+            if (ImGui::Checkbox((g_anims[i].name + "##c" + std::to_string(i)).c_str(), &v)) g_copyTo[i] = v;
+        }
+        ImGui::EndChild();
+        ImGui::Checkbox("zastap ich zdarzenia", &g_copyReplace);
+        int cnt = 0; for (bool b : g_copyTo) cnt += b;
+        ImGui::BeginDisabled(cnt == 0);
+        if (ImGui::Button("Kopiuj", ImVec2(bw, 0))) {
+            mark();
+            int n = 0;
+            AAnim src = g_anims[g_anim];
+            for (int i = 0; i < (int)g_anims.size() && i < (int)g_copyTo.size(); i++) if (g_copyTo[i] && i != g_anim) n += copy_events(src, g_anims[i], g_copyReplace);
+            g_status = "skopiowane " + std::to_string(n) + " zdarzen do " + std::to_string(cnt) + " animacji";
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Anuluj", ImVec2(bw, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 } // namespace
