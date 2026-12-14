@@ -39,7 +39,7 @@ CORE_OBJ := $(filter-out $(BUILD)/obj/platform/%,$(OBJ))
 UNIT_SRC := $(wildcard tests/unit/*.c)
 UNIT_BIN := $(UNIT_SRC:tests/unit/%.c=$(BUILD)/unit/%$(EXE))
 
-.PHONY: all test clean switch studio
+.PHONY: all test clean switch studio studio_pc
 
 # Nintendo Switch (devkitPro): build/MiniSharpNX.nro; Makefile of the platform in platform/switch.
 switch: | $(TMPDIR)
@@ -84,6 +84,21 @@ $(BUILD)/obj/gui/%.o: gui/%.cpp $(wildcard gui/*.h) gui/third_party/textedit/Tex
 
 # the game "Graj" is built into the map editor (.incbin): rebuild it when the game's code changes
 $(BUILD)/obj/gui/studio_map.o: $(wildcard sdk/examples/GrajMapa/*.cs) sdk/examples/SprajtyFT/czytnik/FtSprite.cs
+
+# Nowe Studio PC (PLAN-STUDIO.md): make studio_pc -> build/studio_pc(.exe); te same moduly gui/ co stare Studio,
+# bez gui/studio.cpp i jego main (wlasny main w gui/pc/studio_pc.cpp)
+STUDIO_PC := $(BUILD)/studio_pc$(EXE)
+PC_OBJ    := $(filter-out $(BUILD)/obj/gui/studio.o $(BUILD)/obj/platform/pc_studio/main_studio.o,$(GUI_OBJ)) \
+             $(patsubst %.cpp,$(BUILD)/obj/%.o,$(wildcard gui/pc/*.cpp))
+
+studio_pc: $(STUDIO_PC)
+
+$(STUDIO_PC): $(PC_OBJ) $(CORE_OBJ)
+	$(CXX) -o $@ $(PC_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm
+
+$(BUILD)/obj/gui/pc/%.o: gui/pc/%.cpp $(wildcard gui/*.h) $(wildcard gui/pc/*.h) | $(TMPDIR)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(GUI_INC) $(INC) $(SDL_CFLAGS) -DFONT_FILE=gui/fonts/JetBrainsMono-Regular.ttf -c -o $@ $<
 
 $(BUILD)/obj/platform/pc_studio/main_studio.o: platform/pc_studio/main_studio.c gui/studio.h $(HDR) | $(TMPDIR)
 	@mkdir -p $(dir $@)

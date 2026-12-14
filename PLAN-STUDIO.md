@@ -9,7 +9,24 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
 
 ## Stan (aktualizuj na końcu każdej sesji)
 
-- 2026-12-14: plan napisany, gałąź `studio-pc`. **Następny: krok 0.**
+- 2026-12-14: plan napisany, gałąź `studio-pc`.
+- 2026-12-14 (krok 0): T1–T4 rozstrzygnięte (wszystkie wg rekomendacji, niżej). Szkielet `build/studio_pc.exe`
+  (`gui/pc/studio_pc.cpp`, `make studio_pc`, `tools\studio_pc.ps1`): ekran startowy (Nowy projekt, lista projektów
+  z Edytuj / Graj), okno projektu (Hierarchia: projekt + sceny z `mapy/`, Scena, Inspektor: projekt/scena/plik,
+  dół: Zasoby projektu = drzewo plików, Biblioteka = zaślepka, Konsola z Console.ReadLine), przegrody przeciągane,
+  układ i ostatni projekt w `<home>/studio_pc.cfg`. ▶ Graj = Program.cs projektu w panelu Scena (Gui.* nad obrazem),
+  ■ Stop / Esc. Sprawdzone zrzutem: TestSkryptow gra w panelu Scena; stare `studio.exe` dalej się buduje.
+  **Czeka na test Mańka** (krok 0 odhaczamy po jego „działa”). **Następny: krok 1.**
+- **Co da się wziąć ze starego Studia bez przepisywania** (przegląd z kroku 0):
+  - `studio_game.cpp` (Gfx, pad/klawiatura, dźwięk) i `studio_gui.cpp` (Gui.* gier) – już używane przez studio_pc.
+  - `studio_map.cpp`, `studio_iso.cpp`, `studio_assets.cpp`, `studio_anim.cpp`: każdy rysuje się „w bieżącym oknie
+    ImGui” (`*_ui()` zwraca false = zamknięty), więc wejdzie do panelu (BeginChild) bez zmian w środku; do
+    rozdzielenia na Hierarchię/Scenę/Inspektor trzeba będzie wyciągnąć z `studio_map.cpp` panel właściwości i listę
+    obiektów (krok 3). `studio_assets.cpp` ma czytnik `.bos`/`.zip` i eksport PNG+JSON – baza dla Biblioteki (krok 1).
+  - Edytor kodu (`TextEditor` + podpowiedzi `service.h`) siedzi w `studio.cpp` w przestrzeni anonimowej – do
+    wyjęcia do osobnego pliku przy kroku 6. Pomoc (`studio_help.cpp`) i Asystent AI (`studio_ai.cpp`, `AiHost`)
+    mają własne API – do podłączenia później.
+  - `splitter.h` (przegroda pionowa) użyty; poziomą ma `studio_pc.cpp` (`splitter_h`).
 
 ---
 
@@ -88,7 +105,7 @@ inspektor na żywo w czasie gry, wiele scen otwartych naraz, własne zdarzenia z
 
 ---
 
-## Do rozstrzygnięcia w kroku 0 (z rekomendacją)
+## Rozstrzygnięte w kroku 0 (Maniek 2026-12-14: wszystkie cztery wg rekomendacji)
 
 - **T1 Technologia okna.** Rekomendacja: dalej **C++ + Dear ImGui + SDL2** (jak stare Studio): bierzemy gotowy kod
   edytorów, gra (VM MiniSharp) chodzi w tym samym procesie („Graj” w oknie), rysowanie sceny = to samo co w grze.
@@ -110,7 +127,7 @@ inspektor na żywo w czasie gry, wiele scen otwartych naraz, własne zdarzenia z
 
 Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
-### 0. Szkielet nowego Studia [ ]
+### 0. Szkielet nowego Studia [~] (zrobione, czeka na test Mańka)
 - **Na start:** ten plik; `gui/studio.cpp` (pętla SDL/ImGui, Run, terminal), `Makefile` (cel `studio`),
   `tools/studio.ps1`; przegląd, co z `studio_map.cpp`, `studio_anim.cpp`, `studio_assets.cpp`, `studio_iso.cpp`
   da się wziąć bez ich przepisywania (lista w „Stan”).
@@ -191,11 +208,13 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
 ---
 
-## Notatka na start kroku 0 (dla nowej sesji)
+## Notatka na start kroku 1 (dla nowej sesji)
 
-Przeczytaj „Decyzje”, „Wymagania” i „Do rozstrzygnięcia”. Najpierw zapytaj Mańka o T1–T4 (rekomendacje są
-wyżej), potem szkielet. Pracujemy na gałęzi `studio-pc` (`git branch --show-current`); commity lokalne, bez pusha.
-Stare Studio: `tools\studio.ps1` / `build\studio.exe` – nie psuć (Maniek może go jeszcze używać do testów).
-W drzewie roboczym są niezacommitowane zmiany Mańka (`edytor.Pomysly.md`, `gry/TestSkryptow/Skrypty.cs`,
-`mapy/sala/*`, `skrypty/Automat.cs`, `start.json` → sala) – nie commitować ich bez pytania.
-Studio 3D (serwer Node, `tools\studio3d.ps1`) działa niezależnie; PLAN-3D wraca po kroku 1.
+Najpierw zapytaj Mańka, czy krok 0 działa u niego (`tools\studio_pc.ps1`: Edytuj TestSkryptow → ▶ Graj, przegrody,
+Graj z ekranu startowego); po „działa” zmień [~] na [x]. Potem krok 1 (Biblioteka, T3: `<studio_home>/Assets/`).
+Kod nowego Studia: `gui/pc/studio_pc.cpp` (jeden plik; przy kroku 1 wydziel panel Zasobów do `gui/pc/` – nowe pliki
+`gui/pc/*.cpp` Makefile łapie sam). Zrzuty bez klikania: `MS_STUDIO_PC_PROJECT=TestSkryptow`, `MS_STUDIO_PC_PLAY=1`,
+`MS_STUDIO_SHOT=<plik.bmp>`, `MS_STUDIO_PC_FRAMES=<n>` (opis na górze `studio_pc.cpp`). Na starcie przeczytaj
+`gui/studio_assets.h/.cpp` (czytnik `.bos`, eksport PNG+JSON) i `studio3d` (gdzie dziś „Wypal” zapisuje).
+Gałąź `studio-pc`, commity lokalne, bez pusha. Niezacommitowane zmiany Mańka w TestSkryptow i `edytor.Pomysly.md`
+– nie commitować bez pytania.
