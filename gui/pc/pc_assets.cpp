@@ -730,6 +730,11 @@ void inspector_body() {
         if (const JVal* o = jarr(j, "Obrazy")) for (auto& x : o->a) if (const JVal* s = jarr(&x, "Sprajty")) n += (int)s->a.size();
         ImGui::Text("Kafli: %d   obrazów: %d", n, jarr(j, "Obrazy") ? (int)jarr(j, "Obrazy")->a.size() : 0);
         ImGui::Text("Kafel %g, Proporcja %g, Kąt %g, JednostkaZ %g", j->num("Kafel", 0), j->num("Proporcja", 0), j->num("Kat", 0), j->num("JednostkaZ", 0));
+    } else if (a.kind == K_SCRIPT && !g_selLib) {
+        ImGui::BeginDisabled();
+        ImGui::Button("Edytuj skrypt");
+        ImGui::EndDisabled();
+        ImGui::SameLine(); ImGui::TextDisabled("(krok 6: edytor kodu)");
     } else if (a.kind == K_MODEL) ImGui::TextDisabled("Model 3D – źródło dla Studia 3D (wypalanie sprajtów).");
     else if (a.kind == K_SOUND) ImGui::TextDisabled(a.files.size() > 1 ? "Gra losuje jeden z plików." : "Dźwięk.");
 
