@@ -11,6 +11,10 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy punkt bez [x] → jego
 
 ## Stan (aktualizuj na końcu każdej sesji)
 
+- **2026-12-14 (wieczór): PLAN-3D WSTRZYMANY** – Maniek: nowe Studio na PC wg [PLAN-STUDIO.md](PLAN-STUDIO.md)
+  (gałąź `studio-pc`). PLAN-3D wraca po kroku 1 PLAN-STUDIO (Biblioteka); punkty 2c i 2b przeszły tam jako kroki
+  5 i 9. Studio 3D działa dalej jako osobne narzędzie.
+
 - 2026-12-14: punkt 0 zrobiony (audyt + ten plan).
 - 2026-12-14: **decyzje Mańka:** D1 = Three.js + serwer Node; D2 = najpierw Kenney i standardowe formaty, Fallout
   potem; D3 = skala jak postacie FT (~40 px/m, dokładnie ustalić w punkcie 2); D4 = interfejs po polsku.

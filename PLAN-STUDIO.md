@@ -1,0 +1,192 @@
+# PLAN-STUDIO: nowe Studio na PC (układ jak w Unity) + odtwarzacz gier na konsoli
+
+Gałąź **`studio-pc`** (założona 2026-12-14 od `main`, commit 400d90c). Decyzje Mańka z rozmowy 2026-12-14.
+**Jak pracujemy:** jeden krok = jedna sesja czatu. Na koniec kroku: test na **TestSkryptow** (projekt wzorcowy),
+lokalny commit na `studio-pc` (bez pusha), uzupełniona sekcja „Stan” i **notatka na start** następnego kroku.
+Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego „Na start”.
+
+---
+
+## Stan (aktualizuj na końcu każdej sesji)
+
+- 2026-12-14: plan napisany, gałąź `studio-pc`. **Następny: krok 0.**
+
+---
+
+## Decyzje Mańka (2026-12-14)
+
+1. **Stare Studio hibernuje.** Kod zostaje w repo (`gui/studio*.cpp`, menu hosta `app/`), działa jak dziś, ale go
+   nie rozwijamy. Z niego **bierzemy kawałki** do nowego (edytor map, edytor animacji, Zasoby, pudełka, edytor kodu).
+2. **Nowe Studio tylko na PC** (mysz, klawiatura, kilka paneli naraz). Wcześniejsza zasada „najpierw edytor na
+   konsoli” przestaje obowiązywać.
+3. **Na konsoli tylko odtwarzacz gier:** lista gier na karcie → uruchom. Bez edytora.
+4. **Studio eksportuje paczkę gry (.zip)** na konsolę.
+5. **Biblioteka (Assets) jest tylko do odczytu.** Pracujemy na kopiach w projekcie („Dodaj do projektu”), żeby nie
+   psuć oryginałów grafik.
+6. **Obiekt = GameObject + komponenty;** stare mapy wczytują się jako obiekty z jednym komponentem.
+7. Wszystkie propozycje 1–10 z rozmowy wchodzą do planu (niżej: „Wymagania”).
+8. Studio 3D (PLAN-3D.md) czeka na krok 1 (Biblioteka) – potem wypala wprost do Biblioteki, świat iso bierze
+   z Ustawień projektu.
+
+---
+
+## Jak ma wyglądać praca (cel)
+
+1. **Start Studia:** „Nowy projekt” / „Edytuj projekt” (lista projektów) / „Graj” (gotowa gra bez edytora).
+2. **Główne okno = edytor sceny** (scena = mapa iso):
+   - lewo: **Hierarchia** (drzewo obiektów sceny),
+   - środek: **Scena** (widok iso, narzędzia),
+   - prawo: **Inspektor** (zaznaczony obiekt i jego komponenty),
+   - dół: **Zasoby** (zakładki „Zasoby projektu” i „Biblioteka”) + **Konsola** (log, błędy, wyjście gry),
+   - góra: pasek narzędzi (kontekstowy) + **▶ Graj** / **Graj stąd** / **■ Stop**.
+3. **Pusty GameObject** to podstawa; „Dodaj komponent”: Sprajt, Animacja, Pudełko, Skrypt, Dźwięk.
+4. Kontekstowo: obiekt ze skryptem → „Edytuj skrypt” (edytor kodu, powrót do sceny); obiekt z animacją →
+   „Animacje” (edytor animacji tego obiektu); „Nowy skrypt” tworzy plik z szablonem i od razu go otwiera.
+5. Na koniec: „Eksportuj grę” → `.zip` → konsola → odtwarzacz.
+
+---
+
+## Wymagania (propozycje 1–10, przyjęte 2026-12-14)
+
+1. **Dwie nazwy:** **Biblioteka** = wspólny folder Assets, tylko do odczytu; **Zasoby projektu** = kopie
+   w projekcie, na nich pracujemy. „Dodaj do projektu” kopiuje zasób ze wszystkim, co do niego należy (PNG, `.json`,
+   dźwięki); zasób pamięta pochodzenie (`Zrodlo`); „Przywróć z Biblioteki” zawsze z pytaniem (nadpisuje zmiany).
+   Projekt = jeden folder z kompletem plików (gotowy do paczki na konsolę).
+2. **Typy zasobów** rozpoznawane przy dodaniu, z ikoną i miniaturą: Obraz, Kafel, Sprajt animowany, Dźwięk, Skrypt,
+   Scena, Prefab, Model 3D (tylko źródło dla Studia 3D). Typ decyduje, co robi przeciągnięcie na scenę (kafel →
+   kafel, sprajt animowany → obiekt z animacją, dźwięk → komponent dźwięku zaznaczonego obiektu).
+3. **Prefaby (szablony obiektów):** obiekt z komponentami zapisany jako zasób; stawiasz wiele razy; zmiana szablonu
+   zmienia wszystkie; w obiekcie można nadpisać pojedyncze pola (pole nadpisane = wyróżnione w inspektorze).
+4. **Inspektor czyta publiczne pola skryptu** (`public string cel; public float zasieg = 6;`) przez refleksję
+   kompilatora i zapisuje wartości w scenie – zamiast ręcznych „właściwości”. Typy na start: liczby, tekst, bool,
+   enum, odwołanie do obiektu sceny (lista nazw), zdarzenie/zmienna (lista z ustawień projektu).
+5. **Ustawienia projektu** (jedno okno): scena startowa, świat iso (Kafel, Proporcja, Kąt, JednostkaZ – jak
+   `IsoWorld`), zdarzenia i zmienne gry, profil stylu Studia 3D, **zmienne globalne** przeżywające zmianę sceny
+   (gracz, ekwipunek).
+6. **Precyzja układania** (z dokumentu Mańka `docs/hej musimy przemyslec na nowo edytor map…docx`): strzałki/D-pad
+   po **osiach iso**, przyciąganie do siatki **dopasowanej do pudełka** wybranego kafla, **warstwy wysokości** (krok
+   ustawiany, np. 10 jednostek) z ukrywaniem tego, co powyżej/poniżej, **pudełka nie mogą się przecinać**, rysowanie
+   pudełka jak zaznaczanie jednostek w RTS (najpierw podstawa po siatce, potem wysokość), widok Sprajty / Pudła / Oba.
+7. **Narzędzia kontekstowe:** pasek zmienia się z zaznaczeniem – nic → wstawianie (kafel/prefab z Zasobów);
+   kafel → przesuń, obróć, powiel, usuń; obiekt ze skryptem → „Edytuj skrypt”; z animacją → „Animacje”.
+8. **Graj / Graj stąd:** „Graj” od startu sceny, „Graj stąd” stawia gracza w miejscu kursora. Zmiany w czasie gry
+   przepadają po Stop (scena bezpieczna, jak w Unity). Gra działa w oknie Studia, Konsola pokazuje log i błędy
+   z linią (klik = skok do kodu).
+9. **Cofnij / Ponów wspólne** dla sceny, hierarchii i inspektora (każda zmiana pozycji, pudełka, pola, komponentu).
+10. **TestSkryptow = projekt wzorcowy:** każdy krok kończy się tym, że TestSkryptow działa w nowym Studiu
+    (stare mapy wczytane bez strat); na końcu kroku 2 – także na konsoli z paczki.
+
+**Potem (zapisane, nie teraz):** mapy proceduralne, superkafle z FreeFT (samo-dopasowanie sąsiednich kafli),
+inspektor na żywo w czasie gry, wiele scen otwartych naraz, własne zdarzenia z kodu (częściowo już są: Zd./Zm.).
+
+---
+
+## Do rozstrzygnięcia w kroku 0 (z rekomendacją)
+
+- **T1 Technologia okna.** Rekomendacja: dalej **C++ + Dear ImGui + SDL2** (jak stare Studio): bierzemy gotowy kod
+  edytorów, gra (VM MiniSharp) chodzi w tym samym procesie („Graj” w oknie), rysowanie sceny = to samo co w grze.
+  Nasz ImGui to 1.91.9b **bez dokowania** – na start stały układ paneli z przeciąganymi przegrodami (bez nowej
+  zależności); gałąź docking ImGui dopiero, gdy stały układ zacznie przeszkadzać. Studio 3D (przeglądarka) zostaje
+  osobnym narzędziem, uruchamianym z menu Studia.
+- **T2 Paczka na konsoli.** Rekomendacja: odtwarzacz **rozpakowuje** `.zip` do `sdmc:/minisharpnx/gry/<Nazwa>/` przy
+  pierwszym uruchomieniu (gry dalej czytają zwykłe pliki; zapisy gry w osobnym folderze, nie w paczce). Odczyt
+  wprost z zip (mamy czytnik ZIP od `.bos`) – później, jeśli rozpakowywanie będzie za wolne.
+- **T3 Miejsce Biblioteki.** Rekomendacja: `<studio_home>/Assets/` z podfolderami `Grafika`, `Kafle`, `Animacje`,
+  `Dzwieki`, `Modele`, `Prefaby`; źródła lokalne (FT) i CC0 (Kenney) w podfolderach z nazwą źródła; plik
+  `Assets/zrodla.json` z licencją każdego źródła (FT – tylko lokalnie, nigdy do repo).
+- **T4 Plik sceny.** Rekomendacja: `<projekt>/sceny/<nazwa>.json` (nowy format: obiekty, komponenty, hierarchia,
+  `"Wersja"`), stare `mapy/<m>/mapa.json` + `iso.json` czytane i przy zapisie przenoszone (z kopią starego pliku).
+
+---
+
+## Kroki (jeden na sesję)
+
+Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
+
+### 0. Szkielet nowego Studia [ ]
+- **Na start:** ten plik; `gui/studio.cpp` (pętla SDL/ImGui, Run, terminal), `Makefile` (cel `studio`),
+  `tools/studio.ps1`; przegląd, co z `studio_map.cpp`, `studio_anim.cpp`, `studio_assets.cpp`, `studio_iso.cpp`
+  da się wziąć bez ich przepisywania (lista w „Stan”).
+- **Zakres:** decyzje T1–T4 z Mańkiem; nowy program `build/studio_pc.exe` (`gui/pc/…`, cel `make studio_pc`,
+  `tools/studio_pc.ps1`); okno z układem paneli (Hierarchia / Scena / Inspektor / Zasoby+Konsola, przeciągane
+  przegrody, układ zapamiętany); ekran startowy: Nowy projekt / Edytuj projekt / Graj (na razie Graj = uruchom
+  `Program.cs` projektu jak stare Run).
+- **Test:** TestSkryptow otwiera się z listy, „Graj” uruchamia grę w oknie.
+- **Gotowe gdy:** Maniek uruchamia nowe Studio, widzi układ i odpala TestSkryptow; stare Studio dalej działa.
+
+### 1. Biblioteka i Zasoby projektu [ ]
+- **Zakres:** folder Biblioteki (T3); przeglądarka z dwiema zakładkami, miniatury, typy (wymaganie 2), filtr i
+  szukanie; „Dodaj do projektu” (kopiowanie z plikami towarzyszącymi, `Zrodlo`), „Przywróć z Biblioteki”;
+  przeniesienie do Biblioteki tego, co dziś rozsiane: Kenney (link), eksporty FT (`FT/kafle`, critters, dźwięki),
+  wyniki Studia 3D. Studio 3D: zapis do `Assets/…` (PLAN-3D wraca po tym kroku).
+- **Test:** astronauta (Studio 3D) i szpon FT dodane z Biblioteki do TestSkryptow; zmiana w kopii nie rusza
+  oryginału (sprawdzić sumą pliku).
+
+### 2. Paczka gry i odtwarzacz na konsoli [ ]
+- **Na start:** `app/menu.c`, `app/files.c` (menu hosta Switcha: lista programów i projektów), `tools/nx_ftp.sh`,
+  czytnik ZIP (`gui/studio_assets.cpp` – `.bos`).
+- **Zakres:** „Eksportuj grę” → `<Nazwa>.zip`: kod, skrypty, sceny, **tylko Zasoby projektu**, używane biblioteki
+  `lib/<X>/`, `gra.json` (nazwa, wersja, scena startowa, data); sprawdzenie przed eksportem (brakujące pliki,
+  błędy kompilacji). Konsola: odtwarzacz = menu hosta uproszczone do listy gier (rozpakowanie wg T2, „Graj”,
+  „Usuń”). Wysłanie: FTP z Studia (przycisk) albo ręcznie na kartę.
+- **Test:** TestSkryptow z paczki działa na Switchu (i w yuzu) tak samo jak na PC.
+- **Gotowe gdy:** Maniek eksportuje, wgrywa, gra na konsoli bez kopiowania plików ręcznie po folderach.
+
+### 3. Scena, Hierarchia (płaska), Inspektor, Graj / Graj stąd [ ]
+- **Na start:** `gui/studio_map.cpp` (rysowanie mapy, obiekty, panel właściwości, strefy, Graj),
+  `sdk/examples/lib/IsoMapa/IsoMapa.cs`.
+- **Zakres:** widok sceny z edytora map w środkowym panelu; Hierarchia = lista obiektów sceny (zaznaczanie,
+  nazwy, ukrywanie); Inspektor = dzisiejszy panel właściwości (nazwa, opis, kursor, skrypt, pola); pasek narzędzi
+  kontekstowy (wymaganie 7); Cofnij/Ponów (wymaganie 9); Graj i Graj stąd w oknie, Stop przywraca scenę (wymaganie 8).
+- **Test:** mapa sala z TestSkryptow edytowana i grana w nowym Studiu; Graj stąd przy dźwigni.
+
+### 4. Precyzja układania i Ustawienia projektu [ ]
+- **Zakres:** wymaganie 6 (osie iso, przyciąganie do pudełka, warstwy wysokości, zakaz przecinania, rysowanie
+  pudełka podstawa → wysokość, widok Sprajty/Pudła/Oba); okno Ustawień projektu (wymaganie 5, bez zmiennych
+  globalnych – te w kroku 6).
+- **Test:** Maniek układa fragment ściany i podłogi w sali bez przestawiania ręcznego; warstwa 2 ukryta przy
+  edycji warstwy 1.
+
+### 5. GameObject i komponenty [ ]
+- **Zakres:** nowy plik sceny (T4) z obiektami i komponentami (Sprajt, Animacja, Pudełko, Skrypt, Dźwięk);
+  wczytanie starych map (obiekt = jeden komponent), zapis z kopią starego pliku; IsoMapa w grze tworzy obiekty z
+  komponentów (animacja: `AnimZasob`/`OdtwarzaczAnim`/`Stwor` przeniesione z TestSkryptow do biblioteki – dawny
+  punkt 2c z PLAN-3D); „Dodaj komponent”, pusty GameObject; przeciąganie zasobu na scenę wg typu.
+- **Test:** astronauta i łazik postawione w edytorze (bez `Pokaz.cs`) stoją w grze z kierunkiem i animacją;
+  stare obiekty sali działają jak przedtem.
+
+### 6. Skrypty z inspektora [ ]
+- **Zakres:** „Nowy skrypt” (szablon klasy, od razu w edytorze kodu), „Edytuj skrypt”, powrót do sceny w tym samym
+  miejscu; inspektor publicznych pól skryptu (wymaganie 4); błąd kompilacji w Konsoli z klikiem do linii; zmienne
+  globalne gry między scenami (wymaganie 5).
+- **Test:** nowy skrypt „Lampka2” z polem `public float okres = 1;` dodany do obiektu, wartość zmieniona w
+  inspektorze działa w grze; zmienna globalna przeżywa przejście sala → piwnica.
+
+### 7. Animacje obiektu [ ]
+- **Na start:** `gui/studio_anim.cpp` (kroki, czasy, zdarzenia, dźwięki).
+- **Zakres:** komponent Animacja (zasób, animacja startowa, kierunek), przycisk „Animacje” → edytor animacji tego
+  zasobu (kopii w projekcie), powrót; podgląd animacji w scenie (odtwarzanie kroków w edytorze).
+- **Test:** szpon w sali: zmiana zdarzenia „krok L” w edytorze animacji słychać w grze.
+
+### 8. Prefaby [ ]
+- **Zakres:** wymaganie 3 (zapis obiektu jako prefab, stawianie, zmiana szablonu zmienia wszystkie, nadpisane
+  pola wyróżnione); prefab jako typ zasobu.
+- **Test:** drzwi FT (sprajt, pudełko, skrypt Drzwi, animacje, dźwięk) jako prefab postawiony 3 razy; zmiana
+  dźwięku w prefabie zmienia wszystkie drzwi.
+
+### 9. Hierarchia rodzic–dzieci, ściany i drzwi z kawałków [ ]
+- **Zakres:** obiekty-dzieci (pozycja względem rodzica, przesuwanie całości); obiekt złożony z kilku pudełek
+  (ściana z 5 kawałków jako jedna całość do zaznaczania – z dokumentu Mańka); Studio 3D eksportuje model pocięty
+  na kawałki jako prefab z dziećmi (dawny punkt 2b z PLAN-3D: drzwi przepuszczają gracza, narożnik „L”).
+- **Test:** drzwi `wall-door` ze station-kit: gracz przechodzi pod nadprożem i jest poprawnie zasłaniany.
+
+---
+
+## Notatka na start kroku 0 (dla nowej sesji)
+
+Przeczytaj „Decyzje”, „Wymagania” i „Do rozstrzygnięcia”. Najpierw zapytaj Mańka o T1–T4 (rekomendacje są
+wyżej), potem szkielet. Pracujemy na gałęzi `studio-pc` (`git branch --show-current`); commity lokalne, bez pusha.
+Stare Studio: `tools\studio.ps1` / `build\studio.exe` – nie psuć (Maniek może go jeszcze używać do testów).
+W drzewie roboczym są niezacommitowane zmiany Mańka (`edytor.Pomysly.md`, `gry/TestSkryptow/Skrypty.cs`,
+`mapy/sala/*`, `skrypty/Automat.cs`, `start.json` → sala) – nie commitować ich bez pytania.
+Studio 3D (serwer Node, `tools\studio3d.ps1`) działa niezależnie; PLAN-3D wraca po kroku 1.
