@@ -13,5 +13,8 @@ void pc_export_open(const std::string& projDir, const std::string& name);   /* o
 void pc_export_window();                                                      /* co klatkę (rysuje, gdy otwarte) */
 /* ▶ Graj projektu: od teraz zapisuje ścieżki plików spoza projektu (lib_set_path_watch) */
 void pc_export_play_begin(const std::string& projDir);
+/* „▶ Graj na konsoli”: sprawdzenie, paczka, wysyłka zmian, uruchomienie w odtwarzaczu (wszystko w tle) */
+void pc_export_play_on_console(const std::string& projDir, const std::string& name);
+std::string pc_export_status(bool* ok);       /* postęp / wynik ostatniego „Graj na konsoli” ("" = nic) */
 
 #endif

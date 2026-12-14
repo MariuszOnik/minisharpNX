@@ -114,6 +114,9 @@ std::string g_addr;
 /* pod g_mx */
 std::string g_rxName, g_msg; bool g_msgErr, g_news;
 float g_rxProg; bool g_rx;
+std::string g_cmdPlay; bool g_cmdStop;
+std::string g_hist, g_logOut;           /* ostatnie ~32 KB (dla nowego słuchacza) i jeszcze niewysłane */
+sock_t g_logSock = BAD_SOCK;            /* Studio słuchające logu (jedno) – tylko wątek serwera */
 
 void post(const std::string& msg, bool err) {
     SDL_LockMutex(g_mx); g_msg = msg; g_msgErr = err; g_news = true; SDL_UnlockMutex(g_mx);
@@ -124,33 +127,52 @@ std::string size_text(long long b) {
     return t;
 }
 
-void handle(sock_t c) {
+/* true = gniazdo zostaje (LOG) */
+bool handle(sock_t c) {
     std::string l;
-    if (!recv_line(c, l) || l.compare(0, 5, "MSNX ") != 0) return;
+    if (!recv_line(c, l) || l.compare(0, 5, "MSNX ") != 0) return false;
     std::string cmd = l.substr(5), arg;
     size_t sp = cmd.find(' ');
     if (sp != std::string::npos) { arg = cmd.substr(sp + 1); cmd = cmd.substr(0, sp); }
-    if (cmd == "PING") { std::string r = "OK MiniSharpNX odtwarzacz\n"; send_all(c, r.data(), r.size()); return; }
+    if (cmd == "PLAY" || cmd == "STOP") {
+        if (cmd == "PLAY" && !safe_game_name(arg)) { std::string r = "ERR zła nazwa\n"; send_all(c, r.data(), r.size()); return false; }
+        SDL_LockMutex(g_mx);
+        if (cmd == "PLAY") g_cmdPlay = arg; else g_cmdStop = true;
+        SDL_UnlockMutex(g_mx);
+        send_all(c, "OK\n", 3);
+        return false;
+    }
+    if (cmd == "LOG") {
+        if (g_logSock != BAD_SOCK) CLOSE_SOCK(g_logSock);  /* nowe Studio zastępuje stare */
+        SDL_LockMutex(g_mx);
+        std::string h = g_hist; g_logOut.clear();
+        SDL_UnlockMutex(g_mx);
+        std::string head = "OK\n";
+        if (!send_all(c, head.data(), head.size()) || !send_all(c, h.data(), h.size())) return false;
+        g_logSock = c;
+        return true;
+    }
+    if (cmd == "PING") { std::string r = "OK MiniSharpNX odtwarzacz\n"; send_all(c, r.data(), r.size()); return false; }
     if (cmd == "GET") {
-        if (!safe_game_name(arg)) { send_all(c, "NO\n", 3); return; }
+        if (!safe_game_name(arg)) { send_all(c, "NO\n", 3); return false; }
         std::string s;
         FILE* f = fopen((g_gry + "/" + arg + "/pliki.txt").c_str(), "rb");
-        if (!f) { send_all(c, "NO\n", 3); return; }
+        if (!f) { send_all(c, "NO\n", 3); return false; }
         char b[8192]; size_t n;
         while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n);
         fclose(f);
         std::string h = "OK " + std::to_string(s.size()) + "\n";
         if (send_all(c, h.data(), h.size())) send_all(c, s.data(), s.size());
-        return;
+        return false;
     }
     if (cmd == "PUT") {
         size_t sp2 = arg.rfind(' ');
         std::string name = sp2 == std::string::npos ? "" : arg.substr(0, sp2);
         long long size = sp2 == std::string::npos ? -1 : atoll(arg.c_str() + sp2 + 1);
-        if (!safe_game_name(name) || size < 0) { std::string r = "ERR zła nazwa\n"; send_all(c, r.data(), r.size()); return; }
+        if (!safe_game_name(name) || size < 0) { std::string r = "ERR zła nazwa\n"; send_all(c, r.data(), r.size()); return false; }
         std::string zip = g_gry + "/" + name + ".zip", part = zip + ".part";
         FILE* f = fopen(part.c_str(), "wb");
-        if (!f) { std::string r = "ERR nie zapisze " + part + "\n"; send_all(c, r.data(), r.size()); return; }
+        if (!f) { std::string r = "ERR nie zapisze " + part + "\n"; send_all(c, r.data(), r.size()); return false; }
         SDL_LockMutex(g_mx); g_rx = true; g_rxName = name; g_rxProg = 0; SDL_UnlockMutex(g_mx);
         static char buf[65536];
         long long left = size;
@@ -171,19 +193,32 @@ void handle(sock_t c) {
         std::string r = ok ? "OK\n" : "ERR nie odebrano całej paczki\n";
         send_all(c, r.data(), r.size());
         post(ok ? "Odebrano ze Studia: " + name + " (" + size_text(size) + ") – A = Graj" : "Przerwane odbieranie " + name, !ok);
-        return;
+        return false;
     }
+    return false;
 }
 
+void log_flush() {
+    if (g_logSock == BAD_SOCK) return;
+    char b[256];
+    if (wait_sock(g_logSock, false, 0) > 0 && recv(g_logSock, b, sizeof b, 0) <= 0) {   /* Studio się rozłączyło */
+        CLOSE_SOCK(g_logSock); g_logSock = BAD_SOCK; return;
+    }
+    SDL_LockMutex(g_mx);
+    std::string out; out.swap(g_logOut);
+    SDL_UnlockMutex(g_mx);
+    if (!out.empty() && !send_all(g_logSock, out.data(), out.size())) { CLOSE_SOCK(g_logSock); g_logSock = BAD_SOCK; }
+}
 int server_thread(void*) {
     while (!g_stop) {
-        if (wait_sock(g_listen, false, 250) <= 0) continue;
+        log_flush();
+        if (wait_sock(g_listen, false, 50) <= 0) continue;
         sockaddr_in a; socklen_t_ al = sizeof a;
         sock_t c = accept(g_listen, (sockaddr*)&a, &al);
         if (c == BAD_SOCK) continue;
-        handle(c);
-        CLOSE_SOCK(c);
+        if (!handle(c)) CLOSE_SOCK(c);
     }
+    if (g_logSock != BAD_SOCK) { log_flush(); CLOSE_SOCK(g_logSock); g_logSock = BAD_SOCK; }
     return 0;
 }
 
@@ -255,6 +290,26 @@ void pn_stop() {
 
 std::string pn_address() { return g_addr; }
 
+void pn_log(const char* t) {
+    if (!g_mx || !t) return;
+    SDL_LockMutex(g_mx);
+    g_hist += t;
+    if (g_hist.size() > 48 * 1024) g_hist.erase(0, g_hist.size() - 32 * 1024);
+    if (g_logSock != BAD_SOCK || g_logOut.size() < 256 * 1024) g_logOut += t;
+    if (g_logOut.size() > 512 * 1024) g_logOut.erase(0, g_logOut.size() - 256 * 1024);
+    SDL_UnlockMutex(g_mx);
+}
+
+bool pn_take_command(std::string* play, bool* stop) {
+    if (!g_mx) return false;
+    SDL_LockMutex(g_mx);
+    bool any = !g_cmdPlay.empty() || g_cmdStop;
+    *play = g_cmdPlay; *stop = g_cmdStop;
+    g_cmdPlay.clear(); g_cmdStop = false;
+    SDL_UnlockMutex(g_mx);
+    return any;
+}
+
 bool pn_receiving(std::string* name, float* progress) {
     if (!g_mx) return false;
     SDL_LockMutex(g_mx);
@@ -322,4 +377,37 @@ bool pn_put(const std::string& ip, const std::string& name, const std::string& z
     if (!ok) *why = l.compare(0, 4, "ERR ") == 0 ? "konsola: " + l.substr(4) : "przerwane wysyłanie do odtwarzacza";
     CLOSE_SOCK(s);
     return ok;
+}
+
+namespace {
+bool simple_cmd(const std::string& ip, const std::string& q, std::string* why) {
+    sock_t s = connect_to(ip, 2000, why);
+    if (s == BAD_SOCK) return false;
+    std::string l;
+    bool ok = send_all(s, q.data(), q.size()) && recv_line(s, l) && l == "OK";
+    if (!ok) *why = l.compare(0, 4, "ERR ") == 0 ? "konsola: " + l.substr(4) : "konsola nie potwierdziła";
+    CLOSE_SOCK(s);
+    return ok;
+}
+}
+bool pn_play(const std::string& ip, const std::string& name, std::string* why) { return simple_cmd(ip, "MSNX PLAY " + name + "\n", why); }
+bool pn_stop_game(const std::string& ip, std::string* why) { return simple_cmd(ip, "MSNX STOP\n", why); }
+
+bool pn_log_stream(const std::string& ip, volatile bool* stop, void (*onText)(const char* s, size_t n, void* u), void* u) {
+    sock_t s = connect_to(ip, 1000, nullptr);
+    if (s == BAD_SOCK) return false;
+    std::string l;
+    if (!send_all(s, "MSNX LOG\n", 9) || !recv_line(s, l) || l != "OK") { CLOSE_SOCK(s); return false; }
+    onText(nullptr, 0, u);              /* połączono */
+    char b[16384];
+    while (!*stop) {
+        int w = wait_sock(s, false, 200);
+        if (w < 0) break;
+        if (w == 0) continue;
+        int k = recv(s, b, sizeof b, 0);
+        if (k <= 0) break;
+        onText(b, (size_t)k, u);
+    }
+    CLOSE_SOCK(s);
+    return true;
 }

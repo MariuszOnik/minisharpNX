@@ -4,5 +4,5 @@
 #define MS_PC_OPEN_H
 #include <string>
 /* skrypt w edytorze kodu; folder = projekt (VS Code otwiera go obok, z podpowiedziami plików); how = czym otwarto */
-bool pc_open_code(const std::string& file, const std::string& folder, std::string* how);
+bool pc_open_code(const std::string& file, const std::string& folder, std::string* how, int line = 0);
 #endif

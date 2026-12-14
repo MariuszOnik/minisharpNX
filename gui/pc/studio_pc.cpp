@@ -20,6 +20,7 @@
 #include "splitter.h"
 #include "pc_assets.h"
 #include "pc_export.h"
+#include "pc_remote.h"
 #include "game_run.h"
 #include <string>
 #include <vector>
@@ -169,6 +170,7 @@ void open_project(const std::string& name) {
     g_project = name;
     g_projDir = g_home + "/" + name;
     pc_assets_open_project(g_projDir);
+    pc_remote_set_project(g_projDir);
     g_scenes = is_dir(g_projDir + "/mapy") ? list_dir(g_projDir + "/mapy", true) : std::vector<std::string>();
     g_startScene.clear();
     std::string st = read_file(g_projDir + "/start.json");
@@ -181,7 +183,7 @@ void open_project(const std::string& name) {
 
 /* ---------- uruchamianie gry: gui/game_run.cpp (wspólne z odtwarzaczem na konsoli) ---------- */
 char g_input[512];
-bool g_focusInput, g_showConsole, g_showLibrary;
+bool g_focusInput, g_showConsole, g_showLibrary, g_showSwitch;
 bool g_playOnly;                        /* „Graj” z ekranu startowego: gra na całe okno, Stop wraca do startu */
 
 int stop_pressed() { SDL_PumpEvents(); return SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE]; }
@@ -377,6 +379,14 @@ void bottom_ui() {
             console_ui();
             ImGui::EndTabItem();
         }
+        pc_remote_take_news();
+        ImGuiTabItemFlags sf = g_showSwitch ? ImGuiTabItemFlags_SetSelected : 0;
+        g_showSwitch = false;
+        std::string sw = std::string(pc_remote_connected() ? "Konsola Switch ●" : "Konsola Switch") + "###switch";
+        if (ImGui::BeginTabItem(sw.c_str(), nullptr, sf)) {
+            pc_remote_tab();
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
 }
@@ -393,6 +403,13 @@ void toolbar_ui() {
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Eksportuj grę", ImVec2(150, bh))) pc_export_open(g_projDir, g_project);
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.32f, 0.5f, 1));
+        if (ImGui::Button("▶ Graj na konsoli", ImVec2(170, bh))) { pc_export_play_on_console(g_projDir, g_project); g_showSwitch = true; }
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Paczka (z polem „Dołącz” z okna eksportu) → wysyłka samych zmian → gra rusza na konsoli.\n"
+                              "Na konsoli musi być otwarta lista gier (MiniSharpNX). Wyjście gry: zakładka Konsola Switch.");
     } else {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1));
         if (ImGui::Button("■ Stop", ImVec2(110, bh))) game_stop();
@@ -401,6 +418,17 @@ void toolbar_ui() {
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s", gr_status().c_str());
+    bool ok;
+    std::string st = pc_export_status(&ok);
+    ImGui::SameLine(0, 24);
+    ImGui::TextColored(pc_remote_connected() ? ImVec4(0.5f, 0.9f, 0.5f, 1) : ImVec4(0.5f, 0.5f, 0.55f, 1), pc_remote_connected() ? "● Switch" : "○ Switch");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(pc_remote_connected() ? "połączono z odtwarzaczem na konsoli" : "konsola niepołączona (uruchom na niej MiniSharpNX)");
+    if (!st.empty()) {
+        ImGui::SameLine();
+        std::string shown = st.size() > 110 ? st.substr(0, 107) + "..." : st;
+        ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.5f, 1) : ImVec4(1, 0.5f, 0.45f, 1), "%s", shown.c_str());
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", st.c_str());
+    }
 }
 
 bool project_screen() {        /* false = zamknij Studio */
@@ -533,6 +561,7 @@ int main(int argc, char** argv) {
     game_set_font(g_font);
     gui_init(nullptr);
     pc_assets_init(ren, g_home);
+    pc_remote_init();
     pc_export_init(g_home);
 
     load_settings();
@@ -541,6 +570,7 @@ int main(int argc, char** argv) {
         open_project(p);
         if (getenv("MS_STUDIO_PC_PLAY")) play(g_projDir);
         if (getenv("MS_STUDIO_PC_EXPORT") && !getenv("MS_STUDIO_PC_EXPORT_AT")) pc_export_open(g_projDir, g_project);
+        if (getenv("MS_STUDIO_PC_KONSOLA")) { pc_export_play_on_console(g_projDir, g_project); g_showSwitch = true; }   /* test */
         if (const char* t = getenv("MS_STUDIO_PC_TAB")) { g_showLibrary = !strcmp(t, "biblioteka"); g_showConsole = !strcmp(t, "konsola"); }
     }
     const char* shot = getenv("MS_STUDIO_SHOT");
@@ -581,6 +611,7 @@ int main(int argc, char** argv) {
     gr_stop();
     save_settings();
     gui_shutdown();
+    pc_remote_shutdown();
     pc_assets_shutdown();
     game_shutdown();
     ImGui_ImplSDLRenderer2_Shutdown();

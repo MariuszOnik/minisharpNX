@@ -70,6 +70,14 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   **Wysyłka bez ftpd:** odtwarzacz na liście gier słucha na porcie 5100 (`gui/player_net.cpp`: PING, GET spisu,
   PUT paczki; Switch – sockety libnx zamykane przed wyjściem, PC – tylko 127.0.0.1); „Wyślij na konsolę” najpierw
   próbuje odtwarzacza, potem ftpd pod adresem z pola.
+  **Zdalnie przez Wi-Fi:** „▶ Graj na konsoli” na pasku Studia (paczka → wysyłka zmian → PLAY w odtwarzaczu), zakładka
+  „Konsola Switch” (`gui/pc/pc_remote.cpp`: log odtwarzacza i wyjście gry na żywo, „plik.cs line N” → klik otwiera
+  VS Code w tej linii, Stop gry na konsoli); skrypty: „Edytuj skrypt” / dwuklik = VS Code (`gui/pc/pc_open.cpp`, do
+  kroku 6). Lista „Dołącz” rośnie z każdym ▶ Graj i jest zapamiętana (`eksport/<Nazwa>.dolaczone.txt`); paczka
+  zmian, która usunęłaby z konsoli dołączony plik, jest wstrzymana z wyjaśnieniem. A/B i X/Y na Switchu wg napisów.
+  **Pomysły Mańka na później:** ekran ładowania gry (najpierw pomiar w logu: kompilacja / Start / 1. klatka, potem
+  ewentualnie `Game.Ladowanie(postęp)` z korutyny); „Zapisz scenę” + gwiazdka + zapis przed Graj (krok 3); nowe
+  `.nro` przez kanał odtwarzacza (bez ftpd); sterowanie grą z klawiatury PC.
   **Odtwarzacz** (`gui/player.cpp`, wspólny dla `.nro` i `build/player.exe` – `make player`, folder
   `build/player_home`): na Switchu startuje zamiast starego Studia; lista gier z `gry/` (paczki i rozpakowane foldery,
   wersja, rozmiar, stan „nowa / nowsza paczka / gotowa”), A = Graj (rozpakowanie wg T2 do `gry/<Nazwa>/` przy

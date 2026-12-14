@@ -30,12 +30,12 @@ std::string find_vscode() {
 }
 }
 
-bool pc_open_code(const std::string& file, const std::string& folder, std::string* how) {
+bool pc_open_code(const std::string& file, const std::string& folder, std::string* how, int line) {
 #ifdef _WIN32
     std::string code = find_vscode();
     if (!code.empty()) {
         /* "Code.exe" "folder" -g "plik": okno z projektem, plik otwarty (drugi raz – to samo okno) */
-        std::string cmd = "\"" + win_path(code) + "\" \"" + win_path(folder) + "\" -g \"" + win_path(file) + "\"";
+        std::string cmd = "\"" + win_path(code) + "\" \"" + win_path(folder) + "\" -g \"" + win_path(file) + (line > 0 ? ":" + std::to_string(line) : "") + "\"";
         STARTUPINFOA si{}; si.cb = sizeof si;
         PROCESS_INFORMATION pi{};
         if (CreateProcessA(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {

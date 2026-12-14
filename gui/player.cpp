@@ -52,6 +52,7 @@ void logf(const char* fmt, ...) {
     char b[600];
     va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a);
     if (g_cfg->log) g_cfg->log(b); else fputs(b, stdout);
+    pn_log(b);                          /* Studio PC: Konsola Switch */
 }
 
 /* ---------- pliki ---------- */
@@ -141,6 +142,7 @@ void out_write(const char* s) {
     if (g_out.size() > 128 * 1024) g_out.erase(0, g_out.size() - 96 * 1024);
     g_outScroll = true;
     if (g_cfg->log) g_cfg->log(s);
+    pn_log(s);
 }
 void on_wait() {}
 void on_error() { g_endError = true; }
@@ -555,6 +557,22 @@ extern "C" int player_run(const StudioConfig* cfg) {
         {
             std::string m; bool e = false;
             if (pn_poll(&m, &e)) { logf("gracz: %s\n", m.c_str()); g_msg = m; g_msgErr = e; if (g_screen == S_LIST || g_screen == S_END) scan(); }
+            /* polecenia ze Studia PC: Stop / Graj (PLAY przy rozpakowywaniu czeka na koniec) */
+            static std::string pendingPlay;
+            std::string pl; bool st = false;
+            if (pn_take_command(&pl, &st)) {
+                if (st && g_screen == S_PLAY) { logf("gracz: Stop ze Studia\n"); out_write("\n(zatrzymano ze Studia)\n"); gr_stop(); end_with("", false); }
+                if (!pl.empty()) pendingPlay = pl;
+            }
+            if (!pendingPlay.empty() && g_screen != S_UNPACK) {
+                if (g_screen == S_PLAY) { out_write("\n(zatrzymano – Studio uruchamia grę)\n"); gr_stop(); end_with("", false); }
+                std::string name = pendingPlay; pendingPlay.clear();
+                scan();
+                int idx = -1;
+                for (int i = 0; i < (int)g_games.size(); i++) if (g_games[i].name == name) idx = i;
+                if (idx < 0) { g_msg = "Studio chce uruchomić " + name + ", a nie ma jej na liście"; g_msgErr = true; logf("gracz: %s\n", g_msg.c_str()); }
+                else { logf("gracz: Graj ze Studia: %s\n", name.c_str()); g_screen = S_LIST; g_sel = idx; play(idx); }
+            }
         }
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();

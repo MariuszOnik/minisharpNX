@@ -7,6 +7,7 @@
 #include "pc_files.h"
 #include "game_pack.h"
 #include "player_net.h"
+#include "pc_remote.h"
 #include <curl/curl.h>
 #include <map>
 #include <set>
@@ -163,6 +164,7 @@ void run_check() {
  * w projekt/, więc "../FT/a.spr" = "FT/a.spr" (na konsoli gry/<Nazwa>/FT/a.spr). Ścieżek bezwzględnych (sdmc:, C:/)
  * i takich, co wychodzą poza folder gry ("../../x"), nie da się tak przenieść – zostają BRAK. */
 bool g_addSeen = false;
+bool g_seenOld = false;                 /* lista wczytana z poprzedniej sesji Studia (eksport/<Nazwa>.dolaczone.txt) */
 struct Extra { std::string name, full, zip, why; bool dir = false; };   /* zip = nazwa w paczce ("" = nie da się) */
 std::vector<Extra> extras() {
     std::vector<Extra> v;
@@ -314,6 +316,8 @@ CURLcode ftp_put(const std::string& local) {
     return r;
 }
 bool g_sendFull = false;                /* „wyślij całą” zamiast samych zmian */
+bool g_chainPlay = false;               /* „▶ Graj na konsoli”: zip -> wysyłka -> PLAY */
+std::string g_chainMsg; bool g_chainOk; /* wynik dla paska Studia */
 int ftp_thread(void*) {
     if (!is_file(g_job.zip)) { g_job.msg = "nie czyta " + g_job.zip + " – najpierw Eksportuj"; g_job.done = true; return 0; }
     /* co ma konsola: spis rozpakowanej gry (gry/<Nazwa>/pliki.txt); różnica = paczka zmian, reszta zostaje na karcie */
@@ -344,7 +348,16 @@ int ftp_thread(void*) {
             if (t == them.end() || t->second.crc != m.second.crc || t->second.size != m.second.size) { changed.push_back(m.first); bytes += m.second.size; }
         }
         int gone = 0;
-        for (auto& t : them) if (!me.count(t.first)) gone++;
+        std::string goneOut;            /* dołączone spoza projektu, których ta paczka już nie ma */
+        for (auto& t : them) if (!me.count(t.first)) {
+            gone++;
+            if (goneOut.empty() && t.first.compare(0, 8, "projekt/") != 0 && t.first.compare(0, 4, "lib/") != 0) goneOut = t.first;
+        }
+        if (!goneOut.empty() && !g_sendFull) {
+            g_job.msg = "Na konsoli jest dołączony plik " + goneOut + ", którego ta paczka nie ma – odtwarzacz by go usunął. "
+                        "Zaznacz „Dołącz” w oknie eksportu (lista z ▶ Graj) i Eksportuj od nowa, albo zaznacz „całą”, jeśli ma zniknąć.";
+            g_job.done = true; return 0;
+        }
         if (changed.size() == me.size()) what = "cała paczka (wszystko inne niż na konsoli)";
         else {
             std::string part = g_home + "/eksport/" + g_name + ".zmiany.zip";
@@ -358,6 +371,11 @@ int ftp_thread(void*) {
     long sent = file_size(send);
     CURLcode r = CURLE_OK;
     if (direct) { g_job.ok = pn_put(ip, g_name, send, &g_job.progress, &why); }
+    std::string played;
+    if (g_job.ok && g_chainPlay) {
+        if (!direct) played = " – uruchom na konsoli (A), bo poszło przez ftpd";
+        else { std::string w; played = pn_play(ip, g_name, &w) ? " – gra rusza na konsoli" : " – nie uruchomił: " + w; }
+    }
     else { r = ftp_put(send); g_job.ok = r == CURLE_OK; }
     if (send != g_job.zip) remove(send.c_str());
     if (g_job.ok) {                     /* co jest na konsoli: Data paczki, kiedy, dokąd (okno eksportu to pokazuje) */
@@ -367,10 +385,38 @@ int ftp_thread(void*) {
         char d[32]; strftime(d, sizeof d, "%Y-%m-%d %H:%M", localtime(&now));
         write_file(sent_file(), pack_json_str(j, "Data") + "\n" + d + "\n" + g_job.host + "\n");
     }
-    g_job.msg = g_job.ok ? "wysłano " + via + " " + size_text(sent) + " – " + what + (direct ? ". Na konsoli: A = Graj" : ". W odtwarzaczu: Y = odśwież, A = Graj")
+    g_job.msg = g_job.ok ? "wysłano " + via + " " + size_text(sent) + " – " + what + (!played.empty() ? played : direct ? ". Na konsoli: A = Graj" : ". W odtwarzaczu: Y = odśwież, A = Graj")
                          : direct ? why : std::string("FTP: ") + curl_easy_strerror(r) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
     g_job.done = true;
     return 0;
+}
+
+/* lista „Dołącz” zostaje między sesjami Studia: bez niej paczka zmian po restarcie nie miałaby tych plików w spisie
+ * i odtwarzacz by je skasował */
+std::string seen_file() { return g_home + "/eksport/" + g_name + ".dolaczone.txt"; }
+void save_seen() {
+    auto it = g_seen.find(g_projDir);
+    if (it == g_seen.end() || it->second.empty()) return;
+    std::string t = std::string("dolacz ") + (g_addSeen ? "1" : "0") + "\n";
+    for (auto& s2 : it->second) t += s2.first + "\t" + s2.second.full + "\n";
+    make_dirs(g_home + "/eksport");
+    write_file(seen_file(), t);
+}
+void load_seen() {
+    auto& m = g_seen[g_projDir];
+    if (!m.empty()) return;
+    std::string t = read_file(seen_file());
+    if (t.empty()) return;
+    size_t p = 0, e;
+    bool first = true;
+    while ((e = t.find('\n', p)) != std::string::npos) {
+        std::string l = t.substr(p, e - p); p = e + 1;
+        if (first) { first = false; if (l.compare(0, 7, "dolacz ") == 0) { g_addSeen = l[7] == '1'; continue; } }
+        size_t tab = l.find('\t');
+        if (tab == std::string::npos) continue;
+        Seen& sn = m[l.substr(0, tab)]; sn.full = l.substr(tab + 1); sn.n = 1;
+    }
+    if (!m.empty()) { g_played.insert(g_projDir); g_seenOld = true; }
 }
 
 bool job_busy() { return g_job.kind != JOB_NONE; }
@@ -378,7 +424,7 @@ void job_start(int kind) {
     if (job_busy()) return;
     g_job.kind = kind; g_job.progress = 0; g_job.done = false; g_job.ok = false; g_job.msg.clear();
     g_job.zip = zip_path(); g_job.host = g_host;
-    if (kind == JOB_ZIP) { g_job.files = all_files(); g_job.json = gra_json(); }
+    if (kind == JOB_ZIP) { g_job.files = all_files(); g_job.json = gra_json(); save_seen(); }
     else { make_dirs(g_home + "/eksport"); write_file(host_file(), std::string(g_host) + "\n"); }
     g_job.th = SDL_CreateThread(kind == JOB_ZIP ? zip_thread : ftp_thread, "eksport", nullptr);
     if (!g_job.th) { g_job.kind = JOB_NONE; g_lastMsg = "nie ruszył wątek"; g_lastOk = false; }
@@ -388,7 +434,13 @@ void job_poll() {
     SDL_WaitThread(g_job.th, nullptr);
     g_job.th = nullptr;
     g_lastMsg = g_job.msg; g_lastOk = g_job.ok;
+    int was = g_job.kind;
     g_job.kind = JOB_NONE;
+    if (g_chainPlay) {
+        if (was == JOB_ZIP && g_job.ok) { job_start(JOB_FTP); return; }
+        g_chainPlay = false;
+        g_chainMsg = g_job.msg; g_chainOk = g_job.ok;
+    }
 }
 
 /* „Testuj paczkę na PC”: odtwarzacz (player.exe obok studio_pc.exe, ten sam co na konsoli) w osobnym folderze
@@ -490,16 +542,39 @@ void pc_export_init(const std::string& home) {
     while (!h.empty() && (h.back() == '\n' || h.back() == ' ')) h.pop_back();
     if (!h.empty()) snprintf(g_host, sizeof g_host, "%s", h.c_str());
     if (const char* e = getenv("MS_STUDIO_PC_FTP")) snprintf(g_host, sizeof g_host, "%s", e);
+    std::string hs = g_host;
+    pc_remote_set_ip(hs.substr(0, hs.find(':')));
+}
+
+void pc_export_play_on_console(const std::string& projDir, const std::string& name) {
+    if (job_busy()) return;
+    g_projDir = projDir; g_name = name;
+    load_seen();
+    g_zi = ZipInfo();
+    run_check();
+    if (!g_chk.compiled) { g_open = true; g_lastMsg = "błąd kompilacji – popraw i spróbuj znowu"; g_lastOk = false; return; }
+    g_chainPlay = true; g_chainMsg.clear();
+    job_start(JOB_ZIP);
+}
+
+std::string pc_export_status(bool* ok) {
+    *ok = true;
+    if (job_busy() && (g_chainPlay || g_job.kind != JOB_NONE)) {
+        char b[64]; snprintf(b, sizeof b, "%s %d%%", g_job.kind == JOB_ZIP ? "pakuję" : "wysyłam", (int)(g_job.progress * 100));
+        return b;
+    }
+    *ok = g_chainOk;
+    return g_chainMsg;
 }
 
 void pc_export_play_begin(const std::string& projDir) {
-    g_watchDir = projDir;
-    g_seen[projDir].clear();
+    g_watchDir = projDir;               /* lista rośnie (nie czyścimy przy każdym Graj – „Wyczyść listę” w oknie) */
     g_played.insert(projDir);
 }
 
 void pc_export_open(const std::string& projDir, const std::string& name) {
     g_projDir = projDir; g_name = name; g_open = true;
+    load_seen();
     g_zi = ZipInfo();
     g_lastMsg.clear();
     if (getenv("MS_STUDIO_PC_DOLACZ")) g_addSeen = true;     /* test: jak zaznaczone pole „Dołącz” */
@@ -575,7 +650,10 @@ void pc_export_window() {
         std::vector<Extra> ex = extras();
         int nFiles = 0;
         for (auto& e : ex) if (!e.dir) nFiles++;
-        ImGui::Text("Ostatnie ▶ Graj – gra sięgała po %d %s:", (int)ex.size(), ex.size() == 1 ? "ścieżkę" : "ścieżek");
+        ImGui::Text("▶ Graj – gra sięgała po %d %s%s:", (int)ex.size(), ex.size() == 1 ? "ścieżkę" : "ścieżek", g_seenOld ? " (lista zapamiętana z wcześniejszych sesji)" : "");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Wyczyść listę")) { g_seen[g_projDir].clear(); g_seenOld = false; remove(seen_file().c_str()); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lista rośnie z każdym ▶ Graj (żeby nic nie wypadło z paczki). Wyczyść i zagraj od nowa,\nżeby zobaczyć, czego gra używa teraz.");
         ImGui::BeginDisabled(add.empty() || job_busy());
         ImGui::Checkbox("##dolacz", &g_addSeen); ImGui::SameLine();
         ImGui::Text("Dołącz je do paczki: %d %s, %s – w paczce tam, gdzie szuka ich kod (\"../FT/x\" → FT/x obok projektu)",
@@ -589,7 +667,7 @@ void pc_export_window() {
             if (!e.why.empty()) { ImGui::SameLine(); ImGui::TextDisabled("– %s", e.why.c_str()); }
             warn++;
         }
-        if (nFiles) { ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Tylko to, po co gra sięgnęła w ostatnim ▶ Graj. Czego wtedy nie użyła (np. drzwi, kroki), tego tu nie ma – pograj dłużej i „Sprawdź ponownie”."); ImGui::PopStyleColor(); }
+        if (nFiles) { ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Tylko to, po co gra sięgnęła przy ▶ Graj. Czego nie użyła (np. drzwi, kroki), tego tu nie ma – pograj dłużej i „Sprawdź ponownie”."); ImGui::PopStyleColor(); }
     }
     if (!c.lits.empty()) {
         ImGui::Text("W kodzie (napisy z \"../\", \"sdmc:\", \"C:/\"):");
@@ -628,7 +706,7 @@ void pc_export_window() {
         ImGui::SetTooltip("Ten sam odtwarzacz co na konsoli, w osobnym folderze: gra widzi tylko pliki z paczki.");
     ImGui::AlignTextToFramePadding(); ImGui::Text("Konsola:"); ImGui::SameLine();
     ImGui::SetNextItemWidth(190);
-    ImGui::InputText("##host", g_host, sizeof g_host);
+    if (ImGui::InputText("##host", g_host, sizeof g_host)) { std::string hs = g_host; pc_remote_set_ip(hs.substr(0, hs.find(':'))); }
     ImGui::SameLine();
     ImGui::BeginDisabled(job_busy() || !have);
     if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
