@@ -151,6 +151,64 @@ void run_check() {
     g_chk.done = true;
 }
 
+/* ---------- dołączanie plików spoza projektu (tylko gdy użytkownik zaznaczy) ----------
+ * Pliki, po które gra sięgała w ostatnim ▶ Graj, idą do paczki tam, gdzie szuka ich kod: w paczce projekt leży
+ * w projekt/, więc "../FT/a.spr" = "FT/a.spr" (na konsoli gry/<Nazwa>/FT/a.spr). Ścieżek bezwzględnych (sdmc:, C:/)
+ * i takich, co wychodzą poza folder gry ("../../x"), nie da się tak przenieść – zostają BRAK. */
+bool g_addSeen = false;
+struct Extra { std::string name, full, zip, why; bool dir = false; };   /* zip = nazwa w paczce ("" = nie da się) */
+std::vector<Extra> extras() {
+    std::vector<Extra> v;
+    auto it = g_seen.find(g_projDir);
+    if (it == g_seen.end()) return v;
+    for (auto& s : it->second) {
+        Extra e; e.name = s.first; e.full = s.second.full;
+        e.dir = is_dir(e.full);
+        std::string n = s.first; for (auto& c : n) if (c == '\\') c = '/';
+        if (!e.dir && !is_file(e.full)) e.why = "nie ma na PC";
+        else if (n.empty() || n[0] == '/' || n.find(':') != std::string::npos) e.why = "ścieżka bezwzględna – zmień w kodzie";
+        else {
+            std::vector<std::string> parts{ "projekt" };
+            size_t p = 0;
+            bool bad = false;
+            while (p <= n.size()) {
+                size_t q = n.find('/', p); if (q == std::string::npos) q = n.size();
+                std::string seg = n.substr(p, q - p);
+                if (seg == "..") { if (parts.empty()) { bad = true; break; } parts.pop_back(); }
+                else if (!seg.empty() && seg != ".") parts.push_back(seg);
+                p = q + 1;
+            }
+            std::string z;
+            for (auto& s2 : parts) z += (z.empty() ? "" : "/") + s2;
+            std::string top = parts.empty() ? "" : lower(parts[0]);
+            if (bad || parts.empty()) e.why = "wychodzi poza folder gry";
+            else if (top == "projekt" || top == "lib" || top == "gra.json") e.why = "zderza się z " + parts[0] + "/ w paczce";
+            else e.zip = z;
+        }
+        v.push_back(e);
+    }
+    return v;
+}
+/* pliki do dołożenia (bez folderów: te powstaną same z plików w nich) */
+std::vector<PackFile> extra_files(long long* bytes) {
+    std::vector<PackFile> v;
+    if (bytes) *bytes = 0;
+    for (auto& e : extras())
+        if (!e.dir && !e.zip.empty()) { v.push_back({ e.full, e.zip }); if (bytes) *bytes += file_size(e.full); }
+    return v;
+}
+/* folder z Directory.Exists: będzie w paczce, gdy dołożymy jakiś plik w nim */
+bool dir_covered(const Extra& d, const std::vector<PackFile>& add) {
+    if (d.zip.empty()) return false;
+    for (auto& f : add) if (f.name.compare(0, d.zip.size() + 1, d.zip + "/") == 0) return true;
+    return false;
+}
+std::vector<PackFile> all_files() {
+    std::vector<PackFile> v = g_chk.files;
+    if (g_addSeen) for (auto& f : extra_files(nullptr)) v.push_back(f);
+    return v;
+}
+
 /* ---------- zapis paczki i FTP w osobnym wątku ---------- */
 enum { JOB_NONE, JOB_ZIP, JOB_FTP };
 struct Job {
@@ -233,7 +291,7 @@ void job_start(int kind) {
     if (job_busy()) return;
     g_job.kind = kind; g_job.progress = 0; g_job.done = false; g_job.ok = false; g_job.msg.clear();
     g_job.zip = zip_path(); g_job.host = g_host;
-    if (kind == JOB_ZIP) { g_job.files = g_chk.files; g_job.json = gra_json(); }
+    if (kind == JOB_ZIP) { g_job.files = all_files(); g_job.json = gra_json(); }
     else { make_dirs(g_home + "/eksport"); write_file(host_file(), std::string(g_host) + "\n"); }
     g_job.th = SDL_CreateThread(kind == JOB_ZIP ? zip_thread : ftp_thread, "eksport", nullptr);
     if (!g_job.th) { g_job.kind = JOB_NONE; g_lastMsg = "nie ruszył wątek"; g_lastOk = false; }
@@ -275,12 +333,13 @@ void pc_export_play_begin(const std::string& projDir) {
 void pc_export_open(const std::string& projDir, const std::string& name) {
     g_projDir = projDir; g_name = name; g_open = true;
     g_lastMsg.clear();
+    if (getenv("MS_STUDIO_PC_DOLACZ")) g_addSeen = true;     /* test: jak zaznaczone pole „Dołącz” */
     run_check();
     if (const char* e = getenv("MS_STUDIO_PC_EXPORT"))
         if (!strcmp(e, "zip") && g_chk.compiled) {      /* test: od razu, bez wątku */
             std::string why;
             make_dirs(g_home + "/eksport");
-            g_lastOk = pack_write(zip_path(), g_chk.files, gra_json(), &why);
+            g_lastOk = pack_write(zip_path(), all_files(), gra_json(), &why);
             g_lastMsg = g_lastOk ? "zapisano " + zip_path() : why;
             printf("eksport: %s\n", g_lastMsg.c_str());
         } else if (!strcmp(e, "ftp")) {                 /* test: wyślij istniejącą paczkę, bez wątku */
@@ -312,7 +371,10 @@ void pc_export_window() {
     ImGui::Text("Scena startowa: %s", c.start.empty() ? "(brak start.json)" : c.start.c_str());
 
     ImGui::SeparatorText("W paczce");
-    ImGui::Text("%d plików, %s", (int)c.files.size() + 1, size_text((long)c.bytes).c_str());
+    long long addB = 0;
+    int addN = g_addSeen ? (int)extra_files(&addB).size() : 0;
+    ImGui::Text("%d plików, %s", (int)c.files.size() + 1 + addN, size_text((long)(c.bytes + addB)).c_str());
+    if (addN) { ImGui::SameLine(); ImGui::TextColored(GREEN, "(w tym %d dołączonych spoza projektu)", addN); }
     ImGui::SameLine(); ImGui::TextDisabled("(z gra.json: nazwa, wersja = data eksportu, scena startowa)");
     if (!c.biggest.empty() && ImGui::TreeNode("Największe pliki")) {
         for (auto& b : c.biggest) ImGui::BulletText("%s  %s", b.first.c_str(), size_text(b.second).c_str());
@@ -330,7 +392,7 @@ void pc_export_window() {
         ImGui::TextDisabled("Pominięte: %s", s.c_str());
     }
 
-    ImGui::SeparatorText("Spoza projektu – NIE ma w paczce");
+    ImGui::SeparatorText("Spoza projektu");
     int warn = 0;
     for (auto& u : c.usesOut) { ImGui::TextColored(RED, "BRAK"); ImGui::SameLine(); ImGui::Text("uses.txt wskazuje folder poza projektem: %s", u.c_str()); warn++; }
     auto it = g_seen.find(g_projDir);
@@ -338,19 +400,26 @@ void pc_export_window() {
     if (!played) ImGui::TextColored(YELLOW, "W tej sesji nie było ▶ Graj tego projektu – uruchom grę i pochodź po niej, żeby Studio zobaczyło, po co sięga.");
     else if (it == g_seen.end() || it->second.empty()) ImGui::TextColored(GREEN, "✓ Ostatnie ▶ Graj: gra nie sięgała po pliki spoza projektu.");
     else {
-        std::map<std::string, std::pair<int, int>> dirs;    /* folder -> (plików, istnieje na PC) */
-        for (auto& s : it->second) {
-            std::string d = dir_of(s.first); for (auto& ch : d) if (ch == '\\') ch = '/';
-            auto& e = dirs[d.empty() ? s.first : d + "/"];
-            e.first++;
-            if (is_file(s.second.full) || is_dir(s.second.full)) e.second++;
-        }
-        ImGui::Text("Ostatnie ▶ Graj – gra sięgała po:");
-        for (auto& d : dirs) {
+        long long addBytes = 0;
+        std::vector<PackFile> add = extra_files(&addBytes);
+        std::vector<Extra> ex = extras();
+        int nFiles = 0;
+        for (auto& e : ex) if (!e.dir) nFiles++;
+        ImGui::Text("Ostatnie ▶ Graj – gra sięgała po %d %s:", (int)ex.size(), ex.size() == 1 ? "ścieżkę" : "ścieżek");
+        ImGui::BeginDisabled(add.empty() || job_busy());
+        ImGui::Checkbox("##dolacz", &g_addSeen); ImGui::SameLine();
+        ImGui::Text("Dołącz je do paczki: %d %s, %s – w paczce tam, gdzie szuka ich kod (\"../FT/x\" → FT/x obok projektu)",
+                    (int)add.size(), add.size() == 1 ? "plik" : "plików", size_text((long)addBytes).c_str());
+        ImGui::EndDisabled();
+        for (auto& e : ex) {
+            bool in = g_addSeen && (e.dir ? dir_covered(e, add) : !e.zip.empty());
+            if (in) { ImGui::TextColored(GREEN, "W PACZCE"); ImGui::SameLine(); ImGui::Text("%s%s", e.name.c_str(), e.dir ? "  (folder)" : ""); ImGui::SameLine(); ImGui::TextDisabled("→ %s", e.zip.c_str()); continue; }
             ImGui::TextColored(RED, "BRAK"); ImGui::SameLine();
-            ImGui::Text("%s  (%d %s, na PC jest %d)", d.first.c_str(), d.second.first, d.second.first == 1 ? "ścieżka" : "ścieżek", d.second.second);
+            ImGui::Text("%s%s", e.name.c_str(), e.dir ? "  (folder)" : "");
+            if (!e.why.empty()) { ImGui::SameLine(); ImGui::TextDisabled("– %s", e.why.c_str()); }
             warn++;
         }
+        if (nFiles) ImGui::TextDisabled("Tylko to, po co gra sięgnęła w ostatnim ▶ Graj. Czego wtedy nie użyła (np. drzwi, kroki), tego tu nie ma – pograj dłużej i „Sprawdź ponownie”.");
     }
     if (!c.lits.empty()) {
         ImGui::Text("W kodzie (napisy z \"../\", \"sdmc:\", \"C:/\"):");
@@ -361,7 +430,7 @@ void pc_export_window() {
         }
     }
     if (warn) ImGui::TextWrapped("Tych plików na konsoli może nie być (gra może je znaleźć tylko przypadkiem, np. w sdmc:/minisharpnx/FT). "
-                                 "Żeby gra była kompletna: dodaj je do Zasobów projektu i zmień ścieżki w kodzie – decyzja Twoja, Studio niczego nie dokłada samo.");
+                                 "Żeby gra była kompletna: zaznacz „Dołącz” wyżej albo dodaj je do Zasobów projektu i zmień ścieżki w kodzie – decyzja Twoja, Studio niczego nie dokłada samo.");
     else if (played) ImGui::TextColored(GREEN, "✓ Nic spoza projektu.");
     ImGui::EndChild();
 

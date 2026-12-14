@@ -540,7 +540,7 @@ int main(int argc, char** argv) {
     if (const char* p = getenv("MS_STUDIO_PC_PROJECT")) {
         open_project(p);
         if (getenv("MS_STUDIO_PC_PLAY")) play(g_projDir);
-        if (getenv("MS_STUDIO_PC_EXPORT")) pc_export_open(g_projDir, g_project);
+        if (getenv("MS_STUDIO_PC_EXPORT") && !getenv("MS_STUDIO_PC_EXPORT_AT")) pc_export_open(g_projDir, g_project);
         if (const char* t = getenv("MS_STUDIO_PC_TAB")) { g_showLibrary = !strcmp(t, "biblioteka"); g_showConsole = !strcmp(t, "konsola"); }
     }
     const char* shot = getenv("MS_STUDIO_SHOT");
@@ -573,6 +573,8 @@ int main(int argc, char** argv) {
         SDL_SetRenderDrawColor(ren, 20, 22, 28, 255);
         SDL_RenderClear(ren);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), ren);
+        if (const char* at = getenv("MS_STUDIO_PC_EXPORT_AT"))    /* test: eksport po <n> klatkach gry (Studio widzi, po co sięgała) */
+            if (frame + 1 == atoi(at)) { game_stop(); pc_export_open(g_projDir, g_project); }
         if (shot && ++frame >= shotFrames) { save_shot(ren, shot); quit = true; }
         SDL_RenderPresent(ren);
     }
