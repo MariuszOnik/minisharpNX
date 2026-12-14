@@ -62,9 +62,9 @@
   <div class="pole"><label>Jasność</label><input type="number" id="sJasnosc" step="0.05" min="0"></div>
   <div class="pole"><label>Kontrast</label><input type="number" id="sKontrast" step="0.05" min="0"></div>
   <div class="info" id="stylInfo"></div>
-  <div class="wiersz"><button id="zMapy">Weź z mapy…</button><button id="zapiszStyl">Zapisz profil</button></div>
+  <div class="wiersz"><button id="zMapy">Weź z mapy…</button><button id="zapiszStyl">Zapisz profil</button><button id="stylDomyslny">Domyślne</button></div>
 
-  <h2>Ten model</h2>
+  <h2 style="display:flex;justify-content:space-between;align-items:center">Ten model <button id="modelDomyslny" style="font-size:11px;text-transform:none;letter-spacing:0">Domyślne</button></h2>
   <div class="pole"><label>Skala</label><input type="number" id="mSkala" step="0.1" min="0.001"></div>
   <div class="pole"><label>Wysokość (m)</label><input type="number" id="mWys" step="0.05" min="0.01"></div>
   <div class="pole"><label>Przód modelu</label><select id="mPrzod"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>

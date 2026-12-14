@@ -50,6 +50,17 @@ const POLA = [['sKafel', s => s.Iso, 'Kafel'], ['sProporcja', s => s.Iso, 'Propo
               ['sJednostkaZ', s => s.Iso, 'JednostkaZ'], ['sPx', s => s, 'PikseliNaMetr'],
               ['sOtoczenie', s => s.Swiatlo, 'Otoczenie'], ['sSila', s => s.Swiatlo, 'Sila'],
               ['sNasycenie', s => s.Kolor, 'Nasycenie'], ['sJasnosc', s => s.Kolor, 'Jasnosc'], ['sKontrast', s => s.Kolor, 'Kontrast']];
+// ustawienia fabryczne profilu (jak studio3d/style/ft.json z 2026-12-14); przycisk "Domyslne" - zapis dopiero "Zapisz profil"
+const STYL_DOMYSLNY = {
+    Iso: { Kafel: 6, Proporcja: 0.5, Kat: 45, JednostkaZ: 7 }, PikseliNaMetr: 40, Kierunki: 8,
+    Swiatlo: { Kierunek: [-0.55, 0.25, 0.8], Sila: 0.75, Otoczenie: 0.55 },
+    Kolor: { Nasycenie: 1, Jasnosc: 1, Kontrast: 1 }, Material: 'lambert',
+    Rodzaje: { matowy: {}, metal: { Jasnosc: 1.0, Blysk: 0.8, Twardosc: 30, Odbicie: 0.35, Niebo: 1.0, Horyzont: 0.45, Ziemia: 0.15, Slonce: 3 } },
+};
+async function odswiezMetal() {               // otoczenie metalu zalezy od profilu: zbuduj od nowa
+    otoczenie = null;
+    if (Object.values(ust.Materialy).some(z => z.Rodzaj === 'metal')) await mapaOtoczenia();
+}
 async function wczytajStyl(n) {
     const s = await (await fetch('/style/' + n + '.json', { cache: 'no-store' })).json();
     s.Iso = s.Iso || { Kafel: 6, Proporcja: 0.5, Kat: 45, JednostkaZ: 7 };
@@ -67,6 +78,20 @@ for (const [id, o, k] of POLA) $(id).addEventListener('input', () => {
     o(styl)[k] = v; przelicz();
 });
 $('styl').addEventListener('change', () => wczytajStyl($('styl').value));
+$('stylDomyslny').addEventListener('click', async () => {
+    Object.assign(styl, JSON.parse(JSON.stringify(STYL_DOMYSLNY)));
+    for (const [id, o, k] of POLA) $(id).value = o(styl)[k];
+    await odswiezMetal();
+    przelicz();
+    status('Profil ' + stylNazwa + ': ustawienia domyślne (zapisz przyciskiem „Zapisz profil”).', 'ok');
+});
+$('modelDomyslny').addEventListener('click', async () => {
+    Object.assign(ust, { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 }, Materialy: {} });
+    $('mSkala').value = 1; $('mPrzod').value = '0';
+    await pokazMaterialy();
+    przelicz(); dopasuj();
+    status('Model: ustawienia domyślne (zapiszą się przy wypaleniu).', 'ok');
+});
 $('zapiszStyl').addEventListener('click', async () => {
     const r = await fetch('/api/styl?n=' + encodeURIComponent(stylNazwa), { method: 'POST', body: JSON.stringify(styl, null, 2) + '\n' });
     status(r.ok ? 'Zapisano profil studio3d/style/' + stylNazwa + '.json' : 'Nie zapisano profilu: ' + await r.text(), r.ok ? 'ok' : 'blad');
