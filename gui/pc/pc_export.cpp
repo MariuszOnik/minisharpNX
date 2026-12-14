@@ -224,7 +224,7 @@ struct Job {
     volatile int kind = JOB_NONE;
     volatile float progress = 0;
     volatile bool done = false;
-    bool ok = false;
+    bool ok = false, needDolacz = false; /* needDolacz: paczka usunęłaby z konsoli dołączony plik */
     std::string msg;
     std::vector<PackFile> files; std::string json, zip, host, remote;
     SDL_Thread* th = nullptr;
@@ -354,6 +354,7 @@ int ftp_thread(void*) {
             if (goneOut.empty() && t.first.compare(0, 8, "projekt/") != 0 && t.first.compare(0, 4, "lib/") != 0) goneOut = t.first;
         }
         if (!goneOut.empty() && !g_sendFull) {
+            g_job.needDolacz = true;
             g_job.msg = "Na konsoli jest dołączony plik " + goneOut + ", którego ta paczka nie ma – odtwarzacz by go usunął. "
                         "Zaznacz „Dołącz” w oknie eksportu (lista z ▶ Graj) i Eksportuj od nowa, albo zaznacz „całą”, jeśli ma zniknąć.";
             g_job.done = true; return 0;
@@ -422,7 +423,7 @@ void load_seen() {
 bool job_busy() { return g_job.kind != JOB_NONE; }
 void job_start(int kind) {
     if (job_busy()) return;
-    g_job.kind = kind; g_job.progress = 0; g_job.done = false; g_job.ok = false; g_job.msg.clear();
+    g_job.kind = kind; g_job.progress = 0; g_job.done = false; g_job.ok = false; g_job.needDolacz = false; g_job.msg.clear();
     g_job.zip = zip_path(); g_job.host = g_host;
     if (kind == JOB_ZIP) { g_job.files = all_files(); g_job.json = gra_json(); save_seen(); }
     else { make_dirs(g_home + "/eksport"); write_file(host_file(), std::string(g_host) + "\n"); }
@@ -440,6 +441,10 @@ void job_poll() {
         if (was == JOB_ZIP && g_job.ok) { job_start(JOB_FTP); return; }
         g_chainPlay = false;
         g_chainMsg = g_job.msg; g_chainOk = g_job.ok;
+        if (g_job.needDolacz) {         /* decyzja użytkownika: okno eksportu z polem „Dołącz” */
+            g_chainMsg = "wstrzymane: paczka nie ma dołączonego pliku z konsoli – zobacz okno eksportu";
+            g_open = true;
+        }
     }
 }
 
@@ -655,7 +660,7 @@ void pc_export_window() {
         if (ImGui::SmallButton("Wyczyść listę")) { g_seen[g_projDir].clear(); g_seenOld = false; remove(seen_file().c_str()); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lista rośnie z każdym ▶ Graj (żeby nic nie wypadło z paczki). Wyczyść i zagraj od nowa,\nżeby zobaczyć, czego gra używa teraz.");
         ImGui::BeginDisabled(add.empty() || job_busy());
-        ImGui::Checkbox("##dolacz", &g_addSeen); ImGui::SameLine();
+        if (ImGui::Checkbox("##dolacz", &g_addSeen)) save_seen(); ImGui::SameLine();
         ImGui::Text("Dołącz je do paczki: %d %s, %s – w paczce tam, gdzie szuka ich kod (\"../FT/x\" → FT/x obok projektu)",
                     (int)add.size(), add.size() == 1 ? "plik" : "plików", size_text((long)addBytes).c_str());
         ImGui::EndDisabled();
