@@ -241,7 +241,12 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
 ### 8. Prefaby [ ]
 - **Zakres:** wymaganie 3 (zapis obiektu jako prefab, stawianie, zmiana szablonu zmienia wszystkie, nadpisane
-  pola wyróżnione); prefab jako typ zasobu.
+  pola wyróżnione); prefab jako typ zasobu (`Assets/Prefaby`, `*.prefab.json`).
+  **„Dodaj do projektu” z listą zależności** (Maniek 2026-12-14, zasada „bez cichych powiązań”): prefab ma wprost
+  wypisane, z czego się składa (sprajt, dźwięki, skrypt, pudełko); przed kopiowaniem Studio pokazuje listę
+  (✓ do dodania, „już jest w projekcie”, „nowy”, odznaczanie pojedynczych) i kopiuje dopiero po „Dodaj”.
+  **To samo dla sprajtu:** zamiast dzisiejszego „sprajt sam, dźwięki osobno w inspektorze” (krok 1) – lista
+  „sprajt + N dźwięków z animacji – dodać też dźwięki?”, żeby sprajt i prefab działały jednakowo.
 - **Test:** drzwi FT (sprajt, pudełko, skrypt Drzwi, animacje, dźwięk) jako prefab postawiony 3 razy; zmiana
   dźwięku w prefabie zmienia wszystkie drzwi.
 
