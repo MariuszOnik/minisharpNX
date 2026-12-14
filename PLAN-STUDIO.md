@@ -54,7 +54,8 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
    (Maniek 2026-12-14). **Prace nad Studiem 3D zawieszone do czasu przebudowy Studia na wzór Unity**
    (wracają po kroku 1).
 9. **Studio do dowolnych gier 2D, nie tylko iso** (Maniek 2026-12-14): platformówki 2D, karcianki, gry z widokiem
-   z góry. Iso to jeden z rodzajów sceny, a nie założenie całego Studia (wymaganie 11).
+   z góry, a także programy i narzędzia bez scen (np. edytor dialogów). Iso to jeden z rodzajów sceny, a nie
+   założenie całego Studia; rodzaje sceny to pomocnicy, nie ograniczenie (wymaganie 11).
 
 ---
 
@@ -111,6 +112,10 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
     narzędzia układania i komponenty właściwe rodzajowi (Pudełko iso ↔ Kolider 2D). **Pozycja obiektu (Transform)
     nie zakłada iso:** x, y (i z dla iso), obrót, skala. Projekty wzorcowe: TestSkryptow (iso), dochodzą
     platformówka i karcianka (kroki 10–11).
+    **To przykłady, nie ograniczenie** (Maniek 2026-12-14): projekt to zawsze `Program.cs` + pliki, a sceny są
+    opcjonalne. Projekt **bez scen** (gra rysowana kodem przez Gfx, program konsolowy, narzędzie z oknami Gui.*,
+    np. edytor dialogów) jest pełnoprawny: ▶ Graj uruchamia `Program.cs`, paczka i odtwarzacz działają tak samo.
+    Lista rodzajów sceny jest otwarta: kolejne dochodzą, gdy jakaś gra ich potrzebuje.
 
 **Potem (zapisane, nie teraz):** mapy proceduralne, superkafle z FreeFT (samo-dopasowanie sąsiednich kafli),
 inspektor na żywo w czasie gry, wiele scen otwartych naraz, własne zdarzenia z kodu (częściowo już są: Zd./Zm.).
