@@ -111,6 +111,7 @@ PLAYER_OBJ := $(filter-out $(BUILD)/obj/gui/studio.o $(BUILD)/obj/platform/pc_st
              $(BUILD)/obj/platform/pc_player/main_player.o
 
 player: $(PLAYER)
+studio_pc: $(PLAYER)      # Studio PC uruchamia go („Testuj paczkę na PC”)
 
 $(PLAYER): $(PLAYER_OBJ) $(CORE_OBJ)
 	$(CXX) -o $@ $(PLAYER_OBJ) $(CORE_OBJ) $(SDL_LIBS) -lcurl -lz -lm

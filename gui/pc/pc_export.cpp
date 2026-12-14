@@ -1,6 +1,6 @@
 /* MiniSharpNX Studio PC - „Eksportuj grę” (pc_export.h).
  * Do zrzutów / testów: MS_STUDIO_PC_EXPORT=1 otwiera okno eksportu otwartego projektu, =zip od razu zapisuje paczkę
- * (bez wątku), =ftp od razu wysyła istniejącą paczkę, MS_STUDIO_PC_FTP=<host:port> zmienia adres konsoli. */
+ * (bez wątku), =test zapisuje i uruchamia „Testuj paczkę na PC”, =ftp od razu wysyła istniejącą paczkę, MS_STUDIO_PC_FTP=<host:port> zmienia adres konsoli. */
 #include <SDL.h>
 #include "imgui.h"
 #include "pc_export.h"
@@ -11,6 +11,12 @@
 #include <set>
 #include <ctime>
 #include <cstring>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 extern "C" {
 #include "ms.h"
 #include "lib.h"
@@ -304,6 +310,32 @@ void job_poll() {
     g_job.kind = JOB_NONE;
 }
 
+/* „Testuj paczkę na PC”: odtwarzacz (player.exe obok studio_pc.exe, ten sam co na konsoli) w osobnym folderze
+ * <home>/eksport/test_pc (= sdmc:/minisharpnx): tylko ta paczka, nic spoza niej – czego brakuje, wyjdzie jak na konsoli */
+std::string test_dir() { return g_home + "/eksport/test_pc"; }
+bool test_on_pc(std::string* why) {
+    char* base = SDL_GetBasePath();
+    std::string exe = std::string(base ? base : "") + "player.exe";
+    SDL_free(base);
+    if (!is_file(exe)) { *why = "nie ma " + exe + " (make player)"; return false; }
+    std::string gry = test_dir() + "/gry";
+    make_dirs(gry);
+    if (is_dir(gry + "/" + g_name) && !pack_remove_dir(gry + "/" + g_name)) { *why = "nie usunie " + gry + "/" + g_name; return false; }
+    if (!copy_file(zip_path(), gry + "/" + g_name + ".zip")) { *why = "nie skopiuje paczki do " + gry; return false; }
+    write_file(gry + "/auto.txt", g_name + " graj\n");
+#ifdef _WIN32
+    std::string cmd = "\"" + exe + "\" \"" + test_dir() + "\"";
+    STARTUPINFOA si{}; si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessA(nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { *why = "nie uruchomił " + exe; return false; }
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+#else
+    std::string cmd = "'" + exe + "' '" + test_dir() + "' &";
+    if (system(cmd.c_str()) != 0) { *why = "nie uruchomił " + exe; return false; }
+#endif
+    return true;
+}
+
 void show_in_explorer(const std::string& p) {
     std::string d = is_dir(p) ? p : dir_of(p);
     for (auto& c : d) if (c == '\\') c = '/';
@@ -336,12 +368,13 @@ void pc_export_open(const std::string& projDir, const std::string& name) {
     if (getenv("MS_STUDIO_PC_DOLACZ")) g_addSeen = true;     /* test: jak zaznaczone pole „Dołącz” */
     run_check();
     if (const char* e = getenv("MS_STUDIO_PC_EXPORT"))
-        if (!strcmp(e, "zip") && g_chk.compiled) {      /* test: od razu, bez wątku */
+        if ((!strcmp(e, "zip") || !strcmp(e, "test")) && g_chk.compiled) {   /* test: od razu, bez wątku; =test potem odtwarzacz */
             std::string why;
             make_dirs(g_home + "/eksport");
             g_lastOk = pack_write(zip_path(), all_files(), gra_json(), &why);
             g_lastMsg = g_lastOk ? "zapisano " + zip_path() : why;
             printf("eksport: %s\n", g_lastMsg.c_str());
+            if (g_lastOk && !strcmp(e, "test")) { g_lastOk = test_on_pc(&why); printf("test na PC: %s\n", g_lastOk ? "uruchomiony" : why.c_str()); }
         } else if (!strcmp(e, "ftp")) {                 /* test: wyślij istniejącą paczkę, bez wątku */
             g_job.zip = zip_path(); g_job.host = g_host;
             ftp_thread(nullptr);
@@ -453,6 +486,16 @@ void pc_export_window() {
     ImGui::BeginDisabled(job_busy() || !have);
     if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(job_busy() || !have);
+    if (ImGui::Button("Testuj paczkę na PC")) {
+        std::string why;
+        g_lastOk = test_on_pc(&why);
+        g_lastMsg = g_lastOk ? "odtwarzacz z samą paczką (" + test_dir() + "): Esc = stop, potem lista gier jak na konsoli" : why;
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Ten sam odtwarzacz co na konsoli, w osobnym folderze: gra widzi tylko pliki z paczki.");
     if (job_busy()) {
         ImGui::ProgressBar(g_job.progress, ImVec2(-1, 0), g_job.kind == JOB_ZIP ? "pakowanie..." : "wysyłanie...");
     } else if (!g_lastMsg.empty()) ImGui::TextColored(g_lastOk ? GREEN : RED, "%s", g_lastMsg.c_str());

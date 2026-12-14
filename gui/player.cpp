@@ -496,9 +496,11 @@ extern "C" int player_run(const StudioConfig* cfg) {
             while (!a.empty() && (a.back() == '\n' || a.back() == '\r' || a.back() == ' ')) a.pop_back();
             size_t sp = a.rfind(' ');
             g_autoFrames = 600;
-            if (sp != std::string::npos && atoi(a.c_str() + sp + 1) > 0) { g_autoFrames = atoi(a.c_str() + sp + 1); a = a.substr(0, sp); }
+            if (sp != std::string::npos && a.substr(sp + 1) == "graj") { g_autoFrames = -1; a = a.substr(0, sp); }   /* Studio PC: „Testuj paczkę na PC” */
+            else if (sp != std::string::npos && atoi(a.c_str() + sp + 1) > 0) { g_autoFrames = atoi(a.c_str() + sp + 1); a = a.substr(0, sp); }
             g_autoName = a;
             if (a == "-studio") { logf("gracz: auto-test: przejście do starego Studia\n"); g_autoName.clear(); g_quit = g_autoStudio = true; }
+            else if (g_autoFrames < 0) logf("gracz: od razu gra %s (bez limitu klatek)\n", a.c_str());
             else logf("gracz: auto-test %s, %d klatek\n", a.c_str(), g_autoFrames);
             bool found = g_autoName.empty();
             for (int i = 0; i < (int)g_games.size(); i++) if (g_games[i].name == a) { g_sel = i; play(i); found = true; }
