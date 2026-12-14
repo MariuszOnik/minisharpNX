@@ -33,6 +33,13 @@ class ZapisRynku
     public int Zmiana { get; set; }
 }
 
+class ZapisFabryki
+{
+    public string Uklad { get; set; }
+    public int Wlasciciel { get; set; }              // numer gracza
+    public int Magazyn { get; set; }
+}
+
 class ZapisGry
 {
     public int Wersja { get; set; }
@@ -51,6 +58,7 @@ class ZapisGry
     public List<int> TaliaKontraktow { get; set; }
     public List<int> Gielda { get; set; }
     public List<string> Dziennik { get; set; }
+    public List<ZapisFabryki> Fabryki { get; set; }  // od wersji 2 (starszy zapis: null = brak fabryk)
 }
 
 static class Zapis
@@ -90,7 +98,7 @@ static class Zapis
     public static void Zapisz(string stan, int ludzi, int rywali)
     {
         ZapisGry z = new ZapisGry();
-        z.Wersja = 1;
+        z.Wersja = 2;
         z.Data = "tura: " + Gra.Aktywny.Nazwa;        // (silnik nie ma DateTime)
         z.Ludzi = ludzi; z.Rywali = rywali;
         z.Cykl = Gra.Cykl; z.Ktory = Gra.Ktory; z.Stan = stan; z.Oblawa = Gra.Oblawa;
@@ -125,6 +133,9 @@ static class Zapis
         z.Gielda = new List<int>();
         foreach (KartaKontraktu k in Gra.Gielda) z.Gielda.Add(Nr(Dane.Talie.Kontrakty, k));
         z.Dziennik = Gra.Dziennik;
+        z.Fabryki = new List<ZapisFabryki>();
+        foreach (Uklad u in Gra.Uklady)
+            if (u.Wlasciciel != null) z.Fabryki.Add(new ZapisFabryki { Uklad = u.Id, Wlasciciel = Gra.Gracze.IndexOf(u.Wlasciciel), Magazyn = u.Magazyn });
         if (!Directory.Exists(Folder())) Directory.CreateDirectory(Folder());
         File.WriteAllText(Plik(), JsonSerializer.Serialize(z));
     }
@@ -166,6 +177,13 @@ static class Zapis
         Gra.Gielda = new List<KartaKontraktu>();
         foreach (int i in z.Gielda) Gra.Gielda.Add(Dane.Talie.Kontrakty[i]);
         foreach (string t in z.Dziennik) Gra.Dziennik.Add(t);
+        if (z.Fabryki != null)
+            foreach (ZapisFabryki f in z.Fabryki)
+            {
+                Uklad u = Gra.Znajdz(f.Uklad);
+                u.Wlasciciel = Gra.Gracze[f.Wlasciciel];
+                u.Magazyn = f.Magazyn;
+            }
         Gra.Okna.Clear();
         Gra.Zapisz("Wczytano zapis.");
         return z;

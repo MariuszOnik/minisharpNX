@@ -5,6 +5,10 @@
 
 static class SI
 {
+    // jak SI podchodzi do fabryk: 0 nigdy nie buduje, 1 buduje zawsze, gdy może (naiwnie),
+    // 2 liczy, czy się opłaci (rachunek). Tryby 0 i 1 są do porównań w Symulacja.cs (rozdz. 14).
+    public static int TrybFabryk = 2;
+
     // średnia cena sprzedaży towaru w sektorze - "czy to dobra cena?"
     public static float Srednia(string towar)
     {
@@ -103,10 +107,35 @@ static class SI
             }
             int pyl = g.Ile("pyl");
             if (pyl > 0) w -= Gra.Ochrona(g, u) / 6.0f * (pyl * 30 + 110) * (g.Styl == 1 ? 0.6f : 1.0f);
+            w += Magazyn(g, u, poSprzedazy);
+            if (TrybFabryk > 0 && u.Wlasciciel == null && u.Def.Fabryka != null) w += OplacaSie(g, u) * 0.3f;
             w += Random.Range(0, 6);                    // odrobina przypadku, żeby SI nie była przewidywalna
             if (w > bestW) { bestW = w; best = u; }
         }
         return best;
+    }
+
+    // towar czekający w MOJEJ fabryce w u: tyle, ile się zmieści, za pół średniej ceny (trzeba go jeszcze sprzedać);
+    // pełny magazyn ciągnie mocniej, bo produkcja stoi
+    static float Magazyn(Gracz g, Uklad u, int miejsce)
+    {
+        if (u.Wlasciciel != g || u.Magazyn == 0) return 0;
+        int n = Math.Min(u.Magazyn, miejsce);
+        float w = n * Srednia(u.Def.Fabryka.Towar) * 0.8f;
+        if (u.Magazyn >= Gra.MagazynMax() - u.Def.Fabryka.Produkcja) w += 30;     // za cykl produkcja stanie
+        return w;
+    }
+
+    // RACHUNEK: ile fabryka w u da mi do końca gry ponad swoją cenę.
+    // Produkcja * pozostałe cykle, ale odbiorę tylko część (nie siedzę tam co turę), towar sprzedam po
+    // średniej cenie, a na koniec fabryka liczy się za pół ceny. Wynik < 0 = nie opłaca się.
+    public static float OplacaSie(Gracz g, Uklad u)
+    {
+        FabrykaDef f = u.Def.Fabryka;
+        if (f == null || !Chce(g, f.Towar)) return -999;
+        int cykle = Gra.Cykli - Gra.Cykl;                       // ile razy jeszcze zadziała Produkcja()
+        float sztuk = f.Produkcja * cykle * 0.6f;
+        return sztuk * Srednia(f.Towar) + f.Cena / 2 - f.Cena;
     }
 
     // ile ładunku zostanie po sprzedaży w u (to, czego u nie kupuje)
@@ -127,6 +156,7 @@ static class SI
         foreach (Kontrakt k in new List<Kontrakt>(g.Kontrakty))
             if (Gra.MozeDostarczyc(g, k)) { Gra.Dostarcz(g, k); opis += "kontrakt ✓ "; }
 
+
         // sprzedaż: gdy cena przyzwoita (albo koniec gry), ale nie to, co wiozę na kontrakt
         foreach (string id in new List<string>(g.Ladunek.Keys))
         {
@@ -141,6 +171,11 @@ static class SI
             }
             if (n > 0) opis += "sprzedaje " + n + " " + r.Towar.Nazwa + ", ";
         }
+
+        // fabryka: odbiór PO sprzedaży - dopiero teraz w ładowni jest miejsce (symulacja: przy odbiorze
+        // przed sprzedażą przepadała prawie połowa produkcji)
+        int odebral = Gra.Odbierz(g);
+        if (odebral > 0) opis += "odbiera " + odebral + " z fabryki, ";
 
         // kontrakt z giełdy
         foreach (KartaKontraktu k in new List<KartaKontraktu>(Gra.Gielda))
@@ -171,6 +206,18 @@ static class SI
                         Gra.Ulepsz(g, u);
                         opis += "kupuje " + u.Nazwa + ", ";
                     }
+        }
+
+        // fabryka
+        if (Gra.MozeZbudowac(g) && Chce(g, g.Gdzie.Def.Fabryka.Towar))
+        {
+            bool buduj = TrybFabryk == 1;
+            if (TrybFabryk == 2)
+            {
+                float prog = g.Styl == 1 ? 10 : (g.Styl == 2 ? 50 : 30);     // ryzykant buduje chętniej
+                buduj = OplacaSie(g, g.Gdzie) > prog && g.Kasa >= g.Gdzie.Def.Fabryka.Cena + 50;   // zostaw na handel
+            }
+            if (buduj) { Gra.Zbuduj(g); opis += "stawia fabrykę, "; }
         }
 
         // zakupy: najlepszy towar z zyskiem; kupuje, dopóki zysk na sztuce >= 2

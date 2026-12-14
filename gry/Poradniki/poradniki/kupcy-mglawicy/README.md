@@ -42,6 +42,12 @@ wysyłasz na **Nintendo Switch**.
 11. [Ze Studia na konsolę](11-switch.md) – testy, zrzuty ekranu, eksport na Switcha
 12. [Co dalej: zadania](12-zadania.md) – rozbudowa gry krok po kroku
 
+**Część druga: głębsze zasady**
+
+13. [Projektowanie trudniejszych zasad](13-projektowanie-zasad.md) – decyzje, przepływy pieniądza, hamulce; fabryki na papierze
+14. [Fabryki w kodzie i 1000 partii w kilka sekund](14-fabryki.md) – od danych do SI, balans symulacją
+15. [SI, która myśli dalej, i prompty do grafik](15-si-i-prompty.md) – planowanie, Monte Carlo, jak pisać prompty
+
 ## Jak czytać
 
 Czytaj po kolei, z otwartym kodem obok. Każdy rozdział kończy się krótką sekcją **„Spróbuj sam”** –

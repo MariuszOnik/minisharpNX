@@ -38,7 +38,8 @@ Po **10 cyklach** wygrywa gracz z największym **majątkiem**:
       - **sprzedaj** sztukę za cenę rynku **minus 1** (marża portu),
       - **weź kontrakt** z Giełdy (najwyżej 1 na turę, najwyżej 2 w ręce, wymaga reputacji),
       - **oddaj kontrakt**, jeśli to jego układ docelowy,
-      - **kup ulepszenie** (tylko w stoczni, każde raz).
+      - **kup ulepszenie** (tylko w stoczni, każde raz),
+      - **zbuduj fabrykę** albo **odbierz** towar z własnej fabryki (patrz niżej).
 3. **Rynek.** Dla każdego rynku: rzut **2k6 + popyt** (popyt = połowa sztuk kupionych minus sprzedanych
    w tym cyklu), zmiana ceny z tabeli:
 
@@ -49,6 +50,7 @@ Po **10 cyklach** wygrywa gracz z największym **majątkiem**:
    Do tego cena wraca do **bazowej**: jeśli jest od niej niższa o 3 lub więcej, +1; wyższa o 3 lub więcej, −1.
    Ceny nie wychodzą poza zakres towaru (np. Lód 4–20).
 4. **Koniec cyklu.** Kontraktom ubywa 1 cykl terminu; przeterminowany wraca do talii, reputacja −1.
+   Każda fabryka dokłada produkcję do swojego magazynu.
    Szlaki zamknięte przez burzę otwierają się. **Fundusz Gildii**: kto ma mniej niż 30 kr i pustą
    ładownię, dostaje 40 kr i traci 1 reputację.
 
@@ -72,6 +74,23 @@ Kontrakt oddajesz **tylko w turze, w której przyleciałeś do celu**, i **tylko
 | Osłony | 90 | ryzyko szlaków −1 |
 | Skrytka | 80 | ochrona przy kontroli −2 |
 
+## Fabryki
+
+| Układ | Towar | Cena budowy | Produkcja na cykl |
+|---|---|---|---|
+| Kuźnia | Ruda | 130 | 2 |
+| Ogród | Żywność | 120 | 2 |
+| Lodowiec | Lód | 110 | 2 |
+| Iglica | Chipy | 160 | 2 |
+| Wrak | Pył Snów | 120 | 1 |
+
+- W układzie może stać **jedna** fabryka – kto pierwszy, ten buduje. Gracz ma najwyżej **2** fabryki.
+  W ostatnim cyklu budować nie wolno.
+- Na koniec cyklu fabryka dokłada produkcję do **magazynu** (najwyżej 6 sztuk; nadwyżka przepada).
+- Właściciel w swoim układzie **odbiera** towar do ładowni (tyle, ile się zmieści). Odebrany towar liczy się
+  jak kupiony na miejscu: w tej turze nie odda się nim kontraktu do tego układu.
+- Na koniec gry fabryka jest warta **połowę ceny budowy**, a towar w magazynie – jak ładunek.
+
 ## Słowniczek do kodu
 
 | Zasada | Funkcja w `Zasady.cs` |
@@ -84,6 +103,7 @@ Kontrakt oddajesz **tylko w turze, w której przyleciałeś do celu**, i **tylko
 | kupno, sprzedaż | `Gra.Kup`, `Gra.Sprzedaj`, `Rynek.Kupiono`, `Rynek.Sprzedano` |
 | kontrakty | `Gra.WezKontrakt`, `Gra.MozeDostarczyc`, `Gra.Dostarcz` |
 | stocznia | `Gra.Ulepsz` |
+| fabryki | `Gra.Zbuduj`, `Gra.Odbierz`, `Gra.Produkcja` |
 | karta Wieści | `Gra.Wiesci`, `Gra.ZastosujWiesci` |
 | faza rynku | `Gra.FazaRynku`, `Gra.ZmianaZTabeli` |
 | koniec cyklu, Fundusz | `Gra.KoniecCyklu` |

@@ -348,6 +348,72 @@ static class Gra
         Zapisz(g.Nazwa + " kupuje: " + u.Nazwa);
     }
 
+    // ---------- fabryki (rozdz. 13-14 poradnika) ----------
+    // Decyzja: zamrozić gotówkę teraz, żeby co cykl dostawać towar za darmo. Hamulce, żeby bogaty nie
+    // odjechał reszcie: jedna fabryka na układ (kto pierwszy...), limit na gracza, pełny magazyn stoi
+    // (trzeba po towar przylecieć - to kosztuje tury), a wartość fabryki na koniec to tylko połowa ceny.
+    public static bool Fabryki = true;                  // false = partia bez fabryk (porównanie w symulacji)
+
+    public static int MagazynMax() { return Dane.Swiat.FabrykaMagazyn > 0 ? Dane.Swiat.FabrykaMagazyn : 6; }
+    public static int LimitFabryk() { return Dane.Swiat.FabrykiNaGracza > 0 ? Dane.Swiat.FabrykiNaGracza : 2; }
+
+    public static int IleFabryk(Gracz g)
+    {
+        int n = 0;
+        foreach (Uklad u in Uklady) if (u.Wlasciciel == g) n++;
+        return n;
+    }
+
+    public static bool MozeZbudowac(Gracz g)
+    {
+        FabrykaDef f = g.Gdzie.Def.Fabryka;
+        return Fabryki && f != null && g.Gdzie.Wlasciciel == null && g.Kasa >= f.Cena &&
+               IleFabryk(g) < LimitFabryk() && Cykl < Cykli;           // w ostatnim cyklu nic by nie wyprodukowała
+    }
+
+    public static void Zbuduj(Gracz g)
+    {
+        if (!MozeZbudowac(g)) return;
+        Uklad u = g.Gdzie;
+        g.Kasa -= u.Def.Fabryka.Cena;
+        u.Wlasciciel = g;
+        u.Magazyn = 0;
+        u.ZbudowanoW = Cykl;
+        Zapisz(g.Nazwa + " stawia fabrykę: " + Dane.Towar(u.Def.Fabryka.Towar).Nazwa + " w " + u.Nazwa);
+    }
+
+    public static bool MozeOdebrac(Gracz g)
+    {
+        return g.Gdzie.Wlasciciel == g && g.Gdzie.Magazyn > 0 && g.Wolne() > 0;
+    }
+
+    // towar z magazynu do ładowni (ile się zmieści). Liczy się jak KUPIONY tutaj - inaczej fabryka w układzie
+    // docelowym kontraktu spełniałaby kontrakt bez lotu (ta sama dziura, co przy zakupach - rozdz. 9)
+    public static int Odbierz(Gracz g)
+    {
+        if (!MozeOdebrac(g)) return 0;
+        Uklad u = g.Gdzie;
+        string t = u.Def.Fabryka.Towar;
+        int n = u.Magazyn < g.Wolne() ? u.Magazyn : g.Wolne();
+        u.Magazyn -= n;
+        g.Dodaj(t, n);
+        g.KupioneTeraz[t] = (g.KupioneTeraz.ContainsKey(t) ? g.KupioneTeraz[t] : 0) + n;
+        g.Odebrano += n;
+        Zapisz(g.Nazwa + " odbiera z fabryki: " + n + " " + Dane.Towar(t).Nazwa);
+        return n;
+    }
+
+    // koniec cyklu: każda fabryka dokłada produkcję do magazynu (pełny magazyn = produkcja przepada)
+    public static void Produkcja()
+    {
+        foreach (Uklad u in Uklady)
+            if (u.Wlasciciel != null)
+            {
+                u.Magazyn += u.Def.Fabryka.Produkcja;
+                if (u.Magazyn > MagazynMax()) { u.Przepadlo += u.Magazyn - MagazynMax(); u.Magazyn = MagazynMax(); }
+            }
+    }
+
     // ---------- faza wieści (początek cyklu) ----------
     public static void Wiesci()
     {
@@ -452,6 +518,7 @@ static class Gra
                 Zapisz(g.Nazwa + ": pożyczka z Funduszu Gildii +40 kr, reputacja -1");
             }
         }
+        Produkcja();
         foreach (Szlak s in Szlaki) s.Zamkniety = false;
         Oblawa = 0;
         Cykl++;
@@ -459,12 +526,15 @@ static class Gra
     }
 
     // ---------- punktacja ----------
-    // wartość ładunku liczymy po najniższej cenie w sektorze (ostrożnie), ulepszenia za pół ceny
+    // wartość ładunku liczymy po najniższej cenie w sektorze (ostrożnie), ulepszenia i fabryki za pół ceny,
+    // towar w magazynie fabryki jak ładunek
     public static int Majatek(Gracz g)
     {
         int m = g.Kasa + g.Rep * 25;
         foreach (var kv in g.Ladunek) m += NajnizszaCena(kv.Key) * kv.Value;
         foreach (Ulepszenie u in Dane.Talie.Ulepszenia) if (g.Ma(u.Id)) m += u.Cena / 2;
+        foreach (Uklad u in Uklady)
+            if (u.Wlasciciel == g) m += u.Def.Fabryka.Cena / 2 + u.Magazyn * NajnizszaCena(u.Def.Fabryka.Towar);
         return m;
     }
     public static int NajnizszaCena(string towar)

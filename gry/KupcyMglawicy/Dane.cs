@@ -21,6 +21,14 @@ class RynekDef
     public int Cena { get; set; }           // cena na początku gry = "cena bazowa", do której rynek wraca
 }
 
+// fabryka (rozdz. 13-14 poradnika): w tym układzie można ją postawić; produkuje towar co cykl
+class FabrykaDef
+{
+    public string Towar { get; set; }
+    public int Cena { get; set; }           // koszt budowy
+    public int Produkcja { get; set; }      // sztuk na cykl
+}
+
 class UkladDef
 {
     public string Id { get; set; }
@@ -31,6 +39,7 @@ class UkladDef
     public int Kolor { get; set; }
     public int Ochrona { get; set; }        // 0 = brak policji, 4 = stolica
     public bool Stocznia { get; set; }
+    public FabrykaDef Fabryka { get; set; } // null = nie ma miejsca na fabrykę
     public List<RynekDef> Rynki { get; set; }
 }
 
@@ -46,6 +55,8 @@ class SwiatDef
     public List<TowarDef> Towary { get; set; }
     public List<UkladDef> Uklady { get; set; }
     public List<SzlakDef> Szlaki { get; set; }
+    public int FabrykaMagazyn { get; set; }     // ile sztuk czeka w magazynie fabryki, zanim produkcja stanie
+    public int FabrykiNaGracza { get; set; }    // limit fabryk jednego gracza
 }
 
 // ---------- dane/karty.json ----------

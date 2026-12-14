@@ -37,6 +37,10 @@ class Uklad
     public List<Rynek> Rynki = new List<Rynek>();
     public List<Uklad> Sasiedzi = new List<Uklad>();
     public int Indeks;
+    public Gracz Wlasciciel;    // fabryka: kto ją postawił (null = wolne miejsce albo brak fabryki)
+    public int Magazyn;         // fabryka: ile sztuk czeka na odbiór
+    public int ZbudowanoW;      // fabryka: w którym cyklu (statystyki symulacji)
+    public int Przepadlo;       // fabryka: produkcja zmarnowana przez pełny magazyn (statystyki symulacji)
 
     public string Id { get { return Def.Id; } }
     public string Nazwa { get { return Def.Nazwa; } }
@@ -80,6 +84,7 @@ class Gracz
     public bool WzialKontrakt;  // w tej turze (najwyżej 1 na turę)
     public bool Przylecial;     // w tej turze przyleciał z innego układu (warunek oddania kontraktu)
     public Dictionary<string, int> KupioneTeraz = new Dictionary<string, int>();   // kupione w tej turze
+    public int Odebrano;        // ile sztuk odebrał ze swoich fabryk (statystyki symulacji)
 
     public int Ile(string towar) { return Ladunek.ContainsKey(towar) ? Ladunek[towar] : 0; }
     public void Dodaj(string towar, int n)

@@ -18,6 +18,7 @@ Na PC mysz zastępuje dotyk, a strzałki – krzyżak.
 | `Obrazy.cs` | wczytywanie grafik z planem B (rozdz. 10) |
 | `Podrecznik.cs` + `dane/podrecznik.json` | instrukcja w grze (rozdz. 8) |
 | `Zapis.cs` | zapis i wczytanie partii (ten rozdział) |
+| `Symulacja.cs` | setki partii SI bez ekranu, statystyki (rozdz. 14) |
 
 ## Ograniczenia konsoli, o których myślimy od początku
 

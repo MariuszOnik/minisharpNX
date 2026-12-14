@@ -16,9 +16,8 @@ Każde zaczynaj od **zasady na papierze** (dopisz akapit do rozdziału 3), potem
 
 4. **Kilka miejsc zapisu.** Gra ma jeden zapis (rozdz. 11). Zrób trzy miejsca: `zapis1.json`… i ekran
    wyboru z opisem każdego (cykl, kto ma turę, kasa). Co zrobić, gdy miejsce jest zajęte – zapytać?
-5. **Fabryki** (z klasyka): w układzie, który produkuje towar, możesz kupić fabrykę; co cykl dostajesz
-   1 sztukę do magazynu w tym układzie. Potrzebny nowy stan (magazyn) i nowa decyzja (czy warto zamrozić
-   kasę?).
+5. **Fabryki** zrobiliśmy razem w rozdziałach 13–14. Zadania do nich (np. strajk w fabryce jako karta
+   Wieści) są na końcu rozdziału 14.
 6. **Licytacja inicjatywy** (z klasyka): na początku cyklu każdy w tajemnicy deklaruje kwotę; najwyższa
    rusza pierwsza. Jak to zrobić na jednym ekranie przy gorącym krześle?
 

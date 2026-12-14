@@ -98,6 +98,8 @@ static class Plansza
         }
         foreach (Uklad u in Gra.Uklady) Pole(u, osiagalne);
         Statki();
+        foreach (Uklad u in Gra.Uklady)                 // fabryki na wierzchu: statki nie mogą ich zasłonić
+            if (u.Def.Fabryka != null && Gra.Fabryki) Fabryka(u, X(u) - KafelW / 2 - 4, Y(u) + 4);
     }
 
     static void Pole(Uklad u, List<Uklad> osiagalne)
@@ -135,6 +137,21 @@ static class Plansza
             Gfx.Text("" + r.Cena, px + 2, py - (R.Maly + 2) / 2 - 1, kol, R.Maly + 2);
             px += krok;
         }
+    }
+
+    // znacznik fabryki w lewym rogu pola: izometryczny klocek w kolorze właściciela (szary kontur = wolne miejsce)
+    // i liczba sztuk w magazynie
+    static void Fabryka(Uklad u, float x, float y)
+    {
+        float a = 13, h = 14;
+        int kol = u.Wlasciciel != null ? u.Wlasciciel.Kolor : 0x6A7494;
+        Gfx.Quad(x - a, y - a / 2 - h, x, y - a - h, x + a, y - a / 2 - h, x, y - h, Gfx.Lerp(kol, 0xFFFFFF, 0.3f));   // dach
+        Gfx.Quad(x - a, y - a / 2 - h, x, y - h, x, y, x - a, y - a / 2, kol);                                   // lewa ściana
+        Gfx.Quad(x, y - h, x + a, y - a / 2 - h, x + a, y - a / 2, x, y, Gfx.Lerp(kol, 0x000000, 0.35f));      // prawa ściana
+        Gfx.Rect(x + 4, y - a - h - 8, 4, 8, Gfx.Lerp(kol, 0x000000, 0.2f));                                      // komin
+        if (u.Wlasciciel != null)
+            Tekst.Cien("" + u.Magazyn, x + a + 4, y - h - 10, u.Magazyn >= Gra.MagazynMax() ? 0xFF8A7C : 0xFFFFFF, R.Maly);
+        else Obrazy.Towar(u.Def.Fabryka.Towar, x + a + 12, y - h, 18);
     }
 
     // ---------- statki graczy ----------

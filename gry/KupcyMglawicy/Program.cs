@@ -39,6 +39,13 @@ class Program
         Zapis.UstawieniaWczytaj();
         if (Obrazy.Brakuje.Count > 0) Console.WriteLine("Brak grafik: " + Obrazy.Brakuje.Count + " (np. " + Obrazy.Brakuje[0] + ")");
         if (File.Exists("test_start.txt")) TestStart(File.ReadAllText("test_start.txt").Trim());
+        if (File.Exists("seria.txt"))           // symulacja wielu partii bez ekranu (rozdz. 14)
+        {
+            string[] a = File.ReadAllText("seria.txt").Trim().Split(' ');
+            Symulacja.Seria(int.Parse(a[0]), a.Length > 1 ? a[1] : "rachunek");
+            App.Quit();
+            return;
+        }
         if (File.Exists("demo.txt")) { ludzi = 0; rywali = 4; szybko = true; Gra.Echo = true; NowaGra(); }   // samograj do testów
     }
 
@@ -60,14 +67,23 @@ class Program
         if (co == "stocznia") OtworzNakladke(2);
         if (co == "podrecznik") { OtworzNakladke(3); Podrecznik.Strona = 7; }
         if (co == "menugry") OtworzNakladke(4);
+        if (co == "fabryka" || co == "fabryki")
+        {
+            Uklad k = Gra.Znajdz("lodowiec"); k.Wlasciciel = Gra.Gracze[2]; k.Magazyn = 4;     // cudza fabryka na planszy
+            g.Gdzie = Gra.Znajdz("kuznia"); g.Kasa = 260;
+            Uklad o = Gra.Znajdz("ogrod"); o.Wlasciciel = g; o.Magazyn = 6;
+            if (co == "fabryka") OtworzNakladke(5);
+        }
         if (co == "kosci") Gra.Pokaz(new Okno { Tytul = "Piraci!", Tekst = "Szlak Rubież – Wrak: ryzyko 2 (atak na 1–2). Piraci zabrali: 1 Lód.", Obraz = "piraci", Kosci = new List<int> { 2 }, Kolor = 0x5A2020 });
         if (co == "zapis")          // test zapisu: zapisz, zepsuj stan, wczytaj, porównaj
         {
+            Gra.Znajdz("ogrod").Wlasciciel = g; Gra.Znajdz("ogrod").Magazyn = 5;
             int kasa = g.Kasa, lod = g.Ile("lod");
             Zapis.Zapisz("Handel", ludzi, rywali);
             g.Kasa = 1; g.Dodaj("lod", -lod);
             Wczytaj();
             Gracz w = Gra.Gracze[0];
+            Console.WriteLine("test zapisu: fabryka Ogród: " + (Gra.Znajdz("ogrod").Wlasciciel == null ? "brak" : Gra.Znajdz("ogrod").Wlasciciel.Nazwa + " " + Gra.Znajdz("ogrod").Magazyn));
             Console.WriteLine("test zapisu: kasa " + kasa + " -> " + w.Kasa + ", lód " + lod + " -> " + w.Ile("lod") + ", stan " + stan +
                               ", kontrakty " + w.Kontrakty.Count + ", gracze " + Gra.Gracze.Count);
         }
@@ -285,8 +301,9 @@ class Program
             if (Ui.Klik("oddaj_" + p.Kontrakty.IndexOf(k), PanelX + 300, ky, 94, 36, "Oddaj", moje && Gra.MozeDostarczyc(p, k), 0x2B4A3A)) Gra.Dostarcz(p, k);
             ky += 40;
         }
-        if (Ui.Klik("gielda", PanelX + 14, DolY, 220, 44, "Giełda kontraktów", moje, 0x2A3550)) OtworzNakladke(1);
-        if (Ui.Klik("stocznia", PanelX + 240, DolY, 146, 44, "Stocznia", moje && p.Gdzie.Def.Stocznia, 0x2A3550)) OtworzNakladke(2);
+        if (Ui.Klik("gielda", PanelX + 14, DolY, 124, 44, "Kontrakty", moje, 0x2A3550)) OtworzNakladke(1);
+        if (Ui.Klik("stocznia", PanelX + 138 + 6, DolY, 118, 44, "Stocznia", moje && p.Gdzie.Def.Stocznia, 0x2A3550)) OtworzNakladke(2);
+        if (Ui.Klik("fabryka", PanelX + 268, DolY, 118, 44, "Fabryka", moje && Gra.Fabryki && p.Gdzie.Def.Fabryka != null, 0x2A3550)) OtworzNakladke(5);
         if (Ui.Klik("menugry", PanelX + 14, 662, 150, 46, "Menu (+)", moje, 0x2A3550)) OtworzNakladke(4);
         if (Ui.Klik("koniec", PanelX + 170, 662, 216, 46, "Koniec tury", moje, 0x6A4A12)) KoniecTury();
     }
@@ -390,6 +407,14 @@ class Program
             return;
         }
         if (nakladka == 4) { MenuGry(); return; }
+        if (nakladka == 5)
+        {
+            if (Ui.Klik("zbuduj", NX + 24, NY + 330, 300, 50, "Zbuduj: " + g.Gdzie.Def.Fabryka.Cena + " kr", Gra.MozeZbudowac(g), 0x2B4A3A)) Gra.Zbuduj(g);
+            int ile = Math.Min(g.Gdzie.Magazyn, g.Wolne());
+            if (Ui.Klik("odbierz", NX + 340, NY + 330, 300, 50, "Odbierz " + ile + " szt.", Gra.MozeOdebrac(g), 0x2B4A3A)) Gra.Odbierz(g);
+            if (Ui.Klik("zamknij", NX + NW - 190, NY + NH - 62, 170, 46, "Zamknij (B)") || Ui.Wstecz()) ZamknijNakladke();
+            return;
+        }
         bool zamknij = Ui.Klik("zamknij", NX + NW - 190, NY + NH - 62, 170, 46, "Zamknij (B)", true) || Ui.Wstecz();
         if (nakladka == 1)
         {
@@ -456,6 +481,7 @@ class Program
         }
         Gfx.Rect(NX, NY, NW, NH, 0x141B33);
         Gfx.RectLine(NX, NY, NW, NH, 0x6B7AA0, 2);
+        if (nakladka == 5) { FabrykaRysuj(g); return; }
         if (nakladka == 1)
         {
             Tekst.Cien("Giełda kontraktów", NX + 24, NY + 18, 0xFFE27A, R.Tytul);
@@ -476,6 +502,44 @@ class Program
                 y += 112;
             }
         }
+    }
+
+    // nakładka fabryki: co produkuje, czyja, ile czeka; niżej - wszystkie twoje fabryki
+    static void FabrykaRysuj(Gracz g)
+    {
+        Uklad u = g.Gdzie;
+        FabrykaDef f = u.Def.Fabryka;
+        TowarDef t = Dane.Towar(f.Towar);
+        Tekst.Cien("Fabryka: " + u.Nazwa, NX + 24, NY + 18, 0xFFE27A, R.Tytul);
+        Obrazy.Towar(f.Towar, NX + 60, NY + 110, 64);
+        Gfx.Text(t.Nazwa + ": " + f.Produkcja + " szt. na cykl", NX + 110, NY + 80, 0xFFFFFF, R.Duzy);
+        Gfx.Text("Budowa " + f.Cena + " kr. Na koniec gry liczy się za " + (f.Cena / 2) + " kr.", NX + 110, NY + 116, 0xB8C4E0, R.Maly);
+        Gfx.Text("Magazyn mieści " + Gra.MagazynMax() + " szt. - pełny stoi. Masz " + Gra.IleFabryk(g) + "/" + Gra.LimitFabryk() + " fabryk.", NX + 110, NY + 142, 0xB8C4E0, R.Maly);
+        string stan = u.Wlasciciel == null ? "Wolne miejsce - kto pierwszy, ten buduje."
+                    : (u.Wlasciciel == g ? "Twoja fabryka. W magazynie: " + u.Magazyn + " szt."
+                                         : "Należy do: " + u.Wlasciciel.Nazwa + " (magazyn " + u.Magazyn + ")");
+        Gfx.Text(stan, NX + 24, NY + 196, u.Wlasciciel == g ? 0x9FE8A8 : 0xFFFFFF, R.Tekst);
+        // podpowiedź rachunku - ta sama, którą liczy SI (rozdz. 14)
+        if (u.Wlasciciel == null)
+        {
+            int cykle = Gra.Cykli - Gra.Cykl;
+            Gfx.Text("Do końca gry: " + cykle + " cykli produkcji = do " + (f.Produkcja * cykle) + " szt. po ok. " + (int)SI.Srednia(f.Towar) + " kr.",
+                     NX + 24, NY + 236, 0xB8C4E0, R.Maly);
+            Gfx.Text("Odbierzesz tyle, ile razy tu przylecisz.", NX + 24, NY + 262, 0xB8C4E0, R.Maly);
+        }
+        float y = NY + 410;
+        Gfx.Text("Twoje fabryki:", NX + 24, y, 0xC8D0E8, R.Tekst);
+        y += 34;
+        bool zadna = true;
+        foreach (Uklad w in Gra.Uklady)
+            if (w.Wlasciciel == g)
+            {
+                zadna = false;
+                Obrazy.Towar(w.Def.Fabryka.Towar, NX + 40, y + 12, 26);
+                Gfx.Text(w.Nazwa + ": " + w.Magazyn + "/" + Gra.MagazynMax() + " szt. w magazynie", NX + 62, y, w.Magazyn >= Gra.MagazynMax() ? 0xFF8A7C : 0xFFFFFF, R.Maly);
+                y += 30;
+            }
+        if (zadna) Gfx.Text("jeszcze żadnej", NX + 40, y, 0x8090B0, R.Maly);
     }
 
     static void KartaKontraktuRysuj(KartaKontraktu k, float x, float y, Gracz g)
