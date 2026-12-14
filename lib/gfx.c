@@ -272,6 +272,13 @@ static Value n_text5(VM* vm, Value* a) {
 static Value n_text(VM* vm, Value* a) {
     Value b[5]; memcpy(b, a, sizeof(Value) * 4); b[4] = vfloat(TEXT_SIZE); return n_text5(vm, b);
 }
+/* Gfx.Text(tekst, x, y, kolor[, rozmiar]) - kolejnosc jak Gfx.Image (co, potem gdzie) i jak w wiekszosci bibliotek */
+static Value n_text_t5(VM* vm, Value* a) {
+    Value b[5] = { a[1], a[2], a[0], a[3], a[4] }; return n_text5(vm, b);
+}
+static Value n_text_t(VM* vm, Value* a) {
+    Value b[5] = { a[1], a[2], a[0], a[3], vfloat(TEXT_SIZE) }; return n_text5(vm, b);
+}
 static Value n_textwidth2(VM* vm, Value* a) {
     (void)vm;
     View* v = cur_view();
@@ -499,6 +506,8 @@ static const NativeDef gfx[] = {
     {"Gfx", "Quad", 9, {F, F, F, F, F, F, F, F, I}, VD, n_quad},
     {"Gfx", "Text", 4, {F, F, S, I}, VD, n_text},
     {"Gfx", "Text", 5, {F, F, S, I, F}, VD, n_text5},
+    {"Gfx", "Text", 4, {S, F, F, I}, VD, n_text_t},
+    {"Gfx", "Text", 5, {S, F, F, I, F}, VD, n_text_t5},
     {"Gfx", "TextWidth", 1, {S}, F, n_textwidth},
     {"Gfx", "TextWidth", 2, {S, F}, F, n_textwidth2},
     {"Gfx", "Alpha", 1, {F}, VD, n_alpha},

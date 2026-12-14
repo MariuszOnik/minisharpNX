@@ -311,7 +311,7 @@ bool create_project(const std::string& name) {
         "using System;\n\n// " + name + " - nowy projekt MiniSharpNX Studio\nclass Program\n{\n"
         "    static void Main()\n    {\n        Console.WriteLine(\"Start gry " + name + "\");\n    }\n\n"
         "    static void Draw()\n    {\n        Gfx.Clear(Color.Black);\n"
-        "        Gfx.Text(40, 40, \"" + name + "\", Color.White);\n    }\n}\n");
+        "        Gfx.Text(\"" + name + "\", 40, 40, Color.White);\n    }\n}\n");
     if (!ok) { g_startMsg = "nie udało się zapisać " + dir + "/Program.cs"; return false; }
     scan_projects();
     return true;

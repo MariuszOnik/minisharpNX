@@ -1,0 +1,2 @@
+Gfx.Text: tekst na poczatku
+screens: 665a01f5

@@ -10,6 +10,7 @@ project_order --frames 1
 console_grid --grid 20x6
 rt_setcursor --grid 10x3
 gfx_draw --frames 1 --hash
+gfx_text_order --frames 1 --hash
 input_frames --frames 30 --press Right@2-6 --press A@3-4 --press B@4 --touch 8-9@120,40
 gfx_image --frames 1 --hash
 gfx_makeimage --frames 1 --hash
