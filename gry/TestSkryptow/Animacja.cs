@@ -32,10 +32,11 @@ static class Dzwieki
     public static string Folder = "zasoby/dzwieki/";
     static Dictionary<string, List<int>> wczytane = new Dictionary<string, List<int>>();
 
-    // gra jeden wariant; zwraca nazwe pliku albo null, gdy nie ma zadnego
-    public static string Zagraj(string plik)
+    // gra jeden wariant; zwraca dzwiek (Audio) albo -1. Dluzszy niz 3 s to nagranie calego ruchu (FT: walk = 16 s),
+    // nie pojedynczy krok: gdy juz gra, nie zaczyna sie od nowa (inaczej naklada sie co krok)
+    public static int Zagraj(string plik)
     {
-        if (plik == null || plik == "") return null;
+        if (plik == null || plik == "") return -1;
         List<int> l;
         if (!wczytane.TryGetValue(plik, out l))
         {
@@ -45,11 +46,14 @@ static class Dzwieki
                 if (File.Exists(Folder + plik + i + ".wav")) l.Add(Audio.Load(Folder + plik + i + ".wav"));
             wczytane[plik] = l;
         }
-        if (l.Count == 0) return null;
+        if (l.Count == 0) return -1;
+        foreach (int s in l) if (Dlugi(s) && Audio.Playing(s)) return -1;
         int k = Random.Next(l.Count);
         Audio.Play(l[k]);
-        return plik + (l.Count > 1 ? "" + (k + 1) : "");
+        return l[k];
     }
+
+    public static bool Dlugi(int s) { return s >= 0 && Audio.Length(s) > 3; }
 }
 
 class AnimKrok
@@ -135,6 +139,7 @@ class OdtwarzaczAnim
     public Action<AnimZdarzenie> NaZdarzenie;   // zdarzenie z kroku, ktory sie wlasnie zaczal (dzwiek z Plik gra sam)
     int krok;
     float czas;                             // ms w biezacym kroku
+    List<int> dlugie = new List<int>();     // dlugie nagrania (chod) tej animacji: cichna przy zmianie animacji
 
     public OdtwarzaczAnim(AnimZasob z) { Zasob = z; }
 
@@ -143,6 +148,7 @@ class OdtwarzaczAnim
         AnimOpis a = Zasob.Wez(nazwa);
         if (a == null) return false;
         if (a == Anim && !Koniec) return true;
+        if (a != Anim) { foreach (int s in dlugie) Audio.Stop(s); dlugie.Clear(); }   // chod ucicha, gdy stwor przestaje isc
         Anim = a; krok = 0; czas = 0; Koniec = false;
         Zdarzenia();
         return true;
@@ -154,7 +160,11 @@ class OdtwarzaczAnim
         if (l == null) return;
         foreach (AnimZdarzenie e in l)
         {
-            if (e.Plik != null && e.Plik != "") Dzwieki.Zagraj(e.Plik);
+            if (e.Plik != null && e.Plik != "")
+            {
+                int s = Dzwieki.Zagraj(e.Plik);
+                if (Dzwieki.Dlugi(s)) dlugie.Add(s);
+            }
             if (NaZdarzenie != null) NaZdarzenie(e);
         }
     }

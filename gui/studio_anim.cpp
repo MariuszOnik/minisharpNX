@@ -264,7 +264,7 @@ void tick() {
         if (g_step + 1 < (int)a->steps.size()) g_step++;
         else if (a->loop) g_step = std::max(0, std::min(a->jump, (int)a->steps.size() - 1));
         else { g_clock = 0; g_play = false; break; }
-        if (g_sndPreview) for (const AEv& e : a->steps[g_step].ev) if (!e.file.empty()) { sound_play(e.file); break; }
+        if (g_sndPreview && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) for (const AEv& e : a->steps[g_step].ev) if (!e.file.empty()) { sound_play(e.file); break; }
         if (!a->steps[g_step].ev.empty()) { g_flash = a->steps[g_step].ev[0].name; for (size_t e = 1; e < a->steps[g_step].ev.size(); e++) g_flash += ", " + a->steps[g_step].ev[e].name; g_flashT = 700; }
     }
 }
@@ -292,6 +292,8 @@ std::string g_sndDir;                       /* <project>/zasoby/dzwieki */
 std::vector<std::string> g_sndFiles;        /* all .wav there, without .wav */
 std::vector<std::string> g_sndNames;        /* the names without the variant number */
 SDL_AudioDeviceID g_audio;
+float g_audioLen;                           /* seconds of what plays now */
+std::string g_audioName;                    /* the sound name (zasoby/dzwieki) that plays now, "" = a file from the picker */
 
 std::string no_digits(std::string s) { while (!s.empty() && s.back() >= '0' && s.back() <= '9') s.pop_back(); return s; }
 void sounds_scan() {
@@ -316,7 +318,11 @@ bool sound_play(const std::string& name) {
     std::vector<std::string> v;
     for (const std::string& f : g_sndFiles) if (no_digits(f) == name) v.push_back(f);
     if (v.empty()) { g_status = "nie ma dzwieku " + name + " w zasoby/dzwieki"; return false; }
-    return play_file(g_sndDir + "/" + v[rand() % v.size()] + ".wav");
+    /* a long recording (FT walk = 16 s, the whole walk) is not restarted at every step: like in the game */
+    if (g_audio && g_audioLen > 3 && g_audioName == name && SDL_GetQueuedAudioSize(g_audio) > 0) return true;
+    bool ok = play_file(g_sndDir + "/" + v[rand() % v.size()] + ".wav");
+    g_audioName = name;
+    return ok;
 }
 /* a .wav anywhere on the disk */
 bool play_file(const std::string& file) {
@@ -324,6 +330,9 @@ bool play_file(const std::string& file) {
     SDL_AudioSpec spec; Uint8* buf = nullptr; Uint32 len = 0;
     if (!SDL_LoadWAV(file.c_str(), &spec, &buf, &len)) { g_status = "nie czyta " + file; return false; }
     sound_stop();
+    int bps = SDL_AUDIO_BITSIZE(spec.format) / 8 * std::max(1, (int)spec.channels);
+    g_audioLen = spec.freq > 0 && bps > 0 ? (float)len / bps / spec.freq : 0;
+    g_audioName.clear();
     g_audio = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
     if (g_audio) { SDL_QueueAudio(g_audio, buf, len); SDL_PauseAudioDevice(g_audio, 0); }
     SDL_FreeWAV(buf);
@@ -337,6 +346,7 @@ std::vector<std::string> g_brDirs;
 std::vector<SndGroup> g_brGroups;
 char g_brFilter[64];
 int g_brSel = -1;
+float g_brLen;                              /* seconds of the chosen sound (the variant heard) */
 bool g_brOpen;                              /* open the window in this frame (outside the PushID of the event row) */
 int g_brAnim = -1, g_brStep = -1, g_brEv = -1;      /* the event that gets the sound */
 
@@ -452,6 +462,7 @@ void ui_sound_picker(float fs) {
         if (ImGui::Selectable((l + "##g" + std::to_string(i)).c_str(), i == g_brSel, ImGuiSelectableFlags_AllowDoubleClick)) {
             g_brSel = i;
             play_file(g_brDir + "/" + g.files[rand() % g.files.size()]);
+            g_brLen = g_audioLen;
             if (ImGui::IsMouseDoubleClicked(0)) take = true;
         }
         if (ImGui::IsItemHovered() && g.files.size() > 1) ImGui::SetTooltip("%d wariantow: gra losowy", (int)g.files.size());
@@ -461,7 +472,12 @@ void ui_sound_picker(float fs) {
     ImGui::EndChild();
     if (!go.empty()) g_brDir = go;
     const SndGroup* sel = g_brSel >= 0 && g_brSel < (int)g_brGroups.size() ? &g_brGroups[g_brSel] : nullptr;
-    ImGui::Text("Wybrany: %s%s", sel ? sel->base.c_str() : "-", ev ? ("   (zdarzenie \"" + ev->name + "\")").c_str() : "   (zdarzenie juz nie istnieje)");
+    ImGui::Text("Wybrany: %s%s%s", sel ? sel->base.c_str() : "-", sel ? ("  " + std::to_string((int)(g_brLen * 10) / 10) + "," + std::to_string((int)(g_brLen * 10) % 10) + " s").c_str() : "",
+                ev ? ("   (zdarzenie \"" + ev->name + "\")").c_str() : "   (zdarzenie juz nie istnieje)");
+    if (sel && g_brLen > 3) {
+        ImGui::SameLine(); ImGui::TextColored(ImVec4(1, 0.7f, 0.3f, 1), "(!)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Dlugie nagranie (np. caly chod FT), nie pojedynczy krok:\ngra raz na cala animacje i cichnie, gdy animacja sie zmieni.\nPodepnij je pod pierwszy krok, nie pod kazdy.");
+    }
     float bw = (ImGui::GetContentRegionAvail().x - sp * 2) / 3;
     ImGui::BeginDisabled(!sel || !ev);
     if (ImGui::Button("Wybierz", ImVec2(bw, 0))) take = true;
@@ -469,11 +485,11 @@ void ui_sound_picker(float fs) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("kopiuje warianty do zasoby/dzwieki projektu (podwojny klik = to samo)");
     ImGui::SameLine();
     ImGui::BeginDisabled(!ev || ev->file.empty());
-    if (ImGui::Button("Bez dzwieku", ImVec2(bw, 0)) && ev) { mark(); ev->file.clear(); g_dirty = true; ImGui::CloseCurrentPopup(); }
+    if (ImGui::Button("Bez dzwieku", ImVec2(bw, 0)) && ev) { sound_stop(); mark(); ev->file.clear(); g_dirty = true; ImGui::CloseCurrentPopup(); }
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Anuluj", ImVec2(bw, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) { sound_stop(); ImGui::CloseCurrentPopup(); }
-    if (take && sel && ev && br_take(*sel)) { mark(); ev->file = sel->base; g_dirty = true; ImGui::CloseCurrentPopup(); }
+    if (take && sel && ev && br_take(*sel)) { sound_stop(); mark(); ev->file = sel->base; g_dirty = true; ImGui::CloseCurrentPopup(); }
     ImGui::EndPopup();
 }
 
@@ -798,6 +814,9 @@ bool anim_edit_open(SDL_Renderer* ren, const std::string& path, std::string* why
 bool anim_edit_ui() {
     if (!g_on) return false;
     if (!ImGui::IsAnyItemActive()) g_pre = g_anims;
+    static bool wasPlay; static int wasAnim;
+    if ((wasPlay && !g_play) || wasAnim != g_anim) sound_stop();         /* pause / another animation: the sound stops too */
+    wasPlay = g_play; wasAnim = g_anim;
     tick();
     float fs = ImGui::GetFontSize(), sp = ImGui::GetStyle().ItemSpacing.x, big = ImGui::GetFrameHeight() * 1.3f;
     bool open = true;
