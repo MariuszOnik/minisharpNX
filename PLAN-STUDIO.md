@@ -97,7 +97,7 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   `PostacPlik` – rozszerzenie wybiera format (`.spr` → `SprajtFT.cs`, `.json` → arkusze PNG, `Animacja.cs`), ścieżka
   od „/” = w plikach FT, inna = w projekcie (`zasoby/characters/leathermale.json` + PNG, start na PC 25 ms zamiast
   180 ms). Stare `bdc_4..6`, `deathclaw_N.png` usunięte (Kosz); zestaw `bdc` (14 MB, nieużywany) zostaje.
-- 2026-12-14 (krok 3, **czeka na test Mańka**): edytor map w panelach Studia PC. `gui/studio_map.cpp` dostał
+- 2026-12-14 (krok 3 **[x]**, Maniek przetestował na PC, `.nro` działa na konsoli): edytor map w panelach Studia PC. `gui/studio_map.cpp` dostał
   funkcje `map_pc_*` (opis w `studio_map.h`); stare Studio używa tych samych kawałków (panele „w ręce” i „zaznaczony”
   wydzielone do `hand_panel` / `sel_panel`, bez zmian w środku). **Scena** = płótno + paleta kafli, nad nią pasek
   kontekstowy: w ręce (Postaw, Prostokąt, Z±, Odłóż) / zaznaczony (Z±, Usuń, Edytuj skrypt → VS Code, Odznacz) /
@@ -279,7 +279,7 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Test:** TestSkryptow z paczki działa na Switchu (i w yuzu) tak samo jak na PC.
 - **Gotowe gdy:** Maniek eksportuje, wgrywa, gra na konsoli bez kopiowania plików ręcznie po folderach.
 
-### 3. Scena, Hierarchia (płaska), Inspektor, Graj / Graj stąd [~] (zrobione 2026-12-14, czeka na test Mańka)
+### 3. Scena, Hierarchia (płaska), Inspektor, Graj / Graj stąd [x] (2026-12-14, przetestowane przez Mańka)
 - **Na start:** `gui/studio_map.cpp` (rysowanie mapy, obiekty, panel właściwości, strefy, Graj),
   `sdk/examples/lib/IsoMapa/IsoMapa.cs`.
 - **Zakres:** widok sceny z edytora map w środkowym panelu; Hierarchia = lista obiektów sceny (zaznaczanie,
@@ -301,6 +301,15 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   JednostkaZ – domyślnie jak FT albo z wybranego profilu stylu Studia 3D), `uses.txt` z `IsoMapa`, `Program.cs`
   uruchamiający scenę startową, pusta scena startowa. Szablon = folder `szablony/<nazwa>/` (pliki do skopiowania
   + `szablon.json` z opisem), żeby dało się dokładać nowe bez zmian w kodzie Studia.
+  **Paleta kafli z Zasobów projektu, bez cichych powiązań** (Maniek 2026-12-14, po kroku 3): dziś paleta pod sceną
+  to katalog FT (`FT/kafle`) spoza projektu, a przy zapisie sceny grafika użytych kafli sama wkleja się do arkusza
+  sceny (`mapy/<m>/arkusz_N.png` + wpis w `iso.json`) – kafel nie pojawia się w Zasobach projektu jako osobny zasób.
+  Zmiana: paleta pokazuje kafle z **Zasobów projektu**, obok kafle z **Biblioteki** (`Assets/Kafle/FT`…) oznaczone
+  „nie w projekcie”; postawienie takiego kafla pyta „Dodaj do projektu?” (kopia jak „Dodaj do projektu” z kroku 1,
+  z `Zrodlo` w `biblioteka.json`) i dopiero wtedy stawia. Stare sceny z `"Kafel"` z katalogu FT wczytują się dalej;
+  Inspektor sceny pokazuje listę jej kafli: w projekcie / tylko w arkuszu sceny / BRAK, z „Dodaj do projektu”.
+  Rozstrzygnąć z Mańkiem: czy arkusz sceny (`arkusz_N.png`) zostaje jako szybki format dla gry, czy gra bierze kafle
+  wprost z Zasobów projektu.
 - **Test:** Maniek układa fragment ściany i podłogi w sali bez przestawiania ręcznego; warstwa 2 ukryta przy
   edycji warstwy 1. Nowy projekt z szablonu „Iso” od razu otwiera pustą scenę Iso z właściwą siatką i ▶ Graj
   pokazuje ją w grze.
@@ -383,8 +392,9 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
 ## Notatka na start (dla nowej sesji)
 
-Krok 3 zrobiony (14.12), **czeka na test Mańka** (opis w „Stan”): najpierw jego uwagi do kroku 3, potem [x] i
-**krok 4** (precyzja układania, warstwy wysokości, Ustawienia projektu, szablony „Pusty” / „Iso”). Kod kroku 3:
+Krok 3 [x] (14.12, Maniek przetestował; `.nro` z nim działa na konsoli). **Następny: krok 4** (precyzja układania,
+warstwy wysokości, Ustawienia projektu, szablony „Pusty” / „Iso”, **paleta kafli z Zasobów projektu** zamiast
+katalogu FT – po pytaniu Mańka „dodałem półkę, a w Zasobach projektu jej nie ma”). Kod kroku 3:
 `map_pc_*` na końcu `gui/studio_map.cpp` (+ `studio_map.h`), w Studiu `play_scene` / `request` / `ask_ui` /
 `game_view` w `gui/pc/studio_pc.cpp`. Zrzuty: `MS_STUDIO_PC_PLAY=1|tu:x,y,z`, `MS_STUDIO_MAP_SEL=1`. Gdy Studio
 PC jest otwarte u Mańka, `build/studio_pc.exe` jest zablokowany – testowy build: `make studio_pc
