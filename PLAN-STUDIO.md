@@ -48,8 +48,8 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   projektu poprawiony; w bibliotece gry nowa kolejność **`Gfx.Text(tekst, x, y, kolor[, rozmiar])`** obok starej
   (test `gfx_text_order`, 746 testów PC + build Switcha OK). Dopisane do planu: szablony projektu (kroki 4–5),
   „Dodaj” z listą zależności (krok 8), widok gry Maksymalizuj / F11 / 1:1 (krok 3), edytor sprajtów (krok 12).
-  **Następny: krok 2.**
-- 2026-12-14 (krok 2, **czeka na test Mańka na konsoli**): **Paczka gry** – Studio PC: przycisk „Eksportuj grę” (pasek)
+  **Następny: krok 3.**
+- 2026-12-14 (krok 2 [x], **Maniek potwierdził na konsoli**: gra rusza ze Studia, A/B dobrze): **Paczka gry** – Studio PC: przycisk „Eksportuj grę” (pasek)
   i Plik → „Eksportuj grę...” (`gui/pc/pc_export.cpp`): okno ze sprawdzeniem – kompilacja (z błędem nie eksportuje),
   pliki paczki (liczba, rozmiar, największe, pominięte: `*.bak`, `.*`), biblioteki z `using` spoza projektu
   (`lib/IsoMapa`), a jako **BRAK** (zasada „bez cichych powiązań”): ścieżki spoza projektu, po które gra sięgała przy
@@ -241,7 +241,7 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 - **Test:** astronauta (Studio 3D) i szpon FT dodane z Biblioteki do TestSkryptow; zmiana w kopii nie rusza
   oryginału (sprawdzić sumą pliku).
 
-### 2. Paczka gry i odtwarzacz na konsoli [ ] (zrobione 2026-12-14, czeka na test Mańka na Switchu)
+### 2. Paczka gry i odtwarzacz na konsoli [x] (2026-12-14, potwierdzone przez Mańka na Switchu)
 - **Na start:** `app/menu.c`, `app/files.c` (menu hosta Switcha: lista programów i projektów), `tools/nx_ftp.sh`,
   czytnik ZIP (`gui/studio_assets.cpp` – `.bos`).
 - **Zakres:** „Eksportuj grę” → `<Nazwa>.zip`: kod, skrypty, sceny, **tylko Zasoby projektu**, używane biblioteki
@@ -355,17 +355,21 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
 
 ## Notatka na start (dla nowej sesji)
 
-Krok 2 zrobiony, **czeka na test Mańka na konsoli** (`.nro` z odtwarzaczem + paczka TestSkryptow przez „Wyślij na
-konsolę”). Jeśli Maniek potwierdzi: krok 2 [x], następny **krok 3**; jeśli nie – poprawki z jego uwag (log konsoli:
-`sh tools/nx_ftp.sh log`, linie „gracz:”). Czekają decyzje Mańka: (1) zależności TestSkryptow od `FT/` (postać,
-drzwi, kroki) – przenieść do Zasobów projektu i zmienić ścieżki w kodzie, czy zostawić; (2) stare `bdc_N.png` /
-`deathclaw_N.png` w `zasoby/critters` (~50 MB w paczce). Zapisy gier: zdecydowane – osobno w
-`sdmc:/minisharpnx/zapisy/<Nazwa>/` (do zrobienia, gdy gra zacznie zapisywać). Uwaga: odtwarzacz sprzed paczek zmian
-(pierwsze `MiniSharpNX_gracz.nro`) paczki zmian by zepsuł – na konsoli musi być `.nro` z `pack_apply`.
-Uruchamianie: `tools\studio_pc.ps1`; odtwarzacz PC: `make player`, `build\player.exe [folder]`. Kod: Studio
-`gui/pc/studio_pc.cpp`, eksport `gui/pc/pc_export.cpp`, paczka `gui/game_pack.cpp`, gra `gui/game_run.cpp`, odtwarzacz
-`gui/player.cpp`, start na Switchu `platform/switch/main_switch.c`. Zrzuty bez klikania: `MS_STUDIO_PC_PROJECT`,
-`MS_STUDIO_PC_PLAY`, `MS_STUDIO_PC_EXPORT=1|zip|ftp`, `MS_STUDIO_PC_FTP`, `MS_STUDIO_PC_TAB`, `MS_STUDIO_SHOT`,
-`MS_STUDIO_PC_FRAMES`; odtwarzacz `MS_PLAYER_SHOT`, `MS_PLAYER_FRAMES`, `gry/auto.txt`. Testy na próbnych projektach
-w scratchpadzie, nie na TestSkryptow (eksport TestSkryptow tylko czyta). Gałąź `studio-pc`, commity lokalne, bez
-pusha. Niezacommitowane zmiany Mańka w TestSkryptow i `edytor.Pomysly.md` – nie commitować bez pytania.
+Krok 2 [x] – potwierdzony na konsoli (14.12): paczki, paczki zmian, odtwarzacz z odbiorem przez Wi-Fi, „▶ Graj na
+konsoli”, Konsola Switch na żywo. **Następny: krok 3** (scena, hierarchia, inspektor, Graj / Graj stąd; tam też
+„Zapisz scenę” + gwiazdka + zapis przed Graj). Na konsoli Maniek używa `/switch/MiniSharpNX_gracz.nro` (nowe `.nro`
+wgrywaj pod tę nazwę; stare `/switch/MiniSharpNX.nro` zostaw – prosił, żeby go nie kasować). Czekają decyzje Mańka:
+(1) TestSkryptow i `FT/` – dziś postać idzie przez „Dołącz” (`FT/sprajty/...`), drzwi i kroki dojdą po ▶ Graj, które
+ich użyje; ewentualnie przenieść do Zasobów projektu; (2) stare `bdc_N.png` / `deathclaw_N.png` w `zasoby/critters`
+(~50 MB w paczce). Zapisy gier: zdecydowane – `sdmc:/minisharpnx/zapisy/<Nazwa>/` (gdy gra zacznie zapisywać).
+Pomysły Mańka na później: ekran ładowania (najpierw pomiar w logu), `.nro` przez kanał odtwarzacza, sterowanie z PC.
+Uruchamianie: `tools\studio_pc.ps1`; odtwarzacz PC: `make player`, `build\player.exe [folder]` (słucha na
+127.0.0.1:5100). Kod: Studio `gui/pc/studio_pc.cpp`, eksport `gui/pc/pc_export.cpp`, konsola zdalna
+`gui/pc/pc_remote.cpp`, VS Code `gui/pc/pc_open.cpp`, paczka `gui/game_pack.cpp`, sieć `gui/player_net.cpp`, gra
+`gui/game_run.cpp`, odtwarzacz `gui/player.cpp`, start na Switchu `platform/switch/main_switch.c`. Zrzuty bez klikania:
+`MS_STUDIO_PC_PROJECT`, `MS_STUDIO_PC_PLAY`, `MS_STUDIO_PC_EXPORT=1|zip|ftp|test`, `MS_STUDIO_PC_EXPORT_AT`,
+`MS_STUDIO_PC_DOLACZ`, `MS_STUDIO_PC_KONSOLA`, `MS_STUDIO_PC_FTP`, `MS_STUDIO_PC_TAB`, `MS_STUDIO_SHOT`,
+`MS_STUDIO_PC_FRAMES`; odtwarzacz `MS_PLAYER_SHOT`, `MS_PLAYER_FRAMES`, `MS_PLAYER_BEZ_SIECI`, `gry/auto.txt`
+(`<Nazwa> [klatek|graj]`). Make z PowerShella (w Git Bash nie widzi Windows i nie dołącza ws2_32). Testy na próbnych
+projektach w scratchpadzie, nie na TestSkryptow. Gałąź `studio-pc`, commity lokalne, bez pusha. Niezacommitowane
+zmiany Mańka w TestSkryptow i `edytor.Pomysly.md` – nie commitować bez pytania.
