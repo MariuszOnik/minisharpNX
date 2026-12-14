@@ -295,7 +295,14 @@ Test w grze [x]: TestSkryptow `Zasob.cs` (czyta format neutralny, `Zasob.Wez("za
 `Kursor.cs` styl 3 „kursory FT + napis” (domyślny, gdy są pliki; tabela ikona → plik; B przełącza style). `zasoby/` w .gitignore.
 Na konsoli niesprawdzone (nie wgrane).
 **Kolejność dalej (ustalona z Mańkiem 2026-12-14):**
-1. **Nowe UI studia na konsoli** (zgoda Mańka): pad najpierw, dotyk pomocniczo (nawigacja ImGui padem z ramką), **jeden
+1. **Nowe UI studia na konsoli** – pilot w „Zasoby” ZROBIONY [x] (2026-12-14, PC; konsola czeka na test): `gui/padui.h`
+   (`PadUI` – pad ze SDL na ekran, powtarzanie, ZL/ZR = skróty klawiatury; `studio_compact()` = układ konsoli: na Switchu
+   zawsze, na PC `MS_STUDIO_KONSOLA=1` – klawisze: strzałki, Enter=A, Backspace=B, X, Y, Q=L, W=R, Tab=−, Esc=+;
+   `pad_hints` = pasek podpowiedzi z przyciskami, które da się też stuknąć). Zasoby na konsoli: panele Lista (lista +
+   podgląd obok; ↑↓ wybór, ←→ o 8, A otwórz, B wyżej, X eksport, Y cały folder) i Obraz (←→ inny, ↑↓ zoom, Y punkt →
+   D-pad przesuwa punkt, A gotowe, B lista); L/R panel, − projekt, + zamknij. Test strzałek przez `keybd_event` wymaga
+   kodu skanowania (strzałka w dół: VK 0x28, scan 0x50, EXTENDED). Dalej: ten sam wzorzec w edytorze map i reszcie studia.
+   Opis pierwotny: pad najpierw, dotyk pomocniczo (nawigacja ImGui padem z ramką), **jeden
    panel naraz** (L/R przełącza: lista ↔ obrazek ↔ przyciski), akcje pod przyciskami (X eksport, Y punkt…) z paskiem
    podpowiedzi na dole; PC zostaje jak jest. Najpierw w „Zasoby”, potem edytor map i reszta.
 2. Dokończyć import: `.spr` w przeglądarce (animacje, kierunki), reszta GUI FT (okna `gui/back`, przyciski `gui/btn` Up/Dn),

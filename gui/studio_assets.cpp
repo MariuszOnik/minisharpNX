@@ -1,6 +1,7 @@
 /* MiniSharpNX Studio - the asset browser, see studio_assets.h. */
 #include "studio_assets.h"
 #include "touch.h"
+#include "padui.h"
 #include <SDL.h>
 #include "imgui.h"
 #include <string>
@@ -149,6 +150,7 @@ Archive g_arc;                          /* open when g_arc.path is not empty */
 std::string g_inner;                    /* the folder inside the archive: "" or "gui/cursor/" */
 std::vector<Ent> g_ents;
 int g_sel = -1;                         /* the entry shown */
+bool g_scrollTo;                        /* the console list scrolls to it (after a pad move) */
 std::string g_status;
 std::map<std::string, std::pair<int, int>> g_cfgPoints;    /* "gui/cursor/use" -> the point from FT's cursors.cfg */
 
@@ -424,6 +426,180 @@ void canvas(ImVec2 size) {
     }
 }
 
+/* ---------- the console layout: one panel at a time, the pad first, a hint bar of buttons at the bottom ----------
+   Lista: the list (D-pad up / down) with the picture beside it; Obraz: the picture over the whole width, the point
+   moved with the D-pad. L / R switch the panels. Touch still works on everything (the hints are buttons too). */
+enum { P_LIST, P_PICTURE };
+int g_panel = P_LIST;
+bool g_pointMode;                       /* Obraz: the D-pad moves the point */
+PadUI g_pad;
+
+enum { H_UPDOWN, H_OPEN, H_UP, H_EXPORT, H_FOLDER, H_PANEL, H_PROJECT, H_CLOSE, H_PREVNEXT, H_ZOOM, H_POINT, H_DONE, H_NOPOINT };
+
+void move_cursor(int d) {
+    if (g_ents.empty()) return;
+    int i = std::max(0, std::min((int)g_ents.size() - 1, (g_sel < 0 ? 0 : g_sel) + d));
+    show(i);
+    g_scrollTo = true;
+}
+void open_cursor() {
+    if (g_sel < 0 || g_sel >= (int)g_ents.size()) return;
+    if (g_ents[g_sel].kind == K_IMAGE) { g_panel = P_PICTURE; return; }
+    if (g_ents[g_sel].kind == K_OTHER) { g_status = "tego jeszcze nie otwiera: " + g_ents[g_sel].name; return; }
+    enter(g_sel);
+    move_cursor(0);
+}
+void go_up() {
+    if (!g_ents.empty() && g_ents[0].kind == K_UP) { enter(0); move_cursor(0); }
+}
+
+bool console_do(int id, bool* open) {
+    switch (id) {
+        case H_OPEN: open_cursor(); break;
+        case H_UP: if (g_panel == P_PICTURE) g_panel = P_LIST; else go_up(); break;
+        case H_EXPORT: export_shown(); break;
+        case H_FOLDER: export_folder(); break;
+        case H_PANEL: g_panel = g_panel == P_LIST ? P_PICTURE : P_LIST; g_pointMode = false; break;
+        case H_PROJECT: if (!g_projects.empty()) g_proj = (g_proj + 1) % (int)g_projects.size(); break;
+        case H_CLOSE: *open = false; break;
+        case H_ZOOM: g_scale = g_scale >= 12 ? 1 : g_scale + 1; break;
+        case H_POINT: if (g_tex) { g_pointMode = !g_pointMode; if (g_pointMode && !g_hasPoint) { g_hasPoint = true; g_px0 = g_w / 2; g_py0 = g_h / 2; } } break;
+        case H_DONE: g_pointMode = false; break;
+        case H_NOPOINT: g_hasPoint = false; g_pointMode = false; break;
+        default: return false;
+    }
+    return true;
+}
+
+bool console_ui() {
+    bool open = true;
+    g_pad.update();
+    PadUI& p = g_pad;
+    /* the pad */
+    if (p.pressed(PB_L) || p.pressed(PB_R)) console_do(H_PANEL, &open);
+    if (p.pressed(PB_PLUS)) console_do(H_CLOSE, &open);
+    if (p.pressed(PB_MINUS)) console_do(H_PROJECT, &open);
+    if (p.pressed(PB_X)) console_do(H_EXPORT, &open);
+    if (g_panel == P_LIST) {
+        if (p.repeat(PB_UP)) move_cursor(-1);
+        if (p.repeat(PB_DOWN)) move_cursor(1);
+        if (p.repeat(PB_LEFT)) move_cursor(-8);
+        if (p.repeat(PB_RIGHT)) move_cursor(8);
+        if (p.pressed(PB_A)) open_cursor();
+        if (p.pressed(PB_B)) go_up();
+        if (p.pressed(PB_Y)) console_do(H_FOLDER, &open);
+    } else if (g_pointMode) {
+        int dx = (p.repeat(PB_RIGHT) ? 1 : 0) - (p.repeat(PB_LEFT) ? 1 : 0), dy = (p.repeat(PB_DOWN) ? 1 : 0) - (p.repeat(PB_UP) ? 1 : 0);
+        g_px0 = std::max(0, std::min(g_w - 1, g_px0 + dx));
+        g_py0 = std::max(0, std::min(g_h - 1, g_py0 + dy));
+        if (p.pressed(PB_A) || p.pressed(PB_Y) || p.pressed(PB_B)) g_pointMode = false;
+    } else {
+        if (p.repeat(PB_LEFT)) next_image(-1);
+        if (p.repeat(PB_RIGHT)) next_image(1);
+        if (p.pressed(PB_UP)) g_scale = std::min(16.0f, g_scale + 1);
+        if (p.pressed(PB_DOWN)) g_scale = std::max(1.0f, g_scale - 1);
+        if (p.pressed(PB_Y)) console_do(H_POINT, &open);
+        if (p.pressed(PB_B) || p.pressed(PB_A)) g_panel = P_LIST;
+    }
+    if (g_sel < 0 && !g_ents.empty()) move_cursor(0);
+
+    float fs = ImGui::GetFontSize(), barH = ImGui::GetFrameHeight() * 1.3f, sp = ImGui::GetStyle().ItemSpacing.y;
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+
+    /* the top line: the panels (tabs), where we are, the project */
+    auto tab = [&](const char* l, int panel) {
+        bool on = g_panel == panel;
+        ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.24f, 0.36f, 0.56f, 1) : ImVec4(0.14f, 0.14f, 0.18f, 1));
+        if (ImGui::Button(l, ImVec2(fs * 7, barH))) { g_panel = panel; g_pointMode = false; }
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+    };
+    tab("L  Lista", P_LIST);
+    tab("Obraz  R", P_PICTURE);
+    std::string proj = g_projects.empty() ? std::string("(brak projektu)") : "do: " + g_projects[g_proj];
+    float pw = ImGui::CalcTextSize(proj.c_str()).x + fs * 2.5f;
+    ImGui::AlignTextToFramePadding();
+    float room = ImGui::GetContentRegionAvail().x - pw - fs;
+    std::string where = place_label();
+    while (where.size() > 4 && ImGui::CalcTextSize(where.c_str()).x > room) where = "..." + where.substr(4);
+    ImGui::TextDisabled("%s", where.c_str());
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - pw);
+    if (ImGui::Button(("- " + proj).c_str(), ImVec2(pw, barH))) console_do(H_PROJECT, &open);
+
+    float bodyH = avail.y - barH * 2 - sp * 3 - (g_status.empty() ? 0 : fs + sp);
+    if (g_panel == P_LIST) {
+        float listW = std::floor(avail.x * 0.48f);
+        ImGui::BeginChild("zasoby_k_lista", ImVec2(listW, bodyH), ImGuiChildFlags_Borders);
+        touch_scroll();
+        touch_block_begin();
+        int go = -1;
+        for (int i = 0; i < (int)g_ents.size(); i++) {
+            const Ent& e = g_ents[i];
+            std::string l = e.kind == K_UP ? "\xe2\x86\x90 .. (wyżej)" : e.kind == K_DIR ? "[" + e.name + "]" : e.kind == K_ARCHIVE ? "{" + e.name + "}" : e.name;
+            ImGui::PushID(i);
+            if (e.kind == K_OTHER) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            else if (e.kind != K_IMAGE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1, 1));
+            if (i == g_sel) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.24f, 0.36f, 0.56f, 1));
+            if (ImGui::Selectable(l.c_str(), i == g_sel, 0, ImVec2(0, fs * 1.7f))) go = i;
+            if (i == g_sel) { ImGui::PopStyleColor(); if (g_scrollTo) { ImGui::SetScrollHereY(0.5f); g_scrollTo = false; } }
+            if (e.kind != K_IMAGE) ImGui::PopStyleColor();
+            ImGui::PopID();
+        }
+        touch_block_end();
+        ImGui::EndChild();
+        if (go >= 0) { if (go == g_sel) open_cursor(); else show(go); }    /* touch: first tap chooses, second opens */
+        ImGui::SameLine();
+        ImGui::BeginChild("zasoby_k_podglad", ImVec2(0, bodyH));
+        if (g_tex) {
+            ImGui::Text("%d x %d", g_w, g_h);
+            ImGui::SameLine();
+            if (g_hasPoint) ImGui::TextDisabled("punkt %d, %d", g_px0, g_py0); else ImGui::TextDisabled("bez punktu");
+        } else if (g_sel >= 0 && g_sel < (int)g_ents.size() && g_ents[g_sel].kind != K_IMAGE)
+            ImGui::TextDisabled(g_ents[g_sel].kind == K_OTHER ? "tego jeszcze nie otwiera" : "A otwiera");
+        else ImGui::TextDisabled(" ");
+        g_fit = true;
+        canvas(ImGui::GetContentRegionAvail());
+        ImGui::EndChild();
+    } else {
+        ImGui::BeginChild("zasoby_k_obraz", ImVec2(0, bodyH));
+        if (g_tex) {
+            ImGui::Text("%s  %d x %d", g_ents[g_sel].name.c_str(), g_w, g_h);
+            ImGui::SameLine();
+            if (g_pointMode) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "  punkt %d, %d - przesuwa D-pad", g_px0, g_py0);
+            else if (g_hasPoint) ImGui::TextDisabled("  punkt %d, %d", g_px0, g_py0);
+            else ImGui::TextDisabled("  bez punktu");
+        }
+        canvas(ImGui::GetContentRegionAvail());
+        ImGui::EndChild();
+    }
+    if (!g_status.empty()) ImGui::TextDisabled("%s", g_status.c_str());
+
+    /* the hint bar */
+    ImGui::Separator();
+    std::vector<PadHint> h;
+    if (g_panel == P_LIST) {
+        h.push_back({ "A", "Otwórz", H_OPEN });
+        h.push_back({ "B", "Wyżej", H_UP });
+        if (g_tex) h.push_back({ "X", "Eksportuj", H_EXPORT });
+        h.push_back({ "Y", "Cały folder", H_FOLDER });
+    } else if (g_pointMode) {
+        h.push_back({ "D-pad", "Przesuń punkt", -1 });
+        h.push_back({ "A", "Gotowe", H_DONE });
+        h.push_back({ "", "Bez punktu", H_NOPOINT });
+    } else {
+        h.push_back({ "\xe2\x86\x90\xe2\x86\x92", "Inny", H_PREVNEXT });
+        h.push_back({ "\xe2\x86\x91\xe2\x86\x93", "Zoom", H_ZOOM });
+        h.push_back({ "Y", "Punkt", H_POINT });
+        if (g_tex) h.push_back({ "X", "Eksportuj", H_EXPORT });
+        h.push_back({ "B", "Lista", H_UP });
+    }
+    h.push_back({ "+", "Zamknij", H_CLOSE });
+    int hit = pad_hints(h.data(), (int)h.size(), barH);
+    if (hit == H_PREVNEXT) next_image(1);
+    else if (hit >= 0) console_do(hit, &open);
+    return open;
+}
+
 } // namespace
 
 void assets_init(SDL_Renderer* ren) { g_ren = ren; }
@@ -449,17 +625,19 @@ void assets_open(const std::string& appDir) {
             for (int i = 0; i < (int)g_ents.size(); i++) if (g_ents[i].name == arc) { enter(i); break; }
         if (!inner.empty()) { g_inner = inner; list_place(); }
         if (const char* n = getenv("MS_STUDIO_ZASOBY_SEL"))
-            for (int i = 0; i < (int)g_ents.size(); i++) if (g_ents[i].name == n) { show(i); break; }
+            for (int i = 0; i < (int)g_ents.size(); i++) if (g_ents[i].name == n) { show(i); g_scrollTo = true; break; }
         if (getenv("MS_STUDIO_ZASOBY_EXPORT")) export_folder();
     }
 }
 
 void assets_pad(int dx, int dy) {
+    if (studio_compact()) return;       /* the console layout reads the pad itself (padui.h) */
     if (dx) next_image(dx);
     else if (dy) next_image(dy);
 }
 
 bool assets_ui() {
+    if (studio_compact()) return console_ui();
     bool open = true;
     float fs = ImGui::GetFontSize(), big = ImGui::GetFrameHeight() * 1.5f, sp = ImGui::GetStyle().ItemSpacing.x;
     ImVec2 avail = ImGui::GetContentRegionAvail();
