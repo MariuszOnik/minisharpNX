@@ -95,7 +95,7 @@ async function pokazFolder(d) {
 const loader = new GLTFLoader();
 function naLambert(m) {
     const t = m.map; if (t) t.colorSpace = THREE.NoColorSpace;
-    return new THREE.MeshLambertMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: t || null, vertexColors: !!m.vertexColors,
+    return new THREE.MeshLambertMaterial({ name: m.name, color: m.color ? m.color.clone() : 0xffffff, map: t || null, vertexColors: !!m.vertexColors,
         transparent: !!m.transparent, opacity: m.opacity ?? 1, alphaTest: m.alphaTest || 0, side: m.side });
 }
 async function wczytajModel(rel) {
@@ -104,20 +104,23 @@ async function wczytajModel(rel) {
     gOs.clear();
     const sc = g.scene;
     let siatek = 0, troj = 0;
+    sc.updateMatrixWorld(true);
     sc.traverse(o => {
         if (!o.isMesh) return;
         siatek++; troj += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
         if (styl.Material === 'lambert') o.material = Array.isArray(o.material) ? o.material.map(naLambert) : naLambert(o.material);
         else for (const m of [].concat(o.material)) if (m.map) m.map.colorSpace = THREE.NoColorSpace;
+        o.userData.geo0 = o.geometry; o.userData.mat0 = o.material; o.userData.M = o.matrixWorld.clone();  // do podmiany tekstur
     });
     gOs.add(sc);
     modelSciezka = rel;
     const nazwa = rel.split('/').pop().replace(/\.(glb|gltf)$/i, '');
     $('nazwa').value = nazwa;
     // ustawienia modelu: z <projekt>/<folder>/<nazwa>.3d.json, jesli juz wypalany
-    Object.assign(ust, { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 } });
+    Object.assign(ust, { Skala: 1, Przod: 0, Poprawka: { X: 0, Y: 0, Z: 0 }, Materialy: {} });
     const zap = await czytajJson(sciezkaWyniku() + '.3d.json');
-    if (zap && zap.Model === rel) { ust.Skala = zap.Skala ?? 1; ust.Przod = zap.Przod ?? 0; ust.Poprawka = Object.assign({ X: 0, Y: 0, Z: 0 }, zap.Poprawka); }
+    if (zap && zap.Model === rel) { ust.Skala = zap.Skala ?? 1; ust.Przod = zap.Przod ?? 0; ust.Poprawka = Object.assign({ X: 0, Y: 0, Z: 0 }, zap.Poprawka); ust.Materialy = zap.Materialy || {}; }
+    await pokazMaterialy();
     $('mSkala').value = ust.Skala; $('mPrzod').value = String(ust.Przod);
     $('modelInfo').textContent = nazwa + ': siatek ' + siatek + ', trójkątów ' + troj + ', klipów ' + g.animations.length + (zap && zap.Model === rel ? ' (ustawienia z ' + nazwa + '.3d.json)' : '');
     log('model ' + rel + ': siatek ' + siatek + ', trojkatow ' + troj + ', klipow ' + g.animations.length);
@@ -125,6 +128,75 @@ async function wczytajModel(rel) {
     status('');
     przelicz();
 }
+// ---------- tekstury materialow (opcja A): plik powtarzalny + rzut z trzech stron ----------
+const tekstury = new Map();                  // sciezka -> THREE.Texture
+function tekstura(rel) {
+    if (!tekstury.has(rel)) {
+        let gotowa; const p = new Promise(ok => gotowa = ok);
+        const t = new THREE.TextureLoader().load('/pliki/' + enc(rel), () => { gotowa(); rysujPodglad(); }, undefined, () => { gotowa(); status('Nie ma tekstury ' + rel, 'blad'); });
+        t.userData.gotowa = p;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace;
+        t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+        tekstury.set(rel, t);
+    }
+    return tekstury.get(rel);
+}
+// UV z rzutu: kazdy trojkat na plaszczyzne, do ktorej jest najbardziej zwrocony; jednostki = metry / m na powtorzenie
+function uvZRzutu(geo0, M, mnoz) {
+    const g = (geo0.index ? geo0.toNonIndexed() : geo0.clone());
+    const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e = new THREE.Vector3();
+    for (let i = 0; i < p.count; i += 3) {
+        a.fromBufferAttribute(p, i).applyMatrix4(M); b.fromBufferAttribute(p, i + 1).applyMatrix4(M); c.fromBufferAttribute(p, i + 2).applyMatrix4(M);
+        n.subVectors(b, a).cross(e.subVectors(c, a));
+        const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+        [a, b, c].forEach((v, k) => {
+            const [u, w] = ax >= ay && ax >= az ? [v.z, v.y] : ay >= az ? [v.x, v.z] : [v.x, v.y];
+            uv[(i + k) * 2] = u * mnoz; uv[(i + k) * 2 + 1] = w * mnoz;
+        });
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return g;
+}
+function nazwyMaterialow() {
+    const s = new Set();
+    gOs.traverse(o => { if (o.isMesh && o.userData.mat0) for (const m of [].concat(o.userData.mat0)) s.add(m.name || '(bez nazwy)'); });
+    return [...s];
+}
+function zastosujTekstury() {
+    gOs.traverse(o => {
+        if (!o.isMesh || !o.userData.mat0 || Array.isArray(o.userData.mat0)) return;
+        const m0 = o.userData.mat0, z = ust.Materialy[m0.name || '(bez nazwy)'];
+        if (z && z.Tekstura) {
+            const metry = z.Metry > 0 ? z.Metry : 1;
+            o.geometry = uvZRzutu(o.userData.geo0, o.userData.M, ust.Skala / metry);
+            const m = m0.clone(); m.map = tekstura(z.Tekstura); m.needsUpdate = true;
+            if (z.BezKoloru) m.color.setRGB(1, 1, 1);
+            o.material = m;
+        } else { o.geometry = o.userData.geo0; o.material = m0; }
+    });
+}
+async function pokazMaterialy() {
+    const d = $('materialy'); d.innerHTML = '';
+    const l = await lista('Tekstury'), dl = $('listaTekstur'); dl.innerHTML = '';
+    for (const f of (l ? l.pliki : [])) if (/\.(png|jpe?g)$/i.test(f) && !/_(surowa|2x2)\./.test(f)) { const o = document.createElement('option'); o.value = 'Tekstury/' + f; dl.appendChild(o); }
+    for (const n of nazwyMaterialow()) {
+        const z = ust.Materialy[n] || {};
+        const r = document.createElement('div'); r.className = 'pole';
+        const lab = document.createElement('label'); lab.textContent = n;
+        const t = document.createElement('input'); t.setAttribute('list', 'listaTekstur'); t.placeholder = '(kolor)'; t.value = z.Tekstura || ''; t.style.width = '130px';
+        const mt = document.createElement('input'); mt.type = 'number'; mt.step = '0.1'; mt.min = '0.05'; mt.value = z.Metry || 1; mt.title = 'metry na powtórzenie';
+        const zmien = () => {
+            if (t.value.trim()) ust.Materialy[n] = { Tekstura: t.value.trim(), Metry: parseFloat(mt.value) || 1 };
+            else delete ust.Materialy[n];
+            przelicz();
+        };
+        t.onchange = mt.onchange = zmien;
+        r.append(lab, t, mt, document.createTextNode('m'));
+        d.appendChild(r);
+    }
+}
+
 $('mSkala').addEventListener('input', () => { const v = parseFloat($('mSkala').value); if (v > 0) { ust.Skala = v; przelicz(); } });
 $('mWys').addEventListener('change', () => {
     const v = parseFloat($('mWys').value);
@@ -155,6 +227,7 @@ function przelicz() {
     swSlonce.intensity = styl.Swiatlo.Sila * Math.PI;
     $('stylInfo').textContent = 'komórka mapy: ' + w.komXY.toFixed(3) + ' m, jednostka Z: ' + w.komZ.toFixed(3) +
         ' m, kamera ' + (w.e * 180 / Math.PI).toFixed(1) + '° w dół, osie pod ' + styl.Iso.Kat + '°, kierunków: ' + styl.Kierunki;
+    zastosujTekstury();
     const r = ustawModel();
     pudloAuto = { X: Math.max(1, Math.ceil(Math.max(r.x, r.y) / w.komXY - 1e-6)), Y: Math.max(1, Math.ceil(r.z / w.komZ - 1e-6)) };
     pudloAuto.Z = pudloAuto.X;
@@ -268,6 +341,7 @@ $('wypal').addEventListener('click', async () => {
     if (!modelSciezka) return status('Najpierw wybierz model.', 'blad');
     const nazwa = $('nazwa').value.trim();
     if (!/^[\w\- ]+$/.test(nazwa)) return status('Nazwa: tylko litery, cyfry, - i _.', 'blad');
+    await Promise.all([...tekstury.values()].map(t => t.userData.gotowa));     // tekstury wczytane, zanim wypalimy
     const N = styl.Kierunki, R = promienPx(), W = 2 * R, H = 2 * R;
     if (!wypRen) { wypRen = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true }); wypRen.outputColorSpace = THREE.LinearSRGBColorSpace; wypRen.setPixelRatio(1); wypRen.setClearColor(0, 0); }
     wypRen.setSize(W, H, false);
@@ -314,7 +388,7 @@ $('wypal').addEventListener('click', async () => {
         ',\n"Ramki":[' + ramki.map(r => JSON.stringify(r)).join(',') + '],\n"Pudlo":' + JSON.stringify({ X: pudlo.X, Y: pudlo.Y, Z: pudlo.Z }) +
         ',\n"Animacje":[\n' + JSON.stringify({ Nazwa: 'Obiekt', Kierunki: N, Ramek: 1, Pierwsza: 0, Petla: true, Skok: 0, Kroki: [{ Klatka: 0, Czas: 100 }] }) + ']}\n';
     await zapisz(wynik + '.json', j);
-    await zapisz(wynik + '.3d.json', JSON.stringify({ Model: modelSciezka, Skala: ust.Skala, Przod: ust.Przod, Poprawka: ust.Poprawka, Styl: stylNazwa }, null, 2) + '\n');
+    await zapisz(wynik + '.3d.json', JSON.stringify({ Model: modelSciezka, Skala: ust.Skala, Przod: ust.Przod, Poprawka: ust.Poprawka, Materialy: ust.Materialy, Styl: stylNazwa }, null, 2) + '\n');
     log('wypalono ' + wynik + '.json: ' + N + ' kierunkow, pudlo ' + JSON.stringify(pudlo) + ', ramki ' + JSON.stringify(ramki));
     wypalone = klatki;
     pokazKlatki();
