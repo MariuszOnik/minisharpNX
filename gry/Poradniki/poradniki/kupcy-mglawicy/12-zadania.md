@@ -14,8 +14,8 @@ Każde zaczynaj od **zasady na papierze** (dopisz akapit do rozdziału 3), potem
 
 ## Średnie
 
-4. **Zapis gry.** Stan partii do JSON-a w `sdmc:/minisharpnx/zapisy/KupcyMglawicy/` (tam zapisują gry
-   na konsoli). Uwaga: `Uklad` w `Gracz.Gdzie` zapisz jako `Id`, nie jako obiekt.
+4. **Kilka miejsc zapisu.** Gra ma jeden zapis (rozdz. 11). Zrób trzy miejsca: `zapis1.json`… i ekran
+   wyboru z opisem każdego (cykl, kto ma turę, kasa). Co zrobić, gdy miejsce jest zajęte – zapytać?
 5. **Fabryki** (z klasyka): w układzie, który produkuje towar, możesz kupić fabrykę; co cykl dostajesz
    1 sztukę do magazynu w tym układzie. Potrzebny nowy stan (magazyn) i nowa decyzja (czy warto zamrozić
    kasę?).

@@ -2,6 +2,13 @@
 // Zasada "trybu natychmiastowego": co klatkę Update() od nowa ogłasza, jakie przyciski są na ekranie
 // (Ui.Przycisk zwraca true, gdy go kliknięto), a Draw() je rysuje. Nie trzeba niczego tworzyć ani kasować.
 
+// Rozmiary tekstu w jednym miejscu. Ekran Switcha (720p na 6-7 calach albo telewizor z kanapy)
+// potrzebuje większych liter niż monitor - nic w grze nie powinno być mniejsze niż R.Maly.
+static class R
+{
+    public const float Maly = 17, Tekst = 20, Przycisk = 20, Duzy = 24, Tytul = 32;
+}
+
 class Przycisk
 {
     public string Id;
@@ -116,8 +123,10 @@ static class Ui
             Gfx.Alpha(p.Aktywny ? 1.0f : 0.45f);
             Gfx.Rect(p.X, p.Y, p.W, p.H, f ? Gfx.Lerp(p.Kolor, 0xFFFFFF, 0.25f) : p.Kolor);
             Gfx.RectLine(p.X, p.Y, p.W, p.H, f ? 0xFFE27A : 0x6B7AA0, f ? 3 : 1);
-            float tw = Gfx.TextWidth(p.Napis, 16);
-            Gfx.Text(p.Napis, p.X + (p.W - tw) / 2, p.Y + p.H / 2 - 9, p.Aktywny ? 0xFFFFFF : 0xA0A0A0, 16);
+            float r = R.Przycisk;                                   // za długi napis: mniejsza czcionka, nie ucięty tekst
+            while (r > 14 && Gfx.TextWidth(p.Napis, r) > p.W - 12) r -= 1;
+            float tw = Gfx.TextWidth(p.Napis, r);
+            Gfx.Text(p.Napis, p.X + (p.W - tw) / 2, p.Y + (p.H - r) / 2 - 1, p.Aktywny ? 0xFFFFFF : 0xA0A0A0, r);
             Gfx.Alpha(1);
         }
     }

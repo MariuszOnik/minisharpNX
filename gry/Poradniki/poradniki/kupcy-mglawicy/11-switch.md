@@ -17,6 +17,7 @@ Na PC mysz zastępuje dotyk, a strzałki – krzyżak.
 | `Ui.cs` | przyciski, fokus, tekst (rozdz. 8) |
 | `Obrazy.cs` | wczytywanie grafik z planem B (rozdz. 10) |
 | `Podrecznik.cs` + `dane/podrecznik.json` | instrukcja w grze (rozdz. 8) |
+| `Zapis.cs` | zapis i wczytanie partii (ten rozdział) |
 
 ## Ograniczenia konsoli, o których myślimy od początku
 
@@ -25,8 +26,40 @@ Na PC mysz zastępuje dotyk, a strzałki – krzyżak.
   to dodatek, a nie odwrotnie.
 - **Pamięć i czas ładowania.** Grafiki są przygotowane w rozmiarze rysowania. Cały folder `grafika/`
   waży kilka MB, a gra startuje w mniej niż sekundę.
-- **Czytelność z kanapy.** Najmniejszy tekst ma 12–13 px i jest tylko pomocniczy. Ważne liczby
-  (ceny, kasa) mają co najmniej 15 px i kolor.
+- **Czytelność z kanapy.** Pierwsza wersja gry miała napisy 13–16 px. Na monitorze wyglądały dobrze,
+  na ekranie Switcha były ledwo widoczne – to była pierwsza uwaga po teście na konsoli. Dlatego wszystkie
+  rozmiary tekstu siedzą teraz w jednym miejscu, w klasie `R` (`Ui.cs`):
+
+  ```csharp
+  static class R
+  {
+      public const float Maly = 17, Tekst = 20, Przycisk = 20, Duzy = 24, Tytul = 32;
+  }
+  ```
+
+  Nic w grze nie jest mniejsze niż `R.Maly`. Większe litery wymusiły zmiany w układzie: podręcznik
+  zajmuje cały ekran i sam dobiera czcionkę (od 24 px w dół), napis na przycisku zmniejsza się tylko
+  wtedy, gdy się nie mieści, a dziennik zawija wpisy w wąskiej kolumnie w rogu. Wniosek na przyszłość:
+  **testuj na docelowym ekranie jak najwcześniej** i nie wpisuj liczb rozmiarów w stu miejscach kodu.
+
+## Zapis gry i wyjście
+
+Na konsoli nikt nie gra partii od początku do końca na jedno posiedzenie. Przycisk **+** otwiera menu
+gry: *Wróć do gry*, *Zapisz grę*, *Podręcznik*, *Zapisz i wyjdź do menu*, *Wyjdź do menu bez zapisu*.
+Menu główne ma *Kontynuuj zapisaną grę* i *Wyjdź z gry* (`App.Quit()`).
+
+Zapis (`Zapis.cs`) to osobne klasy z samymi prostymi polami, a nie zrzut obiektów gry. Powód: `Gracz.Gdzie`
+wskazuje na obiekt `Uklad`, a kontrakt – na kartę z talii. Serializator JSON zrobiłby z nich kopie i po
+wczytaniu gracz stałby w „innym” Zenicie niż ten na planszy. Dlatego zapisujemy **identyfikatory**:
+układ jako `"zenit"`, kartę jako jej numer w talii. Wczytanie to: `Gra.Nowa(...)` (świat z danych, jak
+w nowej partii), a potem nadpisanie zmiennych pól wartościami z pliku.
+
+Zapisujemy tylko w spokojnych chwilach – na początku tury człowieka albo w czasie handlu. Nie w trakcie lotu
+ani gdy na ekranie jest okno z kośćmi: wtedy musielibyśmy zapisać też animację i kolejkę okien.
+
+Plik leży w `.zapisy/zapis.json` w folderze gry (eksport ze Studia pomija foldery z kropką). Uwaga: nowa
+wersja gry wgrana na konsolę zastępuje cały folder gry razem z zapisem. Docelowo silnik dostanie osobny
+folder na zapisy – zmienia się wtedy jedna linijka, `Zapis.Folder()`.
 
 ## Testy bez klikania
 

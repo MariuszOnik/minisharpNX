@@ -25,7 +25,7 @@ Krzyżak przenosi fokus na **najbliższy przycisk w danym kierunku**:
 
 ```csharp
 float wprzod = px * dx + py * dy;                          // jak daleko w tę stronę
-float bok = Mathf.Abs(px * dy) + Mathf.Abs(py * dx);      // jak bardzo w bok
+float bok = Mathf.Abs(px * dy) + Mathf.Abs(py * dx);       // jak bardzo w bok
 if (wprzod <= 4) continue;                                 // nie w tę stronę
 float d = wprzod + bok * 2;                                // w bok liczy się podwójnie
 ```
@@ -47,6 +47,17 @@ jako nieaktywne. Fokus sam „spada” na najwyższą warstwę.
 Panel boczny nie ma własnych danych. Co klatkę odczytuje stan: kto gra, ile ma kasy, ceny w porcie,
 ładownia, kontrakty. Nie ma więc ryzyka, że panel pokaże stare liczby – częsty błąd, gdy ktoś
 „aktualizuje napis” ręcznie po każdej zmianie.
+
+## Menu: kto siedzi przy stole
+
+Planszówka zaczyna się od pytania „ile nas jest?”. W grze komputerowej dochodzi drugie: „ilu przeciwników
+dołożyć?”. Menu ma dwa liczniki ze strzałkami `<` `>`: **gracze przy padzie** (1–4, grają na zmianę jednym
+padem – „gorące krzesło”) i **rywale komputerowi** (0–3). Razem przy stole siedzi 2–4 kupców, więc przyciski,
+które złamałyby tę zasadę, są wyszarzone. Napis nad listą mówi wprost, w co zagrasz:
+*„Solo: Ty kontra 3 kupców SI”*. Liczba graczy to nie szczegół techniczny, tylko **pierwsza decyzja gracza** –
+dlatego jest duża i na środku, a nie schowana w opcjach.
+
+![Menu](obrazy/menu.jpg)
 
 ## Podręcznik w grze
 

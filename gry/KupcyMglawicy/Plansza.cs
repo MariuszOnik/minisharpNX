@@ -5,7 +5,7 @@
 static class Plansza
 {
     public const float KafelW = 152, KafelH = 76;       // romb jednego pola siatki na ekranie
-    public static float SrodekX = 440, SrodekY = 368;   // gdzie na ekranie leży pole (5, 5)
+    public static float SrodekX = 440, SrodekY = 384;   // gdzie na ekranie leży pole (5, 5)
 
     // siatka -> ekran (serce rzutu izometrycznego)
     public static float EkranX(float gx, float gy) { return SrodekX + (gx - gy) * KafelW / 2; }
@@ -73,7 +73,18 @@ static class Plansza
             Gfx.Circle(mx, my, 11, 0x1A1A24);
             Gfx.Text(s.Ryzyko == 1 ? "!" : "!!", mx - (s.Ryzyko == 1 ? 3 : 6), my - 10, kolor, 18);
         }
-        if (s.Zamkniety) Tekst.Srodek("burza", (ax + bx) / 2, (ay + by) / 2 - 8, 0x9AA4C0, 14);
+        if (s.Zamkniety)                                // burza: szary zygzak zamiast napisu (napis nie mieścił się między planetami)
+        {
+            float nx = -(by - ay) / dl, ny = (bx - ax) / dl;  // wektor prostopadły do szlaku
+            float px = ax, py = ay;
+            for (float d = 14; d < dl; d += 14)
+            {
+                float t = d / dl, o = ((int)(d / 14) % 2 == 0 ? 6 : -6);
+                float qx = ax + (bx - ax) * t + nx * o, qy = ay + (by - ay) * t + ny * o;
+                Gfx.Line(px, py, qx, qy, 0x8A93B0, 2);
+                px = qx; py = qy;
+            }
+        }
     }
 
     // cała plansza; osiagalne = układy, do których można lecieć (podświetlone), może być null
@@ -107,21 +118,21 @@ static class Plansza
         Gfx.Alpha(1);
         if (!Obrazy.Srodek("planeta_" + u.Id, x, y - unos, 0.85f)) Gfx.Circle(x, y - unos, 42, u.Def.Kolor);
         // nazwa i ochrona
-        Tekst.Srodek(u.Nazwa, x, y - unos - 88, 0xFFFFFF, 18);
+        Tekst.Srodek(u.Nazwa, x, y - unos - 98, 0xFFFFFF, 22);
         string znaczki = (u.Def.Ochrona > 0 ? "ochrona " + u.Def.Ochrona : "bez policji") + (u.Def.Stocznia ? " · stocznia" : "");
-        Tekst.Srodek(znaczki, x, y - unos - 68, 0xB8C4E0, 13);
+        Tekst.Srodek(znaczki, x, y - unos - 72, 0xB8C4E0, 16);
         // ceny: małe żetony pod polem
-        float w = u.Rynki.Count * 46;
-        float px = x - w / 2 + 23, py = y + KafelH / 2 + 14;
+        float w = u.Rynki.Count * 54;
+        float px = x - w / 2 + 27, py = y + KafelH / 2 + 16;
         Gfx.Alpha(0.75f);
-        Gfx.Rect(x - w / 2 - 4, py - 13, w + 8, 26, 0x0A0E1C);
+        Gfx.Rect(x - w / 2 - 4, py - 15, w + 8, 30, 0x0A0E1C);
         Gfx.Alpha(1);
         foreach (Rynek r in u.Rynki)
         {
-            Obrazy.Towar(r.Towar.Id, px - 10, py, 20);
+            Obrazy.Towar(r.Towar.Id, px - 12, py, 24);
             int kol = r.Zmiana > 0 ? 0x7CFF8A : (r.Zmiana < 0 ? 0xFF8A7C : 0xFFFFFF);
-            Gfx.Text("" + r.Cena, px + 2, py - 9, kol, 15);
-            px += 46;
+            Gfx.Text("" + r.Cena, px + 2, py - 11, kol, 19);
+            px += 54;
         }
     }
 

@@ -23,7 +23,7 @@ wysyłasz na **Nintendo Switch**.
 |---|---|
 | Kod gry | `gry/KupcyMglawicy/` (w repozytorium MiniSharpNX) |
 | Narzędzia do grafik | `gwiezdny kupiec/narzedzia/` |
-| Ta książka | `gwiezdny kupiec/ksiazka/` |
+| Ta książka | `gry/Poradniki/poradniki/kupcy-mglawicy/` (czytnik: gra Poradniki) |
 
 ![Plansza gry](obrazy/handel.jpg)
 

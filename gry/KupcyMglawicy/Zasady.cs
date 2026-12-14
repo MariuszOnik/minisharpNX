@@ -1,5 +1,5 @@
 // Zasady.cs - "instrukcja" przepisana na kod. Każda funkcja odpowiada jednemu akapitowi zasad
-// (patrz "gwiezdny kupiec/ksiazka/03-zasady.md" w repozytorium). Tu NIE MA rysowania ani przycisków: same reguły. Dzięki temu
+// (patrz gry/Poradniki/poradniki/kupcy-mglawicy/03-zasady.md). Tu NIE MA rysowania ani przycisków: same reguły. Dzięki temu
 // gracza komputerowego (SI.cs) obowiązują dokładnie te same zasady co człowieka.
 
 // Komunikat dla gracza: karta wieści, wynik rzutu, raport z rynku. Gra pokazuje je po kolei (kolejka).
@@ -44,7 +44,8 @@ static class Gra
     public static int K6() { return Random.Range(1, 7); }
 
     // ---------- przygotowanie partii (w planszówce: rozłożenie planszy i żetonów) ----------
-    public static void Nowa(int ludzi)
+    // ludzi = gracze przy padzie (gorące krzesło), rywali = kupcy komputerowi; razem 2..4
+    public static void Nowa(int ludzi, int rywali)
     {
         Uklady.Clear(); Szlaki.Clear(); Gracze.Clear(); Dziennik.Clear(); Okna.Clear(); Gielda.Clear();
         Cykl = 1; Ktory = 0; Oblawa = 0;
@@ -76,16 +77,19 @@ static class Gra
         Tasuj(TaliaKontraktow);
         while (Gielda.Count < 3) DobierzKontrakt();
 
-        string[] imiona = { "Nova Szybka", "Vera Ostrożna", "Kapitan Brzęk", "Mirka Kontrakt" };
-        int[] kolory = { 0x3FA9F5, 0x5CCB5F, 0xE8504A, 0xF2C230 };
-        string[] start = { "zenit", "kuznia", "ogrod", "lodowiec" };
-        for (int i = 0; i < 4; i++)
+        // kolejność, w jakiej dochodzą rywale: najpierw przemytnik (z nim najciekawiej grać solo)
+        string[] imionaSI = { "Kapitan Brzęk", "Mirka Kontrakt", "Vera Ostrożna", "Nova Szybka" };
+        int[] stylSI = { 1, 2, 0, 0 };
+        int[] kolory = { 0x3FA9F5, 0xE8504A, 0xF2C230, 0x5CCB5F };
+        string[] start = { "zenit", "ogrod", "lodowiec", "kuznia" };
+        for (int i = 0; i < ludzi + rywali && i < 4; i++)
         {
             Gracz g = new Gracz();
             g.SI = i >= ludzi;
-            g.Nazwa = g.SI ? imiona[i] : (ludzi == 1 ? "Ty" : "Gracz " + (i + 1));
+            int s = i - ludzi;
+            g.Nazwa = g.SI ? imionaSI[s] : (ludzi == 1 ? "Ty" : "Gracz " + (i + 1));
+            g.Styl = g.SI ? stylSI[s] : 0;
             g.Kolor = kolory[i];
-            g.Styl = i == 2 ? 1 : (i == 3 ? 2 : 0);
             g.Statek = i;
             g.Gdzie = Znajdz(start[i]);
             Gracze.Add(g);
