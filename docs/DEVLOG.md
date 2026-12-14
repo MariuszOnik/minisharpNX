@@ -428,3 +428,4 @@ Co sesję 1–3 zdania: co zrobione, co postanowione, na co uważać. Najnowsze 
 - 2026-12-14: Edytor animacji: nowa animacja z zaznaczonych kroków (też wspak), kopiowanie zdarzeń do innych animacji (po czasie), czas kroku przeciąganiem krawędzi.
 - 2026-12-14: Dźwięki zdarzeń: eksport FT uzupełnia „Plik” po nazwach FT i kopiuje WAV-y, edytor z odsłuchem, gra gra losowy wariant (test: atak szpona). UI PC: przeciągane kolumny, mniejszy styl, większe okno.
 - 2026-12-14: Zasoby: wybór projektu „Eksportuj do”, „Eksportuj i edytuj”, dźwięki drzwi; zestawy Kenney (4 kierunki / postać 8×3 animacje) eksportowane do formatu neutralnego, ludzik Kenney w grze.
+- 2026-12-14: Edytor animacji: okno „Wybierz dźwięk” – dowolny WAV z dysku (FT/dzwieki, filtr, warianty, odsłuch) pod dowolne zdarzenie, kopiowany do zasoby/dzwieki projektu.

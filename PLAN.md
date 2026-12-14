@@ -340,6 +340,9 @@ Na konsoli niesprawdzone (nie wgrane).
    do `zasoby/dzwieki/` (Zasoby PC: pole „dzwieki stwora” do poprawki ręcznej). Edytor: lista dźwięków projektu + ▶,
    podgląd gra dźwięki kroków. Gra: `Dzwieki.Zagraj` (Animacja.cs), `NaZdarzenie(AnimZdarzenie)`; test `Pokaz`: co 6 s
    atak → „dzwiek: deathclawattack”, „trafienie”, potem chód.
+   **Wybierz dźwięk [x]**: okno w edytorze animacji (przycisk „...” przy dźwięku albo „+ dzwiek” przy każdym zdarzeniu,
+   też „krok L/P”): foldery od `FT/dzwieki/game` (W górę / Dzwieki projektu / FT), filtr, warianty zgrupowane („x3”),
+   klik = odsłuch, „Wybierz” / podwójny klik kopiuje warianty (małe litery) do `zasoby/dzwieki/` i ustawia `Plik`.
    **Eksport do projektu [x]**: na górze paska „Eksportuj do projektu:” (lista, zapamiętana w `<appDir>/zasoby.cfg`)
    + folder docelowy; przycisk „Eksportuj → <projekt>”; „Eksportuj i edytuj”, gdy pliku gry jeszcze nie ma.
    `MS_STUDIO_ZASOBY_PROJ` = projekt tylko na ten przebieg (testy). Drzwi FT: Opening/Closing → `<przedrostek>open/close`

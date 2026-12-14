@@ -20,7 +20,15 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <dirent.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define AMKDIR(p) _mkdir(p)
+#else
+#define AMKDIR(p) mkdir(p, 0777)
+#endif
 
 namespace {
 
@@ -302,13 +310,17 @@ void sounds_scan() {
     g_sndNames.erase(std::unique(g_sndNames.begin(), g_sndNames.end()), g_sndNames.end());
 }
 void sound_stop() { if (g_audio) { SDL_CloseAudioDevice(g_audio); g_audio = 0; } }
+bool play_file(const std::string& file);
 /* one variant of the sound at random; false = no such file */
 bool sound_play(const std::string& name) {
     std::vector<std::string> v;
     for (const std::string& f : g_sndFiles) if (no_digits(f) == name) v.push_back(f);
     if (v.empty()) { g_status = "nie ma dzwieku " + name + " w zasoby/dzwieki"; return false; }
+    return play_file(g_sndDir + "/" + v[rand() % v.size()] + ".wav");
+}
+/* a .wav anywhere on the disk */
+bool play_file(const std::string& file) {
     if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { g_status = "brak dzwieku: " + std::string(SDL_GetError()); return false; }
-    std::string file = g_sndDir + "/" + v[rand() % v.size()] + ".wav";
     SDL_AudioSpec spec; Uint8* buf = nullptr; Uint32 len = 0;
     if (!SDL_LoadWAV(file.c_str(), &spec, &buf, &len)) { g_status = "nie czyta " + file; return false; }
     sound_stop();
@@ -316,6 +328,153 @@ bool sound_play(const std::string& name) {
     if (g_audio) { SDL_QueueAudio(g_audio, buf, len); SDL_PauseAudioDevice(g_audio, 0); }
     SDL_FreeWAV(buf);
     return g_audio != 0;
+}
+
+/* ---------- "Wybierz dzwiek": any .wav from the disk (FT/dzwieki at the start) into zasoby/dzwieki of the project ---------- */
+struct SndGroup { std::string base; std::vector<std::string> files; };    /* base = lowercase, without the variant number */
+std::string g_brRoot, g_brDir, g_brShown;   /* the top the browser may go up to, the folder shown, the folder scanned */
+std::vector<std::string> g_brDirs;
+std::vector<SndGroup> g_brGroups;
+char g_brFilter[64];
+int g_brSel = -1;
+bool g_brOpen;                              /* open the window in this frame (outside the PushID of the event row) */
+int g_brAnim = -1, g_brStep = -1, g_brEv = -1;      /* the event that gets the sound */
+
+bool a_is_dir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
+std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
+std::string parent(const std::string& p) { size_t k = p.find_last_of('/'); return k == std::string::npos || k == 0 ? p : p.substr(0, k); }
+
+/* the top: the first folder above the file that has FT/dzwieki (the studio's folder), else the project */
+void br_start() {
+    std::string proj = parent(parent(g_sndDir));
+    if (g_brRoot.empty()) {
+        g_brRoot = proj;
+        for (std::string d = parent(g_folder.substr(0, g_folder.size() - 1)); ; d = parent(d)) {
+            if (a_is_dir(d + "/FT/dzwieki")) { g_brRoot = d; break; }
+            if (parent(d) == d) break;
+        }
+    }
+    if (g_brDir.empty() || g_brDir.compare(0, g_brRoot.size(), g_brRoot) != 0 || !a_is_dir(g_brDir)) {
+        g_brDir = a_is_dir(g_brRoot + "/FT/dzwieki/game") ? g_brRoot + "/FT/dzwieki/game"
+                : a_is_dir(g_brRoot + "/FT/dzwieki") ? g_brRoot + "/FT/dzwieki" : g_brRoot;
+    }
+    g_brShown.clear();
+}
+void br_scan() {
+    if (g_brShown == g_brDir) return;
+    g_brShown = g_brDir; g_brDirs.clear(); g_brGroups.clear(); g_brSel = -1;
+    std::vector<std::string> wavs;
+    if (DIR* d = opendir(g_brDir.c_str())) {
+        while (struct dirent* e = readdir(d)) {
+            std::string n = e->d_name;
+            if (n.empty() || n[0] == '.') continue;
+            if (n.size() > 4 && lower(n.substr(n.size() - 4)) == ".wav") wavs.push_back(n);
+            else if (a_is_dir(g_brDir + "/" + n)) g_brDirs.push_back(n);
+        }
+        closedir(d);
+    }
+    std::sort(g_brDirs.begin(), g_brDirs.end());
+    std::sort(wavs.begin(), wavs.end(), [](const std::string& x, const std::string& y) { return lower(x) < lower(y); });
+    for (const std::string& w : wavs) {
+        std::string b = no_digits(lower(w.substr(0, w.size() - 4)));
+        if (b.empty()) b = lower(w.substr(0, w.size() - 4));
+        if (g_brGroups.empty() || g_brGroups.back().base != b) g_brGroups.push_back({ b, {} });
+        g_brGroups.back().files.push_back(w);
+    }
+}
+bool copy_bin(const std::string& from, const std::string& to) {
+    FILE* in = fopen(from.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = fopen(to.c_str(), "wb");
+    if (!out) { fclose(in); return false; }
+    char b[65536]; size_t n; bool ok = true;
+    while ((n = fread(b, 1, sizeof b, in)) > 0) if (fwrite(b, 1, n, out) != n) ok = false;
+    fclose(in);
+    return fclose(out) == 0 && ok;
+}
+/* the variants into zasoby/dzwieki (lowercase names: the game asks for <base>.wav, <base>1.wav ...) */
+bool br_take(const SndGroup& g) {
+    if (lower(g_brDir) == lower(g_sndDir)) return true;
+    for (size_t i = 1; i <= g_sndDir.size(); i++)
+        if (i == g_sndDir.size() || g_sndDir[i] == '/') { std::string s = g_sndDir.substr(0, i); if (!a_is_dir(s)) AMKDIR(s.c_str()); }
+    int n = 0;
+    for (const std::string& f : g.files) n += copy_bin(g_brDir + "/" + f, g_sndDir + "/" + lower(f));
+    if (n != (int)g.files.size()) { g_status = "nie skopiowal " + std::to_string((int)g.files.size() - n) + " plikow do " + g_sndDir; return false; }
+    sounds_scan();
+    g_status = "skopiowane " + std::to_string(n) + " wav (" + g.base + ") do zasoby/dzwieki";
+    return true;
+}
+AEv* br_target() {
+    if (g_brAnim < 0 || g_brAnim >= (int)g_anims.size()) return nullptr;
+    AAnim& a = g_anims[g_brAnim];
+    if (g_brStep < 0 || g_brStep >= (int)a.steps.size() || g_brEv < 0 || g_brEv >= (int)a.steps[g_brStep].ev.size()) return nullptr;
+    return &a.steps[g_brStep].ev[g_brEv];
+}
+void ui_sound_picker(float fs) {
+    if (g_brOpen) { g_brOpen = false; br_start(); ImGui::OpenPopup("Wybierz dzwiek###wybierz_dzwiek"); }
+    ImVec2 ds = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowSize(ImVec2(std::max(fs * 24, ds.x * 0.5f), ds.y * 0.75f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowPos(ImVec2(ds.x / 2, ds.y / 2), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Wybierz dzwiek###wybierz_dzwiek", nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
+    br_scan();
+    AEv* ev = br_target();
+    float sp = ImGui::GetStyle().ItemSpacing.x;
+    /* where: up, the project's sounds, FT */
+    ImGui::BeginDisabled(g_brDir.size() <= g_brRoot.size());
+    if (ImGui::Button("\xe2\x86\x91 W gore")) { g_brDir = parent(g_brDir); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!a_is_dir(g_sndDir));
+    if (ImGui::Button("Dzwieki projektu")) g_brDir = g_sndDir;
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", g_sndDir.c_str());
+    if (a_is_dir(g_brRoot + "/FT/dzwieki")) { ImGui::SameLine(); if (ImGui::Button("FT")) g_brDir = g_brRoot + "/FT/dzwieki/game"; }
+    ImGui::SameLine();
+    std::string rel = g_brDir.size() > g_brRoot.size() ? g_brDir.substr(g_brRoot.size() + 1) : std::string(".");
+    ImGui::TextDisabled("%s", rel.c_str());
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::InputTextWithHint("##filtr", "filtr, np. door, attack, deathclaw", g_brFilter, sizeof g_brFilter);
+    std::string flt = lower(g_brFilter);
+    /* the list: folders, then the sounds with their number of variants */
+    bool take = false;
+    ImGui::BeginChild("dzwieki", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 2.2f), ImGuiChildFlags_Borders);
+    std::string go;
+    for (const std::string& d : g_brDirs)
+        if (flt.empty() || lower(d).find(flt) != std::string::npos)
+            if (ImGui::Selectable(("[" + d + "]").c_str())) go = g_brDir + "/" + d;
+    int shown = 0;
+    for (int i = 0; i < (int)g_brGroups.size(); i++) {
+        const SndGroup& g = g_brGroups[i];
+        if (!flt.empty() && g.base.find(flt) == std::string::npos) continue;
+        shown++;
+        std::string l = g.files.size() > 1 ? g.base + "   x" + std::to_string(g.files.size()) : g.base;
+        if (ImGui::Selectable((l + "##g" + std::to_string(i)).c_str(), i == g_brSel, ImGuiSelectableFlags_AllowDoubleClick)) {
+            g_brSel = i;
+            play_file(g_brDir + "/" + g.files[rand() % g.files.size()]);
+            if (ImGui::IsMouseDoubleClicked(0)) take = true;
+        }
+        if (ImGui::IsItemHovered() && g.files.size() > 1) ImGui::SetTooltip("%d wariantow: gra losowy", (int)g.files.size());
+    }
+    if (g_brDirs.empty() && g_brGroups.empty()) ImGui::TextDisabled("pusty folder");
+    else if (!g_brGroups.empty() && !shown) ImGui::TextDisabled("nic nie pasuje do filtra");
+    ImGui::EndChild();
+    if (!go.empty()) g_brDir = go;
+    const SndGroup* sel = g_brSel >= 0 && g_brSel < (int)g_brGroups.size() ? &g_brGroups[g_brSel] : nullptr;
+    ImGui::Text("Wybrany: %s%s", sel ? sel->base.c_str() : "-", ev ? ("   (zdarzenie \"" + ev->name + "\")").c_str() : "   (zdarzenie juz nie istnieje)");
+    float bw = (ImGui::GetContentRegionAvail().x - sp * 2) / 3;
+    ImGui::BeginDisabled(!sel || !ev);
+    if (ImGui::Button("Wybierz", ImVec2(bw, 0))) take = true;
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("kopiuje warianty do zasoby/dzwieki projektu (podwojny klik = to samo)");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!ev || ev->file.empty());
+    if (ImGui::Button("Bez dzwieku", ImVec2(bw, 0)) && ev) { mark(); ev->file.clear(); g_dirty = true; ImGui::CloseCurrentPopup(); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Anuluj", ImVec2(bw, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) { sound_stop(); ImGui::CloseCurrentPopup(); }
+    if (take && sel && ev && br_take(*sel)) { mark(); ev->file = sel->base; g_dirty = true; ImGui::CloseCurrentPopup(); }
+    ImGui::EndPopup();
 }
 
 /* ---------- the parts of the screen ---------- */
@@ -513,23 +672,34 @@ void ui_step(float fs) {
             g_dirty = true;
         }
         if (ImGui::IsItemActivated()) mark();
+        bool pick = false;
         if (t.ev[e].name == "dzwiek" || !t.ev[e].file.empty()) {      /* the sound: a name from zasoby/dzwieki + listen */
-            ImGui::SetNextItemWidth(-fs * 2);
+            ImGui::SetNextItemWidth(-fs * 4.2f);
             if (ImGui::BeginCombo("##plik", t.ev[e].file.empty() ? "(bez pliku)" : t.ev[e].file.c_str())) {
                 if (ImGui::Selectable("(bez pliku)", t.ev[e].file.empty())) { mark(); t.ev[e].file.clear(); }
                 for (const std::string& n : g_sndNames)
                     if (ImGui::Selectable(n.c_str(), n == t.ev[e].file)) { mark(); t.ev[e].file = n; sound_play(n); }
                 if (g_sndNames.empty()) ImGui::TextDisabled("pusto: %s", g_sndDir.c_str());
+                ImGui::Separator();
+                if (ImGui::Selectable("Inny dzwiek z dysku...")) pick = true;
                 ImGui::EndCombo();
             }
+            ImGui::SameLine();
+            if (ImGui::Button("...##szukaj", ImVec2(fs * 2.2f - ImGui::GetStyle().ItemSpacing.x, 0))) pick = true;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Wybierz dzwiek: dowolny .wav z dysku (FT/dzwieki), kopiowany do zasoby/dzwieki");
             ImGui::SameLine();
             ImGui::BeginDisabled(t.ev[e].file.empty());
             if (ImGui::Button(">##graj", ImVec2(-1, 0))) sound_play(t.ev[e].file);
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("odsluchaj (losowy wariant)");
+        } else {
+            if (ImGui::SmallButton("+ dzwiek")) pick = true;          /* any event (krok L/P too) can carry a sound */
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("podepnij dzwiek pod to zdarzenie");
         }
+        if (pick) { g_brOpen = true; g_brAnim = g_anim; g_brStep = g_step; g_brEv = e; }
         ImGui::PopID();
     }
+    ui_sound_picker(fs);
     if (del >= 0) { mark(); t.ev.erase(t.ev.begin() + del); }
     ImGui::SetNextItemWidth(-fs * 4.5f);
     if (ImGui::BeginCombo("##nowe", g_newEv)) {
@@ -653,7 +823,7 @@ bool anim_edit_ui() {
     ImGui::TextDisabled("%s  %s", g_path.substr(g_path.find_last_of('/') + 1).c_str(), g_status.c_str());
     ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) save();
-    if (!io.WantTextInput) {
+    if (!io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) redo();
         if (ImGui::IsKeyPressed(ImGuiKey_Space)) g_play = !g_play;
