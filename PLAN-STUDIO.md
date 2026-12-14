@@ -58,6 +58,15 @@ Nowa sesja zaczyna od tego pliku: „Stan” → pierwszy krok bez [x] → jego 
   zlib): `gra.json` (Nazwa, Wersja = data eksportu, Data, ScenaStartowa), `projekt/…`, `lib/<X>/…`; PNG/WAV bez
   kompresji. „Wyślij na konsolę” = FTP (libcurl, w wątku, pasek postępu) do `sdmc:/minisharpnx/gry/<Nazwa>.zip`
   (najpierw `.part`, potem podmiana – przerwane wysyłanie nie psuje starej paczki); adres w `eksport/konsola.txt`.
+  **Dopiski po uwagach Mańka (14.12):** pole „Dołącz” – pliki spoza projektu z ostatniego ▶ Graj idą do paczki tam,
+  gdzie szuka ich kod (`../FT/x` → `FT/x` obok `projekt/`; bezwzględne zostają BRAK); „Testuj paczkę na PC” =
+  `build/player.exe` w `eksport/test_pc` (tylko paczka, `auto.txt` = `<Nazwa> graj`); w oknie: data paczki, „STARSZA
+  niż projekt”, co jest na konsoli (`eksport/<Nazwa>.wyslano.txt`). **Paczki zmian:** każda paczka ma `pliki.txt`
+  (crc, rozmiar, nazwa – spis całej gry); „Wyślij” czyta przez FTP `gry/<Nazwa>/pliki.txt` z konsoli i wysyła tylko
+  różnice (`pack_copy`; pole „całą” = wszystko); odtwarzacz `pack_apply`: brakuje czegoś (spis + rozmiar na karcie) =
+  odmowa, nic nie rusza; inaczej wypakowuje, usuwa pliki spoza nowego spisu i **kasuje `.zip`** (gra = folder).
+  **Decyzja Mańka: zapisy gier osobno** – `sdmc:/minisharpnx/zapisy/<Nazwa>/` (paczki i Usuń ich nie ruszają);
+  jeszcze nie zrobione (gra dziś nie ma jak wskazać tego folderu – do zrobienia, gdy gra zacznie zapisywać).
   **Odtwarzacz** (`gui/player.cpp`, wspólny dla `.nro` i `build/player.exe` – `make player`, folder
   `build/player_home`): na Switchu startuje zamiast starego Studia; lista gier z `gry/` (paczki i rozpakowane foldery,
   wersja, rozmiar, stan „nowa / nowsza paczka / gotowa”), A = Graj (rozpakowanie wg T2 do `gry/<Nazwa>/` przy
@@ -339,8 +348,9 @@ Krok 2 zrobiony, **czeka na test Mańka na konsoli** (`.nro` z odtwarzaczem + pa
 konsolę”). Jeśli Maniek potwierdzi: krok 2 [x], następny **krok 3**; jeśli nie – poprawki z jego uwag (log konsoli:
 `sh tools/nx_ftp.sh log`, linie „gracz:”). Czekają decyzje Mańka: (1) zależności TestSkryptow od `FT/` (postać,
 drzwi, kroki) – przenieść do Zasobów projektu i zmienić ścieżki w kodzie, czy zostawić; (2) stare `bdc_N.png` /
-`deathclaw_N.png` w `zasoby/critters` (~50 MB w paczce); (3) zapisy gry: dziś gra pisze w swoim folderze, a nowsza
-paczka kasuje folder przy rozpakowaniu – osobny folder zapisów (T2) dojdzie, gdy gra zacznie zapisywać.
+`deathclaw_N.png` w `zasoby/critters` (~50 MB w paczce). Zapisy gier: zdecydowane – osobno w
+`sdmc:/minisharpnx/zapisy/<Nazwa>/` (do zrobienia, gdy gra zacznie zapisywać). Uwaga: odtwarzacz sprzed paczek zmian
+(pierwsze `MiniSharpNX_gracz.nro`) paczki zmian by zepsuł – na konsoli musi być `.nro` z `pack_apply`.
 Uruchamianie: `tools\studio_pc.ps1`; odtwarzacz PC: `make player`, `build\player.exe [folder]`. Kod: Studio
 `gui/pc/studio_pc.cpp`, eksport `gui/pc/pc_export.cpp`, paczka `gui/game_pack.cpp`, gra `gui/game_run.cpp`, odtwarzacz
 `gui/player.cpp`, start na Switchu `platform/switch/main_switch.c`. Zrzuty bez klikania: `MS_STUDIO_PC_PROJECT`,

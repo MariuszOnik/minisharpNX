@@ -261,9 +261,31 @@ int ftp_progress(void* p, curl_off_t, curl_off_t, curl_off_t ultotal, curl_off_t
     if (ultotal > 0) g_job.progress = (float)((double)ulnow / ultotal);
     return 0;
 }
-int ftp_thread(void*) {
-    FILE* f = fopen(g_job.zip.c_str(), "rb");
-    if (!f) { g_job.msg = "nie czyta " + g_job.zip + " – najpierw Eksportuj"; g_job.done = true; return 0; }
+size_t ftp_mem(char* p, size_t a, size_t b, void* u) { ((std::string*)u)->append(p, a * b); return a * b; }
+/* plik z konsoli do pamięci (spis gry); false = nie ma albo FTP nie działa */
+bool ftp_get(const std::string& path, std::string& out, CURLcode* rc) {
+    CURL* c = curl_easy_init();
+    std::string url = "ftp://" + g_job.host;
+    size_t p = 0;
+    while (p < path.size()) {           /* każdy człon ścieżki osobno (nazwy ze spacjami) */
+        size_t e = path.find('/', p + 1); if (e == std::string::npos) e = path.size();
+        std::string seg = path.substr(p + 1, e - p - 1);
+        char* esc = curl_easy_escape(c, seg.c_str(), 0); url += "/" + std::string(esc); curl_free(esc);
+        p = e;
+    }
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_FTP_USE_EPSV, 0L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 5L);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, ftp_mem);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &out);
+    *rc = curl_easy_perform(c);
+    curl_easy_cleanup(c);
+    return *rc == CURLE_OK;
+}
+/* plik na konsolę jako gry/<Nazwa>.zip (najpierw .part, potem zamiana: przerwane wysyłanie nie psuje poprzedniej) */
+CURLcode ftp_put(const std::string& local) {
+    FILE* f = fopen(local.c_str(), "rb");
+    if (!f) return CURLE_READ_ERROR;
     CURL* c = curl_easy_init();
     char* esc = curl_easy_escape(c, (g_name + ".zip.part").c_str(), 0);
     std::string url = "ftp://" + g_job.host + "/minisharpnx/gry/" + esc;
@@ -277,7 +299,7 @@ int ftp_thread(void*) {
     curl_easy_setopt(c, CURLOPT_URL, url.c_str());
     curl_easy_setopt(c, CURLOPT_UPLOAD, 1L);
     curl_easy_setopt(c, CURLOPT_READDATA, f);
-    curl_easy_setopt(c, CURLOPT_INFILESIZE_LARGE, (curl_off_t)file_size(g_job.zip));
+    curl_easy_setopt(c, CURLOPT_INFILESIZE_LARGE, (curl_off_t)file_size(local));
     curl_easy_setopt(c, CURLOPT_FTP_CREATE_MISSING_DIRS, (long)CURLFTP_CREATE_DIR);
     curl_easy_setopt(c, CURLOPT_FTP_USE_EPSV, 0L);
     curl_easy_setopt(c, CURLOPT_POSTQUOTE, post);
@@ -288,15 +310,56 @@ int ftp_thread(void*) {
     fclose(f);
     curl_slist_free_all(post);
     curl_easy_cleanup(c);
+    return r;
+}
+bool g_sendFull = false;                /* „wyślij całą” zamiast samych zmian */
+int ftp_thread(void*) {
+    if (!is_file(g_job.zip)) { g_job.msg = "nie czyta " + g_job.zip + " – najpierw Eksportuj"; g_job.done = true; return 0; }
+    /* co ma konsola: spis rozpakowanej gry (gry/<Nazwa>/pliki.txt); różnica = paczka zmian, reszta zostaje na karcie */
+    std::string send = g_job.zip, what, why, mine, theirs;
+    PackManifest me;
+    if (pack_read_text(g_job.zip, "pliki.txt", mine, &why)) me = pack_parse_manifest(mine);
+    CURLcode rc = CURLE_OK;
+    if (g_sendFull) what = "cała paczka (zaznaczone „całą”)";
+    else if (me.empty()) what = "cała paczka (bez spisu plików – Eksportuj .zip od nowa)";
+    else if (!ftp_get("/minisharpnx/gry/" + g_name + "/pliki.txt", theirs, &rc)) {
+        if (rc == CURLE_COULDNT_CONNECT || rc == CURLE_OPERATION_TIMEDOUT || rc == CURLE_COULDNT_RESOLVE_HOST) {
+            g_job.msg = std::string("FTP: ") + curl_easy_strerror(rc) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
+            g_job.done = true; return 0;
+        }
+        what = "cała paczka (na konsoli nie ma jeszcze rozpakowanej gry)";
+    } else {
+        PackManifest them = pack_parse_manifest(theirs);
+        std::vector<std::string> changed;
+        long long bytes = 0;
+        for (auto& m : me) {
+            auto t = them.find(m.first);
+            if (t == them.end() || t->second.crc != m.second.crc || t->second.size != m.second.size) { changed.push_back(m.first); bytes += m.second.size; }
+        }
+        int gone = 0;
+        for (auto& t : them) if (!me.count(t.first)) gone++;
+        if (changed.size() == me.size()) what = "cała paczka (wszystko inne niż na konsoli)";
+        else {
+            std::string part = g_home + "/eksport/" + g_name + ".zmiany.zip";
+            if (!pack_copy(g_job.zip, changed, part, &why)) { g_job.msg = "paczka zmian: " + why; g_job.done = true; return 0; }
+            send = part;
+            what = "zmiany: " + std::to_string(changed.size()) + (changed.size() == 1 ? " plik" : " plików") + " (" + size_text((long)bytes) + ")" +
+                   (gone ? ", " + std::to_string(gone) + " do usunięcia" : "") + ", reszta (" + std::to_string(me.size() - changed.size()) +
+                   ") już jest na konsoli";
+        }
+    }
+    CURLcode r = ftp_put(send);
+    long sent = file_size(send);
+    if (send != g_job.zip) remove(send.c_str());
     g_job.ok = r == CURLE_OK;
     if (g_job.ok) {                     /* co jest na konsoli: Data paczki, kiedy, dokąd (okno eksportu to pokazuje) */
-        std::string j, why;
+        std::string j;
         pack_read_text(g_job.zip, "gra.json", j, &why);
         time_t now = time(nullptr);
         char d[32]; strftime(d, sizeof d, "%Y-%m-%d %H:%M", localtime(&now));
         write_file(sent_file(), pack_json_str(j, "Data") + "\n" + d + "\n" + g_job.host + "\n");
     }
-    g_job.msg = g_job.ok ? "wysłano na konsolę: sdmc:" + fin + " – w odtwarzaczu Y = odśwież, A = Graj"
+    g_job.msg = g_job.ok ? "wysłano " + size_text(sent) + " – " + what + ". W odtwarzaczu: Y = odśwież, A = Graj"
                          : std::string("FTP: ") + curl_easy_strerror(r) + " (czy ftpd na konsoli działa pod " + g_job.host + "?)";
     g_job.done = true;
     return 0;
@@ -562,6 +625,9 @@ void pc_export_window() {
     ImGui::BeginDisabled(job_busy() || !have);
     if (ImGui::Button("Wyślij na konsolę", ImVec2(190, 0))) job_start(JOB_FTP);
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::Checkbox("całą", &g_sendFull);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Zwykle idą tylko pliki inne niż na konsoli (Studio czyta jej spis gry przez FTP).\nZaznacz, żeby wysłać całą paczkę.");
     if (job_busy()) {
         ImGui::ProgressBar(g_job.progress, ImVec2(-1, 0), g_job.kind == JOB_ZIP ? "pakowanie..." : "wysyłanie...");
     } else if (!g_lastMsg.empty()) ImGui::TextColored(g_lastOk ? GREEN : RED, "%s", g_lastMsg.c_str());

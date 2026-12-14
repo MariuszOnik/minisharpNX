@@ -2,6 +2,8 @@
 #include "game_pack.h"
 #include <zlib.h>
 #include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <cstring>
 #include <cstdint>
 #include <ctime>
@@ -151,10 +153,12 @@ bool pack_write(const std::string& zipPath, const std::vector<PackFile>& files, 
     uint32_t off = 0, count = 0;
     bool ok = true;
     std::vector<uint8_t> data, comp;
-    for (size_t i = 0; i <= files.size() && ok; i++) {
+    std::string manifest;
+    for (size_t i = 0; i <= files.size() + 1 && ok; i++) {
         std::string name;
         time_t mt = time(nullptr);
         if (i == 0) { name = "gra.json"; data.assign(graJson.begin(), graJson.end()); }
+        else if (i == files.size() + 1) { name = "pliki.txt"; data.assign(manifest.begin(), manifest.end()); }
         else {
             const PackFile& pf = files[i - 1];
             name = pf.name;
@@ -162,6 +166,10 @@ bool pack_write(const std::string& zipPath, const std::vector<PackFile>& files, 
             struct stat st; if (stat(pf.src.c_str(), &st) == 0) mt = st.st_mtime;
         }
         uint32_t crc = crc32(0, data.data(), (uInt)data.size());
+        if (i > 0 && i <= files.size()) {
+            char l[32]; snprintf(l, sizeof l, "%08x %u ", (unsigned)crc, (unsigned)data.size());
+            manifest += l + name + "\n";
+        }
         int method = 0;
         const std::vector<uint8_t>* body = &data;
         if (!stored_kind(name) && data.size() > 64 && deflate_raw(data, comp) && comp.size() < data.size()) { method = 8; body = &comp; }
@@ -178,7 +186,7 @@ bool pack_write(const std::string& zipPath, const std::vector<PackFile>& files, 
         cd.insert(cd.end(), name.begin(), name.end());
         off += (uint32_t)(h.size() + body->size());
         count++;
-        if (progress) *progress = (float)(i + 1) / (files.size() + 1);
+        if (progress) *progress = (float)(i + 1) / (files.size() + 2);
         if (!ok) *why = "błąd zapisu " + tmp + " (brak miejsca?)";
     }
     if (ok) {
@@ -272,4 +280,125 @@ std::string pack_json_str(const std::string& json, const char* key) {
         v += json[i];
     }
     return v;
+}
+
+PackManifest pack_parse_manifest(const std::string& txt) {
+    PackManifest m;
+    size_t p = 0;
+    while (p < txt.size()) {
+        size_t e = txt.find('\n', p); if (e == std::string::npos) e = txt.size();
+        std::string l = txt.substr(p, e - p);
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        size_t a = l.find(' '), b = a == std::string::npos ? a : l.find(' ', a + 1);
+        if (b != std::string::npos) {
+            PackSum s;
+            s.crc = (uint32_t)strtoul(l.substr(0, a).c_str(), nullptr, 16);
+            s.size = (uint32_t)strtoul(l.substr(a + 1, b - a - 1).c_str(), nullptr, 10);
+            m[l.substr(b + 1)] = s;
+        }
+        p = e + 1;
+    }
+    return m;
+}
+
+bool pack_copy(const std::string& srcZip, const std::vector<std::string>& names, const std::string& dstZip, std::string* why) {
+    FILE* f = fopen(srcZip.c_str(), "rb");
+    if (!f) { *why = "nie czyta " + srcZip; return false; }
+    std::vector<Ent> ents;
+    if (!read_dir(f, ents, why)) { fclose(f); return false; }
+    std::map<std::string, bool> want;
+    for (auto& n : names) want[n] = true;
+    want["gra.json"] = want["pliki.txt"] = true;
+    std::string tmp = dstZip + ".part";
+    FILE* o = fopen(tmp.c_str(), "wb");
+    if (!o) { fclose(f); *why = "nie zapisze " + tmp; return false; }
+    std::vector<uint8_t> cd, raw;
+    uint32_t off = 0, count = 0;
+    bool ok = true;
+    for (auto& z : ents) {
+        if (!want.count(z.name)) continue;
+        uint8_t h[30];
+        if (fseek(f, z.off, SEEK_SET) || fread(h, 1, 30, f) != 30 || u32(h) != 0x04034b50) { *why = "zepsuty plik w paczce: " + z.name; ok = false; break; }
+        size_t len = 30 + u16(h + 26) + u16(h + 28) + z.csize;
+        raw.resize(len);
+        fseek(f, z.off, SEEK_SET);
+        if (fread(raw.data(), 1, len, f) != len) { *why = "ucięta paczka: " + z.name; ok = false; break; }
+        if (fwrite(raw.data(), 1, len, o) != len) { *why = "błąd zapisu " + tmp; ok = false; break; }
+        put32(cd, 0x02014b50); put16(cd, 20); put16(cd, 20); put16(cd, 0x0800); put16(cd, z.method);
+        put16(cd, u16(h + 10)); put16(cd, u16(h + 12));
+        put32(cd, z.crc); put32(cd, z.csize); put32(cd, z.usize);
+        put16(cd, (uint32_t)z.name.size()); put16(cd, 0); put16(cd, 0); put16(cd, 0); put16(cd, 0); put32(cd, 0); put32(cd, off);
+        cd.insert(cd.end(), z.name.begin(), z.name.end());
+        off += (uint32_t)len; count++;
+        want.erase(z.name);
+    }
+    fclose(f);
+    if (ok && !want.empty()) { *why = "w paczce nie ma " + want.begin()->first; ok = false; }
+    if (ok) {
+        std::vector<uint8_t> e;
+        put32(e, 0x06054b50); put16(e, 0); put16(e, 0); put16(e, count); put16(e, count);
+        put32(e, (uint32_t)cd.size()); put32(e, off); put16(e, 0);
+        ok = fwrite(cd.data(), 1, cd.size(), o) == cd.size() && fwrite(e.data(), 1, e.size(), o) == e.size();
+        if (!ok) *why = "błąd zapisu " + tmp;
+    }
+    if (fclose(o) != 0 && ok) { ok = false; *why = "błąd zapisu " + tmp; }
+    if (!ok) { remove(tmp.c_str()); return false; }
+    remove(dstZip.c_str());
+    if (rename(tmp.c_str(), dstZip.c_str()) != 0) { *why = "nie zmieni nazwy " + tmp; return false; }
+    return true;
+}
+
+bool pack_apply(const std::string& zipPath, const std::string& dest, std::string* why, volatile float* progress, int* nfiles, int* nremoved) {
+    if (nfiles) *nfiles = 0;
+    if (nremoved) *nremoved = 0;
+    std::string mtxt;
+    std::string w2;
+    if (!pack_read_text(zipPath, "pliki.txt", mtxt, &w2)) {        /* starsza paczka bez spisu: całość od nowa */
+        if (is_dir(dest) && !pack_remove_dir(dest)) { *why = "nie usunie starej wersji " + dest; return false; }
+        return pack_extract(zipPath, dest, why, progress, nfiles);
+    }
+    PackManifest nw = pack_parse_manifest(mtxt);
+    FILE* f = fopen(zipPath.c_str(), "rb");
+    if (!f) { *why = "nie czyta " + zipPath; return false; }
+    std::vector<Ent> ents;
+    bool ok = read_dir(f, ents, why);
+    fclose(f);
+    if (!ok) return false;
+    std::map<std::string, bool> inZip;
+    for (auto& e : ents) inZip[e.name] = true;
+    bool full = true;
+    for (auto& m : nw) if (!inZip.count(m.first)) { full = false; break; }
+    std::string otxt;
+    bool haveOld = false;
+    if (FILE* of = fopen((dest + "/pliki.txt").c_str(), "rb")) {
+        char b[4096]; size_t n;
+        while ((n = fread(b, 1, sizeof b, of)) > 0) otxt.append(b, n);
+        fclose(of); haveOld = true;
+    }
+    PackManifest old = pack_parse_manifest(otxt);
+    if (full && !haveOld) {                                         /* cała paczka, a folder bez spisu: jak dawniej, od nowa */
+        if (is_dir(dest) && !pack_remove_dir(dest)) { *why = "nie usunie starej wersji " + dest; return false; }
+        return pack_extract(zipPath, dest, why, progress, nfiles);
+    }
+    /* czego nie ma w paczce, musi już być: ta sama suma w starym spisie i ten sam rozmiar na dysku */
+    std::vector<std::string> missing;
+    for (auto& m : nw) {
+        if (inZip.count(m.first)) continue;
+        auto o = old.find(m.first);
+        struct stat st;
+        bool have = o != old.end() && o->second.crc == m.second.crc && o->second.size == m.second.size &&
+                    stat((dest + "/" + m.first).c_str(), &st) == 0 && (uint32_t)st.st_size == m.second.size;
+        if (!have) missing.push_back(m.first);
+    }
+    if (!missing.empty()) {
+        *why = "paczka zmian nie pasuje do gry na konsoli – brak " + missing[0] +
+               (missing.size() > 1 ? " (i " + std::to_string(missing.size() - 1) + " innych)" : "") + "; wyślij ze Studia całą paczkę";
+        return false;
+    }
+    if (!pack_extract(zipPath, dest, why, progress, nfiles)) return false;
+    int rm = 0;
+    for (auto& o : old)
+        if (!nw.count(o.first) && safe_name(o.first) && remove((dest + "/" + o.first).c_str()) == 0) rm++;
+    if (nremoved) *nremoved = rm;
+    return true;
 }

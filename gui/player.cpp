@@ -154,15 +154,16 @@ struct Unpack {
     SDL_Thread* th = nullptr;
     volatile float progress = 0;
     volatile bool done = false;
-    bool ok = false; int n = 0;
+    bool ok = false; int n = 0, removed = 0;
     std::string zip, dest, why;
     Uint32 t0 = 0;
 } g_up;
 
 int unpack_thread(void*) {
     std::string why;
-    if (is_dir(g_up.dest) && !pack_remove_dir(g_up.dest)) { g_up.why = "nie usunie starej wersji " + g_up.dest; g_up.done = true; return 0; }
-    g_up.ok = pack_extract(g_up.zip, g_up.dest, &why, &g_up.progress, &g_up.n);
+    /* cała paczka albo paczka zmian: pack_apply sprawdza spis z tym, co już jest; potem .zip niepotrzebny (gra = folder) */
+    g_up.ok = pack_apply(g_up.zip, g_up.dest, &why, &g_up.progress, &g_up.n, &g_up.removed);
+    if (g_up.ok) remove(g_up.zip.c_str());
     g_up.why = why;
     g_up.done = true;
     return 0;
@@ -193,6 +194,7 @@ void play(int i) {
     g_out.clear();
     g_msg.clear();
     if (!g.zipErr.empty() && !g.dir) { g_msg = g.name + ": " + g.zipErr; g_msgErr = true; return; }
+    if (g.zip && !needs_unpack(g)) { remove(zip_of(g).c_str()); g.zip = false; }   /* ta sama wersja co w folderze (stary odtwarzacz zostawiał .zip) */
     if (needs_unpack(g)) {
         g_up = Unpack();
         g_up.zip = zip_of(g); g_up.dest = dir_of(g); g_up.t0 = SDL_GetTicks();
@@ -217,7 +219,7 @@ void unpack_poll() {
         if (g_autoFrames >= 0) g_quit = true;
         return;
     }
-    logf("gracz: rozpakowano %d plików w %.1f s\n", g_up.n, sec);
+    logf("gracz: rozpakowano %d plików w %.1f s%s\n", g_up.n, sec, g_up.removed ? (", usunięto " + std::to_string(g_up.removed)).c_str() : "");
     scan();
     launch();
 }
