@@ -44,6 +44,10 @@
 #define MKDIR(p) mkdir(p, 0777)
 #endif
 extern "C" {
+#ifdef _WIN32                           /* bez windows.h (makra min/max): tylko to, czego trzeba do DPI */
+extern "C" __declspec(dllimport) void* __stdcall LoadLibraryA(const char*);
+extern "C" __declspec(dllimport) void* __stdcall GetProcAddress(void*, const char*);
+#endif
 #include "ms.h"
 #include "lib.h"
 #include "modules.h"
@@ -133,6 +137,10 @@ float g_leftW = 260, g_rightW = 320, g_bottomH = 240;
 std::string g_lastProject;
 bool g_maximize;                        /* gra przy Graj na całe okno Studia (zapamiętane) */
 bool g_oneToOne;                        /* skala gry 1:1 (piksel w piksel 1280x720), inaczej Dopasuj */
+bool g_winMax = true;                   /* okno Studia zmaksymalizowane (zapamiętane przy wyjściu) */
+float g_uiScaleCfg;                     /* skala interfejsu z studio_pc.cfg: 0 = Auto (wg DPI ekranu) */
+float g_uiScale = 1;                    /* skala w użyciu; szerokości paneli w cfg są bez niej */
+float g_uiScaleWant = -1;               /* zmiana z menu: wykonana przed następną klatką (nowe czcionki) */
 std::string cfg_path() { return g_home + "/studio_pc.cfg"; }
 void load_settings() {
     bool ok;
@@ -149,15 +157,19 @@ void load_settings() {
         if (k == "uklad.lewy" && f >= 120) g_leftW = f;
         if (k == "uklad.prawy" && f >= 120) g_rightW = f;
         if (k == "uklad.dol" && f >= 80) g_bottomH = f;
+        if (k == "okno.maks") g_winMax = v == "1";
+        if (k == "ui.skala") g_uiScaleCfg = v == "auto" ? 0 : std::max(0.5f, std::min(4.0f, f / 100));
         if (k == "projekt") g_lastProject = v;
         if (k == "graj.maks") g_maximize = v == "1";
         if (k == "graj.skala") g_oneToOne = v == "1:1";
     }
 }
 void save_settings() {
-    char t[640];
-    snprintf(t, sizeof t, "uklad.lewy=%.0f\nuklad.prawy=%.0f\nuklad.dol=%.0f\nprojekt=%s\ngraj.maks=%d\ngraj.skala=%s\n", g_leftW,
-             g_rightW, g_bottomH, g_lastProject.c_str(), g_maximize ? 1 : 0, g_oneToOne ? "1:1" : "dopasuj");
+    char t[640], sk[16];
+    if (g_uiScaleCfg > 0) snprintf(sk, sizeof sk, "%.0f", g_uiScaleCfg * 100); else snprintf(sk, sizeof sk, "auto");
+    snprintf(t, sizeof t, "uklad.lewy=%.0f\nuklad.prawy=%.0f\nuklad.dol=%.0f\nprojekt=%s\ngraj.maks=%d\ngraj.skala=%s\nui.skala=%s\nokno.maks=%d\n",
+             g_leftW / g_uiScale, g_rightW / g_uiScale, g_bottomH / g_uiScale, g_lastProject.c_str(), g_maximize ? 1 : 0,
+             g_oneToOne ? "1:1" : "dopasuj", sk, g_winMax ? 1 : 0);
     write_file(cfg_path(), t);
 }
 
@@ -589,6 +601,7 @@ void toolbar_ui() {
     }
 }
 
+void ui_scale_menu();
 bool project_screen() {        /* false = zamknij Studio */
     bool quit = false;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -600,6 +613,7 @@ bool project_screen() {        /* false = zamknij Studio */
         if (ImGui::BeginMenu("Plik")) {
             if (ImGui::MenuItem("Zapisz scenę", "Ctrl+S", false, map_pc_loaded() && !running())) map_pc_save();
             if (ImGui::MenuItem("Eksportuj grę...", nullptr, false, !running())) pc_export_open(g_projDir, g_project);
+            ui_scale_menu();
             ImGui::Separator();
             if (ImGui::MenuItem("Zamknij projekt", nullptr, false, !running())) request(ACT_CLOSE);
             if (ImGui::MenuItem("Wyjście")) request(ACT_QUIT);
@@ -677,13 +691,47 @@ void play_max_screen() {
     ImGui::End();
 }
 
-void build_fonts() {
+void build_fonts(float sc) {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
     static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0100, 0x017F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0x2500, 0x257F, 0x25A0, 0x25FF, 0x2700, 0x27BF, 0 };
     ImFontConfig fc; fc.FontDataOwnedByAtlas = false;
-    g_font = io.Fonts->AddFontFromMemoryTTF((void*)pc_font_ttf, (int)(pc_font_ttf_end - pc_font_ttf), 18.0f, &fc, ranges);
-    g_fontBig = io.Fonts->AddFontFromMemoryTTF((void*)pc_font_ttf, (int)(pc_font_ttf_end - pc_font_ttf), 34.0f, &fc, ranges);
+    g_font = io.Fonts->AddFontFromMemoryTTF((void*)pc_font_ttf, (int)(pc_font_ttf_end - pc_font_ttf), 18.0f * sc, &fc, ranges);
+    g_fontBig = io.Fonts->AddFontFromMemoryTTF((void*)pc_font_ttf, (int)(pc_font_ttf_end - pc_font_ttf), 34.0f * sc, &fc, ranges);
+}
+/* the interface's scale: Auto = the screen's DPI / 96 (Windows "Skala 150%" -> 1.5) */
+SDL_Window* g_win;
+float auto_ui_scale() {
+    float d = 0;
+    if (g_win && SDL_GetDisplayDPI(SDL_GetWindowDisplayIndex(g_win), &d, nullptr, nullptr) == 0 && d > 0)
+        return std::max(1.0f, std::min(4.0f, std::round(d / 96 * 4) / 4));
+    return 1;
+}
+/* fonts, the style's sizes and the panels' widths for scale sc (called outside a frame) */
+void apply_ui_scale(float sc, bool texture) {
+    static ImGuiStyle base;
+    static bool haveBase;
+    if (!haveBase) { base = ImGui::GetStyle(); haveBase = true; }
+    ImGui::GetStyle() = base;
+    ImGui::GetStyle().ScaleAllSizes(sc);
+    float r = sc / g_uiScale;
+    g_leftW *= r; g_rightW *= r; g_bottomH *= r;
+    g_uiScale = sc;
+    build_fonts(sc);
+    if (texture) { ImGui_ImplSDLRenderer2_DestroyFontsTexture(); ImGui_ImplSDLRenderer2_CreateFontsTexture(); }
+    game_set_font(g_font);
+}
+void ui_scale_menu() {
+    if (!ImGui::BeginMenu("Skala interfejsu")) return;
+    char t[48];
+    snprintf(t, sizeof t, "Auto (wg ekranu: %.0f%%)", auto_ui_scale() * 100);
+    if (ImGui::MenuItem(t, nullptr, g_uiScaleCfg == 0)) { g_uiScaleCfg = 0; g_uiScaleWant = auto_ui_scale(); }
+    static const int P[] = { 100, 125, 150, 175, 200, 250, 300 };
+    for (int v : P) {
+        snprintf(t, sizeof t, "%d%%", v);
+        if (ImGui::MenuItem(t, nullptr, g_uiScaleCfg > 0 && std::fabs(g_uiScaleCfg * 100 - v) < 1)) { g_uiScaleCfg = v / 100.0f; g_uiScaleWant = g_uiScaleCfg; }
+    }
+    ImGui::EndMenu();
 }
 
 bool save_shot(SDL_Renderer* ren, const char* path) {
@@ -712,15 +760,28 @@ int main(int argc, char** argv) {
     ms_set_interrupt(stop_pressed);
 
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    /* prawdziwe piksele: bez tego przy skali Windows 125% okno jest rysowane mniejsze i rozciągane (rozmazane);
+       wprost z user32 (sama podpowiedź SDL tu nie działała), Auto w Plik -> Skala interfejsu wyrównuje wielkość */
+#ifdef _WIN32
+    if (void* u = LoadLibraryA("user32.dll")) {
+        typedef int (__stdcall *Ctx)(void*);
+        typedef int (__stdcall *Old)(void);
+        if (Ctx f = (Ctx)GetProcAddress(u, "SetProcessDpiAwarenessContext")) f((void*)(intptr_t)-4);   /* PER_MONITOR_AWARE_V2 */
+        else if (Old g = (Old)GetProcAddress(u, "SetProcessDPIAware")) g();
+    }
+#endif
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
+    load_settings();                            /* okno.maks potrzebne przed utworzeniem okna (niżej czytane drugi raz) */
     int winW = 1600, winH = 900;
     SDL_Rect desk;
     if (SDL_GetDisplayUsableBounds(0, &desk) == 0 && desk.w > 1400) { winW = desk.w * 9 / 10; winH = desk.h * 9 / 10; }
     SDL_Window* win = SDL_CreateWindow("MiniSharpNX Studio PC", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH,
-                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (g_winMax ? SDL_WINDOW_MAXIMIZED : 0));
+    g_win = win;
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren) { fprintf(stderr, "SDL window: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
 
@@ -732,7 +793,7 @@ int main(int argc, char** argv) {
     ImGuiStyle& st = ImGui::GetStyle();
     st.FrameRounding = 4; st.ChildRounding = 4; st.PopupRounding = 4; st.TabRounding = 4;
     st.ScrollbarSize = 14; st.GrabMinSize = 12;
-    build_fonts();
+    build_fonts(1);
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
     game_init(ren);
@@ -744,6 +805,7 @@ int main(int argc, char** argv) {
     pc_export_init(g_home);
 
     load_settings();
+    apply_ui_scale(g_uiScaleCfg > 0 ? g_uiScaleCfg : auto_ui_scale(), false);   /* przed pierwszą klatką: tekstura czcionek jeszcze nie powstała */
     scan_projects();
     if (const char* p = getenv("MS_STUDIO_PC_PROJECT")) {
         open_project(p);
@@ -767,11 +829,16 @@ int main(int argc, char** argv) {
             bool close = ev.type == SDL_QUIT ||
                          (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win));
             if (close) { if (map_pc_dirty() && !shot) request(ACT_QUIT); else quit = true; }
+            if (ev.type == SDL_WINDOWEVENT && (ev.window.event == SDL_WINDOWEVENT_MAXIMIZED || ev.window.event == SDL_WINDOWEVENT_RESTORED)) {
+                bool m = ev.window.event == SDL_WINDOWEVENT_MAXIMIZED;
+                if (m != g_winMax && !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)) { g_winMax = m; save_settings(); }
+            }
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F11 && !ev.key.repeat) {   /* pełny ekran okna Studia */
                 bool full = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
                 SDL_SetWindowFullscreen(win, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
             }
         }
+        if (g_uiScaleWant > 0) { apply_ui_scale(g_uiScaleWant, true); g_uiScaleWant = -1; save_settings(); }
         gr_frame();
         if (g_playOnly && !running()) g_playOnly = false;
         if (!running()) restore_start();

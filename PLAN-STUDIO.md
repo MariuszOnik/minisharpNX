@@ -308,8 +308,17 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   „nie w projekcie”; postawienie takiego kafla pyta „Dodaj do projektu?” (kopia jak „Dodaj do projektu” z kroku 1,
   z `Zrodlo` w `biblioteka.json`) i dopiero wtedy stawia. Stare sceny z `"Kafel"` z katalogu FT wczytują się dalej;
   Inspektor sceny pokazuje listę jej kafli: w projekcie / tylko w arkuszu sceny / BRAK, z „Dodaj do projektu”.
-  Rozstrzygnąć z Mańkiem: czy arkusz sceny (`arkusz_N.png`) zostaje jako szybki format dla gry, czy gra bierze kafle
-  wprost z Zasobów projektu.
+  **Rozstrzygnięte (Maniek 2026-12-15):** kafel w Zasobach projektu = **oryginalny plik `.til`** wyjęty z
+  `tiles_0.bos` (PNG + `.json` jako opcja); **arkusz sceny zostaje (wariant A)** – Studio skleja `arkusz_N.png` przy
+  zapisie z kafli w Zasobach projektu (wynik jak plik skompilowany, nie do ręcznej edycji; gra czyta mało plików);
+  przepełnienie = kolejny `arkusz_N` (już działa). Kolejność w kroku: po kolei – najpierw układanie myszą.
+  **Mysz (prototyp 15.12, `pc_mouse` w `gui/studio_map.cpp`):** kafel w ręce idzie za kursorem (z Grawitacją na
+  wierzch tego, co pod kursorem = stos), klik = Postaw, przeciągnij = prostokąt, prawy klik / Esc = odłóż; bez kafla:
+  klik = zaznacz, przeciągnij obiekt = przesuń po osiach iso z krokiem i kolizją (zaznaczony łapany pierwszy, nawet
+  zasłonięty), Shift = wysokość, Ctrl = kopia; całe przeciągnięcie = jedno Cofnij; przeciągnięcie podłogi / prawy /
+  środkowy = widok; Shift + kółko, PgUp/PgDn = wysokość; strzałki bez zmian. Rząd „Warstwa” (Wszystkie, −/N/+,
+  niższe przyciemnione/schowane, wysokość warstwy, domyślnie 12). „Rysuj strefę”: podstawa przeciąganiem, wysokość
+  myszą, klik = gotowe (pudło kolizji bez sprajtu dopiero z komponentem Pudełko w kroku 5).
 - **Test:** Maniek układa fragment ściany i podłogi w sali bez przestawiania ręcznego; warstwa 2 ukryta przy
   edycji warstwy 1. Nowy projekt z szablonu „Iso” od razu otwiera pustą scenę Iso z właściwą siatką i ▶ Graj
   pokazuje ją w grze.
@@ -391,6 +400,15 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   kawałek postawiony w scenie i narysowany w grze po nazwie.
 
 ## Notatka na start (dla nowej sesji)
+
+**15.12 – krok 4 w toku:** mysz + warstwy + „Rysuj strefę” – Maniek przetestował („działa”), commit. Doszło przy
+teście: prostokąt – róg klawiszem B/R pod kursorem albo kliknięciem po „Prostokąt od tu”; klik obiektu = paleta
+otwiera jego kategorię i podświetla kafel, „Weź taki sam” (Q); Krok „Sprajt” z myszy = siatka najbliższego sąsiada
+tego samego rozmiaru pudła (ściany 1×6 na X 47), krok stały do wpisania, „Przyciągaj” wł./wył.; Studio PC świadome
+DPI (prawdziwe piksele), Plik → Skala interfejsu (Auto wg ekranu / 100–300%, `ui.skala`), start zmaksymalizowany
+(`okno.maks`). Do sprawdzenia przez Mańka: przyciąganie do sąsiada. Potem: paleta kafli z Zasobów
+projektu (`.til` z `tiles_0.bos`, arkusz sceny wariant A), na końcu Ustawienia projektu + szablony. Test myszy bez
+klikania: skrypt `mysz.ps1` (SetCursorPos + mouse_event na oknie Studia, log `przeciagnij ...` w `mapa_log.txt`).
 
 Krok 3 [x] (14.12, Maniek przetestował; `.nro` z nim działa na konsoli). **Następny: krok 4** (precyzja układania,
 warstwy wysokości, Ustawienia projektu, szablony „Pusty” / „Iso”, **paleta kafli z Zasobów projektu** zamiast
