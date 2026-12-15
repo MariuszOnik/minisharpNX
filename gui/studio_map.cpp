@@ -63,6 +63,7 @@ struct Spr {
     bool invisible = false;             /* FT "Invisible Tile": the editor's blockers */
     bool zone = false;                  /* a zone ("Pudlo" in mapa.json): an empty box, no picture; each has its own Spr (own size) */
     int var = -1, rot = -1;             /* its groups of variants (g_vars): all numbers / the same number turned, -1 none */
+    mutable int tagGuess = -1;          /* Studio PC: the tag its category gives (worked out once) */
 };
 struct Img {
     std::string file, path;             /* path: where it is read from (catalogue sheets are not in the map's folder) */
@@ -364,11 +365,12 @@ std::string lower(std::string t) { for (char& c : t) c = (char)std::tolower((uns
 
 /* ---------- Tagi (Studio PC): what kind a tile is - Podloga, Sciana, Obiekt... ----------
    one per tile name (all its copies), in <project>/tagi.json {"Tagi":{"<tile name>":"Sciana",...}}; saved with the
-   scene. No tag = BRAK: the name only suggests one (FT categories: "Vault FLOORS", "Bos WALLS"), the user sets it */
+   scene. By default a tile has what its category says (FT: "Vault FLOORS", "Bos WALLS", "...OBJECTS"); the file
+   keeps only the changes made by hand ("Brak" = no tag on purpose); nothing to go by = BRAK */
 enum { TAG_NONE, TAG_FLOOR, TAG_WALL, TAG_OBJ, TAG_ROOF, TAG_STAIRS, TAG_N };
 const char* TAG_NAME[TAG_N] = { "BRAK", "Podłoga", "Ściana", "Obiekt", "Dach", "Schody" };
-const char* TAG_KEY[TAG_N] = { "", "Podloga", "Sciana", "Obiekt", "Dach", "Schody" };
-std::map<std::string, int> g_tags;      /* lower-case tile name -> tag */
+const char* TAG_KEY[TAG_N] = { "Brak", "Podloga", "Sciana", "Obiekt", "Dach", "Schody" };
+std::map<std::string, int> g_tags;      /* lower-case tile name -> tag set by hand */
 std::map<std::string, std::string> g_tagCase;   /* lower-case -> the name as written (for the file) */
 std::string g_tagsFile;
 bool g_tagsDirty;
@@ -380,7 +382,7 @@ void tags_load(const std::string& file) {
     const JVal* t = j.get("Tagi");
     if (!t || t->t != 4) return;
     for (auto& p : t->o)
-        for (int k = 1; k < TAG_N; k++)
+        for (int k = 0; k < TAG_N; k++)
             if (p.second.t == 2 && p.second.s == TAG_KEY[k]) { g_tags[lower(p.first)] = k; g_tagCase[lower(p.first)] = p.first; }
     mlog("tagi: %d z %s", (int)g_tags.size(), file.c_str());
 }
@@ -400,15 +402,7 @@ bool tags_save() {
     g_tagsDirty = false;
     return true;
 }
-int tag_of(const std::string& name) { auto it = g_tags.find(lower(name)); return it == g_tags.end() ? TAG_NONE : it->second; }
-void tag_set(const std::string& name, int t) {
-    std::string k = lower(name);
-    if (tag_of(name) == t) return;
-    if (t == TAG_NONE) { g_tags.erase(k); g_tagCase.erase(k); }
-    else { g_tags[k] = t; g_tagCase[k] = name; }
-    g_tagsDirty = true;
-}
-/* the suggestion from the name: the category's folder first ("VAULT/Vault OBJECTS/..WALLdeco" is an object), then the file */
+/* the tag from the name: the category's folder first ("VAULT/Vault OBJECTS/..WALLdeco" is an object), then the file */
 int tag_guess(const std::string& name) {
     std::string n = lower(name);
     size_t sl = n.find_last_of('/');
@@ -422,12 +416,29 @@ int tag_guess(const std::string& name) {
     }
     return TAG_NONE;
 }
+bool tag_by_hand(const std::string& name) { return !g_tags.empty() && g_tags.count(lower(name)); }
+int tag_of(const std::string& name) {
+    if (!g_tags.empty()) { auto it = g_tags.find(lower(name)); if (it != g_tags.end()) return it->second; }
+    return tag_guess(name);
+}
+int tag_of(const Spr& s) {              /* the category's tag is kept in the Spr (the filter asks every frame) */
+    if (!g_tags.empty()) { auto it = g_tags.find(lower(s.name)); if (it != g_tags.end()) return it->second; }
+    if (s.tagGuess < 0) s.tagGuess = tag_guess(s.name);
+    return s.tagGuess;
+}
+/* by hand; the same as the category's = back to the category's (out of the file) */
+void tag_set(const std::string& name, int t) {
+    std::string k = lower(name);
+    if (t == tag_guess(name)) { if (!g_tags.erase(k)) return; g_tagCase.erase(k); }
+    else { if (tag_by_hand(name) && g_tags[k] == t) return; g_tags[k] = t; g_tagCase[k] = name; }
+    g_tagsDirty = true;
+}
 /* does object i go through the "Zaznaczaj" filter */
 bool sel_passes(int i) {
     if (g_selFilter < 0) return true;
     const Obj& o = g_objs[i];
     if (is_zone(o)) return g_selFilter == TAG_N;
-    return g_selFilter != TAG_N && tag_of(spr_of(o).name) == g_selFilter;
+    return g_selFilter != TAG_N && tag_of(spr_of(o)) == g_selFilter;
 }
 
 /* the images and sprites of an iso.json ("Obrazy"), read from folder dir, added to g_imgs; textures made at once */
@@ -2488,7 +2499,15 @@ std::string side_of(const std::string& name) {
    (the name without _<number>_<side>): the side from the direction (along X _SE, along Y _SW; F = the back: _NW / _NE),
    the longest pieces first, then the shorter ones (FT: 6, 4, 2, 1); the number of the piece in hand where it exists */
 bool g_wallOn, g_wallBack;
-bool g_marqOn; ImVec2 g_marqA, g_marqB;  /* Shift + drag: the selection frame (screen) */
+int g_hierAnchor = -1;                  /* the Hierarchy's last plain / Ctrl click: where Shift+click starts from */
+bool g_marqOn, g_marqScreen; ImVec2 g_marqA, g_marqB;  /* Shift + drag: the selection frame on the layer's floor (Alt: on the screen) */
+/* the floor frame: the corners under the pointer on the working layer's floor -> x0, y0, x1, y1 */
+void marq_world(const Cam& c, float r[4]) {
+    float z = layer_floor(), ax, ay, bx, by;
+    iso_from_screen(g_iso, (g_marqA.x - c.org.x) / c.zoom, (g_marqA.y - c.org.y) / c.zoom, z, &ax, &ay);
+    iso_from_screen(g_iso, (g_marqB.x - c.org.x) / c.zoom, (g_marqB.y - c.org.y) / c.zoom, z, &bx, &by);
+    r[0] = std::min(ax, bx); r[1] = std::min(ay, by); r[2] = std::max(ax, bx); r[3] = std::max(ay, by);
+}
 float g_wallA[3];                       /* the start: the corner of the box in hand when the button went down */
 struct WallPiece { int img, spr; float bx, by, bz; bool hit; };
 std::vector<WallPiece> g_wall;
@@ -2622,7 +2641,7 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             mode = M_RECT;
         } else if (io.KeyShift && !g_startMode && !g_hereMode && g_naviAgent == 0) {
             mode = M_MARQ;                      /* Shift + drag: a frame, everything seen in it joins the selection */
-            g_marqOn = true; g_marqA = down; g_marqB = io.MousePos;
+            g_marqOn = true; g_marqScreen = io.KeyAlt; g_marqA = down; g_marqB = io.MousePos;
         } else if (k >= 0 && !g_startMode && !g_hereMode && g_naviAgent == 0) {
             if (!is_selected(k)) { select(-1); select(k); }   /* a selected one: the whole selection goes */
             g_selChanged = g_hierScroll = true;
@@ -2702,15 +2721,23 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             else if (io.KeyShift) { multi_toggle(pick(c, down)); g_selChanged = g_hierScroll = true; }
             else { select(-1); select(pick(c, down)); g_status.clear(); g_selChanged = g_hierScroll = true; }
         } else if (mode == M_MARQ) {
-            g_marqOn = false;                   /* what is drawn with its middle inside the frame (only what is seen) */
+            g_marqOn = false;                   /* only what is seen: on the floor - the box's middle (X, Y) inside and on
+                                                   the working layer; on the screen - the drawn middle inside */
             ImVec2 lo(std::min(g_marqA.x, g_marqB.x), std::min(g_marqA.y, g_marqB.y)), hi(std::max(g_marqA.x, g_marqB.x), std::max(g_marqA.y, g_marqB.y));
+            float r[4]; marq_world(c, r);
             int added = 0;
             for (int i : g_order) {
                 const Obj& o = g_objs[i];
                 if (o.del || is_selected(i) || !sel_passes(i)) continue;
                 float b[6]; box_of(o, b);
-                ImVec2 m = P(c, b[0] + b[3] * 0.5f, b[1] + b[4] * 0.5f, b[2] + b[5] * 0.5f);
-                if (m.x < lo.x || m.x > hi.x || m.y < lo.y || m.y > hi.y) continue;
+                if (g_marqScreen) {
+                    ImVec2 m = P(c, b[0] + b[3] * 0.5f, b[1] + b[4] * 0.5f, b[2] + b[5] * 0.5f);
+                    if (m.x < lo.x || m.x > hi.x || m.y < lo.y || m.y > hi.y) continue;
+                } else {
+                    float mx = b[0] + b[3] * 0.5f, my = b[1] + b[4] * 0.5f;
+                    if (mx < r[0] || mx > r[2] || my < r[1] || my > r[3]) continue;
+                    if (!g_allLayers && layer_of(o) != g_layer) continue;
+                }
                 if (g_sel < 0) select(i); else { g_multi.push_back(i); put_in_sorter(i, true); }
                 added++;
             }
@@ -3027,9 +3054,17 @@ void canvas(ImVec2 size) {
     if (g_pc) {
         box_draw(dl, c); wall_draw(dl, c);
         for (int m : g_multi) { float b[6]; box_of(g_objs[m], b); draw_box(dl, c, b, IM_COL32(255, 170, 30, 220), false, 1.8f); }
-        if (g_marqOn) {
+        if (g_marqOn && g_marqScreen) {
             dl->AddRectFilled(g_marqA, g_marqB, IM_COL32(255, 170, 30, 30));
             dl->AddRect(g_marqA, g_marqB, IM_COL32(255, 170, 30, 220), 0, 0, 1.5f);
+        } else if (g_marqOn) {          /* a rectangle lying on the layer's floor */
+            float r[4]; marq_world(c, r);
+            float z = layer_floor();
+            ImVec2 q[4] = { P(c, r[0], r[1], z), P(c, r[2], r[1], z), P(c, r[2], r[3], z), P(c, r[0], r[3], z) };
+            dl->AddConvexPolyFilled(q, 4, IM_COL32(255, 170, 30, 40));
+            dl->AddPolyline(q, 4, IM_COL32(255, 170, 30, 230), ImDrawFlags_Closed, 2);
+            char t[48]; snprintf(t, sizeof t, "%g x %g", std::round(r[2] - r[0]), std::round(r[3] - r[1]));
+            dl->AddText(ImVec2(g_marqB.x + 12, g_marqB.y + 4), IM_COL32(255, 200, 80, 255), t);
         }
     }
     rect_cells();
@@ -3321,25 +3356,29 @@ void hand_panel(float big, float w2) {
     if (ImGui::Button("Anuluj (odloz)", ImVec2(-1, big))) { g_gh.on = false; g_status.clear(); }
 }
 /* the selected object: place, box, script, properties, moving (old Studio's strip and Studio PC's inspector) */
-/* the tag of the selected tile (all its copies; with more selected: all their tiles), the suggestion and
-   "the whole category": tiles without a tag in the same category get what their names suggest */
+/* the tag of the selected tile (all its copies; with more selected: all their tiles); by default the category's */
 void tag_ui(const std::string& name, float big) {
     int t = tag_of(name), g = tag_guess(name);
+    bool hand = tag_by_hand(name);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Tag");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
+    std::string cur = std::string(TAG_NAME[t]) + (hand ? "  (ręcznie)" : "  (z kategorii)");
     if (t == TAG_NONE) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.45f, 1));
-    bool open = ImGui::BeginCombo("##tag", TAG_NAME[t]);
+    bool open = ImGui::BeginCombo("##tag", cur.c_str());
     if (t == TAG_NONE) ImGui::PopStyleColor();
     int want = -1;
     if (open) {
-        for (int k = 0; k < TAG_N; k++) if (ImGui::Selectable(TAG_NAME[k], k == t)) want = k;
+        for (int k = 0; k < TAG_N; k++) {
+            std::string l = std::string(TAG_NAME[k]) + (k == g ? "  (z kategorii)" : "");
+            if (ImGui::Selectable(l.c_str(), k == t)) want = k;
+        }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("rodzaj kafla: dla wszystkich jego kopii w projekcie (tagi.json, zapis ze sceną)");
-    if (t == TAG_NONE && g != TAG_NONE) {
-        char l[64]; snprintf(l, sizeof l, "Przyjmij podpowiedź: %s", TAG_NAME[g]);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("rodzaj kafla dla wszystkich jego kopii w projekcie; domyślnie z kategorii,\nzmiana ręczna idzie do tagi.json (zapis ze sceną)");
+    if (hand && t != g) {
+        char l[64]; snprintf(l, sizeof l, "Z kategorii: %s", TAG_NAME[g]);
         if (ImGui::Button(l, ImVec2(-1, big))) want = g;
     }
     if (want >= 0) {
@@ -3351,29 +3390,9 @@ void tag_ui(const std::string& name, float big) {
             seen[lower(spr_of(o).name)] = 1;
             tag_set(spr_of(o).name, want); n++;
         }
-        g_dirty = true;
+        if (g_tagsDirty) g_dirty = true;
         char st[96]; snprintf(st, sizeof st, "tag %s: %d rodzaj(e) kafli", TAG_NAME[want], n);
         g_status = st;
-    }
-    int cat = category_of(name);
-    if (cat >= 0) {
-        char l[160]; snprintf(l, sizeof l, "Podpowiedzi dla całej kategorii##tagkat");
-        if (ImGui::Button(l, ImVec2(-1, big))) {
-            int n = 0, none = 0;
-            for (const Img& im : g_imgs) {
-                if (!im.cat) continue;
-                for (const Spr& sp : im.spr) {
-                    if (sp.name.empty() || tag_of(sp.name) != TAG_NONE || category_of(sp.name) != cat) continue;
-                    int gg = tag_guess(sp.name);
-                    if (gg == TAG_NONE) { none++; continue; }
-                    tag_set(sp.name, gg); n++;
-                }
-            }
-            if (n) g_dirty = true;
-            char st[160]; snprintf(st, sizeof st, "%s: otagowano %d kafli bez tagu%s", g_cats[cat].name.c_str(), n, none ? " (część bez podpowiedzi: zostaje BRAK)" : "");
-            g_status = st;
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("kafle tej kategorii bez tagu dostają to, co podpowiada nazwa (%s);\nustawione ręcznie zostają", g_cats[cat].name.c_str());
     }
 }
 void sel_panel(float big, float w2) {
@@ -4033,7 +4052,7 @@ void map_pc_tools() {
         ImGui::SameLine();
         if (ImGui::Button("Odznacz")) select(-1);
         ImGui::SameLine();
-        ImGui::TextDisabled("Shift+klik = dodaj/odejmij, Shift+ciągnij = ramka, strzałki = całość");
+        ImGui::TextDisabled("Shift+klik = dodaj/odejmij, Shift+ciągnij = ramka na podłodze (+Alt = na ekranie), strzałki = całość");
     } else if (g_sel >= 0) {
         const Obj& o = g_objs[g_sel];
         ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "Zaznaczony:");
@@ -4217,8 +4236,17 @@ void map_pc_hierarchy() {
             std::string l = obj_label(o);
             if (ImGui::Selectable(l.c_str(), is_selected(i), ImGuiSelectableFlags_AllowDoubleClick)) {
                 g_gh.on = false; g_hereMode = false;
-                if (g_pc && ImGui::GetIO().KeyShift) multi_toggle(i);
-                else { select(-1); select(i); }
+                const ImGuiIO& io = ImGui::GetIO();
+                int at = -1;                    /* like a file list: Shift = from the last clicked to this one, Ctrl = add/take away */
+                for (size_t q = 0; q < rows.size(); q++) if (rows[q] == g_hierAnchor) at = (int)q;
+                if (g_pc && io.KeyShift && at >= 0) {
+                    if (!io.KeyCtrl) select(-1);
+                    int a = std::min(at, r), b = std::max(at, r);
+                    if (g_sel < 0) select(rows[at]);
+                    for (int q = a; q <= b; q++) if (!is_selected(rows[q])) { g_multi.push_back(rows[q]); put_in_sorter(rows[q], true); }
+                    char t[48]; snprintf(t, sizeof t, "zaznaczonych %d", (int)sel_all().size()); g_status = t;
+                } else if (g_pc && (io.KeyCtrl || io.KeyShift)) { multi_toggle(i); g_hierAnchor = i; }
+                else { select(-1); select(i); g_hierAnchor = i; }
                 g_selChanged = true;
                 if (ImGui::IsMouseDoubleClicked(0)) center_on(i);
             }
