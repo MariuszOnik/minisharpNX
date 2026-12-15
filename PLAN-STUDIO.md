@@ -330,6 +330,12 @@ Każdy krok: **Na start**, **Zakres**, **Test**, **Gotowe gdy**.
   punkt 2c z PLAN-3D); „Dodaj komponent”, pusty GameObject; przeciąganie zasobu na scenę wg typu.
   Format i Transform od razu ogólne (wymaganie 11: `"Widok"`, x/y/z, obrót, skala, komponenty bez założenia iso), choć edytujemy na razie
   tylko sceny Iso.
+  **Statyczny / Ruchomy** (Maniek 2026-12-15, jak „Static” w Unity): w Inspektorze obiektu przełącznik
+  **Statyczny** (domyślnie **włączony**) – statyczny jest sortowany raz, ruchomy w każdej klatce. Dziś decyduje
+  automat (`IsoMapa.Dodaj`: ze skryptem = ruchomy), co liczy co klatkę stojące Lampka/Alarm/Dźwignia, a obiekt bez
+  skryptu ruszany z cudzego kodu źle się zasłania. Zapis przy obiekcie w scenie, gra czyta go przy `Swiat.Add`;
+  postacie z kodu zostają ruchome. **Bez cichych błędów:** statyczny, który w grze się ruszy, gra sama przełącza na
+  ruchomy i pisze w Konsoli „<nazwa> jest Statyczny, a się rusza – zaznacz Ruchomy w Inspektorze”.
   **Szablony projektu, część 2:** szablon „Iso” dostaje obiekty (GameObjecty w scenie startowej): podłoga,
   **Gracz** (sprajt/animacja + skrypt ruchu po osiach iso), **Kamera** śledząca gracza. Ten sam wybór szablonu przy
   „Nowa scena” (scena Iso / pusta). Następne szablony dochodzą razem ze swoimi krokami: „2D platformówka” /
@@ -406,7 +412,17 @@ teście: prostokąt – róg klawiszem B/R pod kursorem albo kliknięciem po „
 otwiera jego kategorię i podświetla kafel, „Weź taki sam” (Q); Krok „Sprajt” z myszy = siatka najbliższego sąsiada
 tego samego rozmiaru pudła (ściany 1×6 na X 47), krok stały do wpisania, „Przyciągaj” wł./wył.; Studio PC świadome
 DPI (prawdziwe piksele), Plik → Skala interfejsu (Auto wg ekranu / 100–300%, `ui.skala`), start zmaksymalizowany
-(`okno.maks`). Do sprawdzenia przez Mańka: przyciąganie do sąsiada. Potem: paleta kafli z Zasobów
+(`okno.maks`). Potem (po testach Mańka na scenie „blok”): Krok „Sprajt” z myszy = **magnes krawędzi** (krawędź do
+krawędzi sąsiada do 3 jedn., Z co 1, magnes wysokości bez Grawitacji), „Przyciągaj” wł./wył., krok stały do wpisania;
+Przekrój liczony od podłogi warstwy (nie od kafla w ręce – migało), wierzchy tylko do ¾ warstwy (nie na ściany), bez
+automatycznej wieży po Postaw; wybrana warstwa = podłoże dla Grawitacji, wysokość warstwy domyślnie **13** (ściana 12
++ płyta 1); Hierarchia bez obiektów schowanych warstwą, przeszkoda ze schowanej warstwy podpisana; **+ Nowa scena**
+(Hierarchia: `mapy/<n>`, `"Grunt": 0`, świat iso ze sceny startowej), siatka podłogi; **przeskok** zaznaczonego na
+przeszkodę / w dół (z Grawitacją); **Wersja ◀ ▶** (`[` `]`: ta sama kategoria, pudło i strona); **Rysuj ścianę**
+(linia wzdłuż X/Y, kawałki rodziny od najdłuższych, strona z kierunku, F = tył). Przełączniki: zielony = wł.
+**Następne (Maniek 15.12):** zaznaczanie wielu (Shift + klik, Shift + ramka, przesuń / Usuń / kopia / Wersja /
+Losuj wersje na całości), potem **grupy jak Empty w Unity** (Ściana N / Podłoga N automatycznie z narzędzi, „Grupuj”
+ręcznie, gałęzie w Hierarchii, `{"Grupa": ...}` + `"Rodzic"` w `mapa.json` – wczesna wersja kroku 9). Potem: paleta kafli z Zasobów
 projektu (`.til` z `tiles_0.bos`, arkusz sceny wariant A), na końcu Ustawienia projektu + szablony. Test myszy bez
 klikania: skrypt `mysz.ps1` (SetCursorPos + mouse_event na oknie Studia, log `przeciagnij ...` w `mapa_log.txt`).
 

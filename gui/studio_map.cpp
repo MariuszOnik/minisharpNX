@@ -81,10 +81,11 @@ struct Obj {
     bool del = false;                   /* deleted (kept for undo; left out when saving) */
     bool hide = false;                  /* hidden in the editor (Studio PC's Hierarchy), not saved; still blocks */
 };
-enum UndoKind { U_MOVE, U_ADD, U_DEL, U_PROPS };
+enum UndoKind { U_MOVE, U_ADD, U_DEL, U_PROPS, U_TILE };
 /* group: undone together (a rectangle); U_PROPS: the script and properties before a change */
 struct Undo {
     int obj; float x, y, z; int kind = U_MOVE; int group = 0;
+    int img = -1, spr = -1;             /* U_TILE: the tile before (Wersja) */
     std::string script; std::vector<std::pair<std::string, std::string>> props;
 };
 /* the tile catalogue: categories from kategorie.json; a category's sheets are added to g_imgs when first needed */
@@ -263,6 +264,7 @@ bool g_selChanged;                      /* the scene or the Hierarchy changed th
 bool g_hereMode;                        /* "Graj stad": the next click in the scene is where the player stands */
 bool g_playHere; float g_herePt[3];     /* the place picked; Studio takes it (map_pc_take_play_here) */
 bool g_hierScroll;                      /* the Hierarchy scrolls to the selected object */
+bool g_zManual;                         /* Studio PC: the height of the tile in hand set by hand (Z +/-): no height magnet */
 float g_pcLift;                         /* Studio PC: the ghost's height above the top under the pointer (Shift + wheel, PgUp/PgDn) */
 float g_ctxBx, g_ctxBy;                 /* the right click (base px), for its menu */
 int g_noTex, g_logFrames;               /* g_logFrames: frames after a load still written to the diary */                            /* sprites the last frame could not draw: their sheet has no texture */
@@ -307,6 +309,7 @@ bool hidden_by_layer(const Obj& o) {
 bool g_cut = true;
 float g_cutH = 10;
 float work_z() {
+    if (g_pc) return g_allLayers ? g_base : g_base + g_layer * g_layerH;   /* Studio PC: the layer, not the mouse (no flicker) */
     if (g_gh.on) return g_gh.z + g_imgs[g_gh.img].spr[g_gh.spr].z;
     if (g_sel >= 0) { float b[6]; box_of(g_objs[g_sel], b); return b[2]; }
     return g_base;
@@ -1155,6 +1158,7 @@ void select(int i) {
 
 float step_of(int axis) {
     if (g_step != S_SPRITE) return g_stepVal;
+    if (g_pc && axis == 2) return 1;     /* Studio PC: "Sprajt" = the box's size sideways, the height by 1 */
     if (g_sel < 0 && !g_gh.on) return 6;
     const Spr& s = g_gh.on ? g_imgs[g_gh.img].spr[g_gh.spr] : spr_of(g_objs[g_sel]);
     return std::max(1.0f, axis == 0 ? s.sx : axis == 1 ? s.sy : s.sz);
@@ -1172,6 +1176,10 @@ float rest_z(const float b[6], int skip, float climb = CLIMB) {
         if (top <= b[2] + climb + 0.001f && top > best) best = top;
     }
     if (g_groundFloor && b[2] >= g_base - 0.001f && g_base > best) best = g_base;   /* from above onto the ground */
+    if (g_pc && !g_allLayers) {         /* Studio PC, a layer chosen: its floor is the floor - nothing falls through it */
+        float lf = g_base + g_layer * g_layerH;
+        if (b[2] >= lf - 0.001f && best < lf) best = lf;
+    }
     if (best > -1e29f) return best;
     return b[2];                        /* nothing under it: it stays (no floor at the ground level; the plumb says so) */
 }
@@ -1198,6 +1206,30 @@ void fall_sel() {
     iso_move(g_iso, o.id, b[0], b[1], b[2]);
 }
 
+/* blocked sideways with Grawitacja: the whole step onto the obstacle (up to its own height) or down where there is
+   room - as the old editor did for the tile in hand; true = it hopped (one undo step) */
+bool hop_sel(int axis, float d) {
+    if (!g_gravity || !g_collide || g_freeMove || g_sel < 0 || axis == 2) return false;
+    Obj& o = g_objs[g_sel];
+    if (is_zone(o)) return false;
+    float b[6]; box_of(o, b);
+    b[axis] += d;
+    float z = rest_z(b, g_sel, std::max(CLIMB, b[5]));
+    float from = b[2];
+    b[2] = z;
+    int k = collides(b, g_sel);
+    if (k >= 0) { g_blocker = k; return false; }
+    g_undo.push_back({ g_sel, o.x, o.y, o.z });
+    float* p = axis == 0 ? &o.x : &o.y;
+    *p = std::round((*p + d) * 100) / 100;
+    o.z = std::round((o.z + z - from) * 100) / 100;
+    box_of(o, b);
+    iso_move(g_iso, o.id, b[0], b[1], b[2]);
+    g_dirty = true; g_blocker = -1;
+    char t[64]; snprintf(t, sizeof t, z > from ? "wskoczył na wysokość %g" : "zszedł na wysokość %g", z);
+    g_status = t;
+    return true;
+}
 void ghost_move(int axis, int dir);
 void move_sel(int axis, int dir) {
     if (g_gh.on) { ghost_move(axis, dir); return; }
@@ -1205,6 +1237,7 @@ void move_sel(int axis, int dir) {
     float want = step_of(axis) * dir;
     float got = try_move(g_sel, axis, want);
     if (axis != 2 && got != 0) fall_sel();
+    if (axis != 2 && std::fabs(got) < std::fabs(want) - 0.001f && g_pc && hop_sel(axis, want - got)) return;
     if (std::fabs(got) < std::fabs(want) - 0.001f) {
         g_blockedUntil = ImGui::GetTime() + 0.35;
         g_status = got == 0 ? "zablokowane" : "dosuniete do sasiada";
@@ -1289,7 +1322,7 @@ void ghost_start(int img, int spr) {
     if (g_gh.on) { float b[6]; ghost_box(b); x = b[0] + b[3] * 0.5f; y = b[1] + b[4] * 0.5f; z = b[2]; }
     else iso_from_screen(g_iso, g_panX, g_panY, g_base, &x, &y);
     select(-1);
-    g_pcLift = 0;
+    g_pcLift = 0; g_zManual = false;
     g_gh.on = true; g_gh.img = img; g_gh.spr = spr;
     g_gh.mode = g_cat == CAT_TERRAINS ? 1 : g_cat == CAT_GROUPS ? 2 : 0;
     ghost_at(x, y, z);
@@ -1298,6 +1331,7 @@ void ghost_start(int img, int spr) {
 }
 void ghost_move(int axis, int dir) {
     float d = step_of(axis) * dir;
+    if (axis == 2) g_zManual = true;
     float* p = axis == 0 ? &g_gh.x : axis == 1 ? &g_gh.y : &g_gh.z;
     *p = std::round((*p + d) * 100) / 100;
     g_blocker = -1;
@@ -1333,7 +1367,7 @@ void ghost_put() {
     g_dirty = true; g_blocker = -1;
     g_status = "postawiono: " + short_name(o) + " (przesun i Postaw = nastepny)";
     mlog("   postaw %s: %.2f %.2f %.2f", spr_of(o).name.c_str(), o.x, o.y, o.z);
-    if (g_gravity) {                    /* the next one in hand sits on it: Postaw, Postaw = a stack */
+    if (g_gravity && !g_pc) {           /* the next one in hand sits on it: Postaw, Postaw = a stack (pad; with a mouse: no) */
         ghost_box(b);
         g_gh.z = std::round((g_gh.z + rest_z(b, -1, std::max(CLIMB, b[5])) - b[2]) * 100) / 100;
     }
@@ -1870,6 +1904,11 @@ void undo_one() {
         o.script = u.script; o.props = u.props;
         g_dirty = true; g_redo.push_back(r); return;
     }
+    if (u.kind == U_TILE) {
+        r.img = o.img; r.spr = o.spr;
+        o.img = u.img; o.spr = u.spr;
+        g_dirty = true; g_redo.push_back(r); return;
+    }
     r.x = o.x; r.y = o.y; r.z = o.z;
     o.x = u.x; o.y = u.y; o.z = u.z;
     float b[6]; box_of(o, b);
@@ -1886,6 +1925,7 @@ void redo_one() {
     if (r.kind == U_ADD) { o.del = false; put_in_sorter(r.obj, false); }
     else if (r.kind == U_DEL) remove_obj(r.obj);
     else if (r.kind == U_PROPS) { u.script = o.script; u.props = o.props; o.script = r.script; o.props = r.props; }
+    else if (r.kind == U_TILE) { u.img = o.img; u.spr = o.spr; o.img = r.img; o.spr = r.spr; }
     else {
         u.x = o.x; u.y = o.y; u.z = o.z;
         o.x = r.x; o.y = r.y; o.z = r.z;
@@ -2108,13 +2148,14 @@ int pick(const Cam& c, ImVec2 m) {
    right click = put it away; nothing in hand: click = select, drag an object = move it (Shift = height,
    Ctrl = a copy), drag the floor / right or middle button = move the view. The arrows stay (steps on the iso axes). */
 /* the top of the frontmost visible box under the pointer (bx, by: base px), else the plane z0; skip = being moved */
-float surface_at(float bx, float by, float z0, int skip, float* x, float* y) {
+float surface_at(float bx, float by, float z0, int skip, float* x, float* y, float ceil = 1e30f) {
     for (size_t k = g_order.size(); k-- > 0;) {
         int i = g_order[k];
         const Obj& o = g_objs[i];
         if (i == skip || o.del || not_solid(o)) continue;
         float b[6]; box_of(o, b);
         float top = b[2] + b[5], px, py;
+        if (top > ceil) continue;          /* a wall's top is not a shelf: only tops within the working layer */
         iso_from_screen(g_iso, bx, by, top, &px, &py);
         if (px >= b[0] && px <= b[0] + b[3] && py >= b[1] && py <= b[1] + b[4]) { *x = px; *y = py; return top; }
     }
@@ -2123,38 +2164,55 @@ float surface_at(float bx, float by, float z0, int skip, float* x, float* y) {
 }
 /* the floor of the working layer (the ground with all layers shown) */
 float layer_floor() { return g_allLayers ? g_base : g_base + g_layer * g_layerH; }
-/* the tile in hand with its box's middle near iso x, y, bottom from z: Krok "Sprajt" = in the grid of the nearest
-   box of the same size (walls 1 x 6 at X 47 line up with each other), a step of its size but at least GRID;
-   a fixed step = a grid of that step from 0 */
-bool g_snap = true;                     /* Studio PC "Przyciagaj": off = the mouse puts the tile where it points */
+/* Krok "Sprajt": the edge magnet - a side of the tile in hand sticks to a side of a nearby box (end to end, or in
+   its line) when within SNAP units, else it follows the pointer in steps of 1 (FT walls are 1, 3, 6... long: a grid
+   of one size cannot fill their gaps); a fixed step = a grid of that step from 0; "Przyciagaj" off = no snapping */
+const float SNAP = 3;
+bool g_snap = true;                     /* Studio PC "Przyciagaj" */
+float magnet(int a, float raw, const float me[6]) {
+    float size = me[a + 3], best = SNAP, got = std::round(raw);
+    int o2 = 1 - a;                      /* the other axis: only boxes beside the tile, not far along it */
+    for (int i : g_order) {
+        const Obj& o = g_objs[i];
+        if (o.del || not_solid(o)) continue;
+        float c[6]; box_of(o, c);
+        if (c[o2] > me[o2] + me[o2 + 3] + SNAP || c[o2] + c[o2 + 3] < me[o2] - SNAP) continue;
+        if (c[a] > raw + size + 12 || c[a] + c[a + 3] < raw - 12) continue;
+        if (c[2] > me[2] + me[5] || c[2] + c[5] < me[2] - 1) continue;   /* another height: not a neighbour */
+        float cand[4] = { c[a], c[a] + c[a + 3] - size, c[a] + c[a + 3], c[a] - size };
+        for (float v : cand) if (std::fabs(v - raw) < best) { best = std::fabs(v - raw); got = v; }
+    }
+    return got;
+}
 void ghost_place(float x, float y, float z) {
     const Spr& s = g_imgs[g_gh.img].spr[g_gh.spr];
-    float qx, qy, ox = 0, oy = 0;
-    if (!g_snap) qx = qy = 0.01f;
+    float b[6] = { x - s.sx * 0.5f, y - s.sy * 0.5f, z, s.sx, s.sy, s.sz };
+    if (!g_snap) { b[0] = std::round(b[0] * 100) / 100; b[1] = std::round(b[1] * 100) / 100; }
     else if (g_step == S_SPRITE) {
-        qx = std::max(GRID, s.sx); qy = std::max(GRID, s.sy);
-        float best = (qx + qy) * 4;     /* only neighbours near the pointer */
-        best *= best;
-        for (const Obj& o : g_objs) {
-            if (o.del || not_solid(o)) continue;
-            const Spr& t = spr_of(o);
-            if (std::fabs(t.sx - s.sx) > 0.01f || std::fabs(t.sy - s.sy) > 0.01f) continue;
-            float b[6]; box_of(o, b);
-            float dx = b[0] + b[3] * 0.5f - x, dy = b[1] + b[4] * 0.5f - y, d = dx * dx + dy * dy;
-            if (d < best) { best = d; ox = b[0]; oy = b[1]; }
+        float rx = b[0], ry = b[1];
+        b[0] = magnet(0, rx, b);
+        b[1] = magnet(1, ry, b);
+        if (!g_gravity && !g_zManual) { /* the bottom to a neighbour's bottom (walls on a floor 1 high stand at 1) */
+            float best = 2.01f, got = b[2];
+            for (int i : g_order) {
+                const Obj& o = g_objs[i];
+                if (o.del || not_solid(o)) continue;
+                float c[6]; box_of(o, c);
+                if (c[0] > b[0] + b[3] + SNAP || c[0] + c[3] < b[0] - SNAP || c[1] > b[1] + b[4] + SNAP || c[1] + c[4] < b[1] - SNAP) continue;
+                float d = std::fabs(c[2] - b[2]);
+                if (d < best) { best = d; got = c[2]; }
+            }
+            b[2] = got;
         }
-    } else qx = qy = g_stepVal;
-    float b[6];
-    b[0] = ox + std::round((x - s.sx * 0.5f - ox) / qx) * qx; b[1] = oy + std::round((y - s.sy * 0.5f - oy) / qy) * qy;
-    b[3] = s.sx; b[4] = s.sy; b[5] = s.sz; b[2] = z;
-    if (g_gravity) b[2] = rest_z(b, -1, std::max(CLIMB, s.sz));
+    } else { b[0] = std::round(b[0] / g_stepVal) * g_stepVal; b[1] = std::round(b[1] / g_stepVal) * g_stepVal; }
+    if (g_gravity) b[2] = rest_z(b, -1, CLIMB);   /* a little step up, not onto a wall it overlaps (that is a collision) */
     g_gh.x = std::round((b[0] - s.dx) * 100) / 100; g_gh.y = std::round((b[1] - s.dy) * 100) / 100;
     g_gh.z = std::round((b[2] - s.z) * 100) / 100;
 }
 void ghost_follow(const Cam& c, ImVec2 m) {
     float bx = (m.x - c.org.x) / c.zoom, by = (m.y - c.org.y) / c.zoom, x, y;
     if (g_gravity) {
-        float z = surface_at(bx, by, layer_floor(), -1, &x, &y);
+        float z = surface_at(bx, by, layer_floor(), -1, &x, &y, layer_floor() + g_layerH * 0.75f);
         ghost_place(x, y, z);
         if (g_pcLift != 0) { g_gh.z = std::round((g_gh.z + g_pcLift) * 100) / 100; }
     } else {
@@ -2236,9 +2294,118 @@ void box_draw(ImDrawList* dl, const Cam& c) {
     ImVec2 p = P(c, b[0] + b[3], b[1] + b[4], b[2] + b[5]);
     dl->AddText(ImVec2(p.x + 8, p.y - 8), IM_COL32(230, 200, 255, 255), t);
 }
+/* the side of an FT tile from its name: _ne, _nw, _se, _sw ("" = none) */
+std::string side_of(const std::string& name) {
+    std::string l = lower(name);
+    size_t u = l.find_last_of('_');
+    std::string d = u == std::string::npos ? "" : l.substr(u + 1);
+    return d == "ne" || d == "nw" || d == "se" || d == "sw" ? d : "";
+}
+/* "Rysuj sciane": with a wall piece in hand, a drag along one iso axis fills the line with pieces of the same family
+   (the name without _<number>_<side>): the side from the direction (along X _SE, along Y _SW; F = the back: _NW / _NE),
+   the longest pieces first, then the shorter ones (FT: 6, 4, 2, 1); the number of the piece in hand where it exists */
+bool g_wallOn, g_wallBack;
+float g_wallA[3];                       /* the start: the corner of the box in hand when the button went down */
+struct WallPiece { int img, spr; float bx, by, bz; bool hit; };
+std::vector<WallPiece> g_wall;
+float g_wallLeft;                        /* what no piece could fill */
+void name_parts(const std::string& name, std::string* stem, std::string* num, std::string* side) {
+    std::string l = lower(name);
+    size_t sl = l.find_last_of('/');
+    std::string base = sl == std::string::npos ? l : l.substr(sl + 1);
+    *side = side_of(base); *num = ""; *stem = base;
+    if (side->empty()) return;
+    size_t u2 = base.find_last_of('_');
+    size_t u1 = base.find_last_of('_', u2 - 1);
+    if (u1 != std::string::npos && base.find_first_not_of("0123456789", u1 + 1) == u2) { *num = base.substr(u1 + 1, u2 - u1 - 1); *stem = base.substr(0, u1); }
+    else *stem = base.substr(0, u2);
+}
+void wall_update(float ex, float ey) {
+    g_wall.clear(); g_wallLeft = 0;
+    if (!g_gh.on) return;
+    const Spr& h = g_imgs[g_gh.img].spr[g_gh.spr];
+    std::string stem, num, side;
+    name_parts(h.name, &stem, &num, &side);
+    float dx = ex - g_wallA[0], dy = ey - g_wallA[1];
+    int a = std::fabs(dx) >= std::fabs(dy) ? 0 : 1;
+    float d = a == 0 ? dx : dy, len = std::max(1.0f, std::round(std::fabs(d)));
+    bool front = side == "sw" || side == "se";
+    if (g_wallBack) front = !front;
+    std::string want = a == 1 ? (front ? "sw" : "ne") : (front ? "se" : "nw");
+    float thick = std::min(h.sx, h.sy);
+    /* the pieces by length: the same family, side, thickness and height; the number in hand first */
+    std::map<float, std::pair<int, int>> byLen;
+    std::map<float, bool> sameNum;
+    int c = category_of(h.name);
+    if (c < 0) return;
+    load_category(c);
+    const Cat& k = g_cats[c];
+    for (int i = k.img0; i >= 0 && i < k.img0 + k.nimg; i++)
+        for (size_t j = 0; j < g_imgs[i].spr.size(); j++) {
+            const Spr& t = g_imgs[i].spr[j];
+            std::string ts, tn, tside;
+            name_parts(t.name, &ts, &tn, &tside);
+            if (ts != stem || tside != want || std::fabs(t.sz - h.sz) > 0.01f) continue;
+            float across = a == 0 ? t.sy : t.sx, along = a == 0 ? t.sx : t.sy;
+            if (std::fabs(across - thick) > 0.01f || along < 0.5f || along < across - 0.01f) continue;
+            float key = std::round(along * 100) / 100;
+            bool sn = tn == num;
+            if (!byLen.count(key) || (sn && !sameNum[key])) { byLen[key] = { i, (int)j }; sameNum[key] = sn; }
+        }
+    if (byLen.empty()) { g_status = "nie ma kawałków ściany \"" + stem + "_" + want + "\" w tej kategorii"; return; }
+    float start = d >= 0 ? g_wallA[a] : g_wallA[a] - len, at = 0;
+    while (at < len - 0.01f) {
+        auto it = byLen.upper_bound(len - at + 0.01f);
+        if (it == byLen.begin()) break;
+        --it;
+        const Spr& t = g_imgs[it->second.first].spr[it->second.second];
+        WallPiece w{ it->second.first, it->second.second, 0, 0, g_wallA[2], false };
+        if (a == 0) { w.bx = start + at; w.by = g_wallA[1]; } else { w.bx = g_wallA[0]; w.by = start + at; }
+        float b[6] = { w.bx, w.by, w.bz, t.sx, t.sy, t.sz };
+        w.hit = collides(b) >= 0;
+        g_wall.push_back(w);
+        at += it->first;
+    }
+    g_wallLeft = len - at;
+    int hits = 0; for (auto& w : g_wall) hits += w.hit;
+    char t[160];
+    snprintf(t, sizeof t, "ściana %g wzdłuż %s (%s): %d kawałków%s%s", len, a == 0 ? "X" : "Y", want.c_str(), (int)g_wall.size(),
+             hits ? ", czerwone kolidują (pominę)" : "", g_wallLeft > 0.01f ? ", reszty nie ma czym domknąć" : "");
+    g_status = t;
+}
+void wall_put() {
+    int put = 0, grp = ++g_groupSeq;
+    for (const WallPiece& w : g_wall) {
+        if (w.hit) continue;
+        const Spr& t = g_imgs[w.img].spr[w.spr];
+        Obj o; o.img = w.img; o.spr = w.spr;
+        o.x = std::round((w.bx - t.dx) * 100) / 100; o.y = std::round((w.by - t.dy) * 100) / 100; o.z = std::round((w.bz - t.z) * 100) / 100;
+        tile_script(o);
+        g_objs.push_back(o);
+        int i = (int)g_objs.size() - 1;
+        put_in_sorter(i, false);
+        Undo u{ i, o.x, o.y, o.z, U_ADD }; u.group = grp;
+        g_undo.push_back(u);
+        put++;
+    }
+    if (put) g_dirty = true;
+    char t[96]; snprintf(t, sizeof t, "ściana: postawiono %d kawałków (Cofnij zdejmie całą)", put);
+    g_status = t;
+    mlog("   sciana: %d kawalkow, %d pominietych", put, (int)g_wall.size() - put);
+    g_wall.clear();
+}
+void wall_draw(ImDrawList* dl, const Cam& c) {
+    for (const WallPiece& w : g_wall) {
+        const Spr& t = g_imgs[w.img].spr[w.spr];
+        Obj o; o.img = w.img; o.spr = w.spr; o.x = w.bx - t.dx; o.y = w.by - t.dy; o.z = w.bz - t.z;
+        draw_sprite(dl, c, o, w.hit ? IM_COL32(255, 120, 120, 150) : IM_COL32(255, 255, 255, 170));
+        float b[6] = { w.bx, w.by, w.bz, t.sx, t.sy, t.sz };
+        draw_box(dl, c, b, w.hit ? IM_COL32(255, 60, 60, 255) : IM_COL32(80, 255, 120, 220), false, 1.5f);
+    }
+}
 void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
     ImGuiIO& io = ImGui::GetIO();
-    enum { M_NONE, M_DOWN, M_RECT, M_MOVE, M_LIFT, M_PAN };
+    enum { M_NONE, M_DOWN, M_RECT, M_MOVE, M_LIFT, M_PAN, M_WALL };
     static int mode = M_NONE, grp;
     static ImVec2 down;
     static float ox, oy, oz, sx0, sy0, plane;
@@ -2260,7 +2427,12 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             if (g_sel >= 0) box_of(g_objs[g_sel], sb);
             k = g_sel >= 0 && in_box_outline(c, sb, down) ? g_sel : pick(c, down);
         }
-        if (g_gh.on && !g_startMode && !g_hereMode) {
+        if (g_gh.on && g_wallOn && !g_startMode && !g_hereMode) {
+            float b[6]; ghost_box(b);             /* the ghost is where the button went down (it does not follow in M_DOWN) */
+            g_wallA[0] = b[0]; g_wallA[1] = b[1]; g_wallA[2] = b[2];
+            g_rect.on = g_rectArm = false;
+            mode = M_WALL;
+        } else if (g_gh.on && !g_startMode && !g_hereMode) {
             if (g_rectArm || !g_rect.on) { ghost_follow(c, down); if (!g_rect.on) rect_toggle(); }   /* the corner where the button went down */
             g_rectArm = false;
             mode = M_RECT;
@@ -2287,7 +2459,11 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             mode = io.KeyShift ? M_LIFT : M_MOVE;
         } else mode = M_PAN;
     }
-    if (mode == M_RECT && io.MouseDown[0]) {}    /* the ghost follows above: the rectangle spans to it */
+    if (mode == M_WALL && io.MouseDown[0]) {
+        float ex, ey;
+        iso_from_screen(g_iso, (io.MousePos.x - c.org.x) / c.zoom, (io.MousePos.y - c.org.y) / c.zoom, g_wallA[2], &ex, &ey);
+        wall_update(ex, ey);
+    }
     if ((mode == M_MOVE || mode == M_LIFT) && io.MouseDown[0] && g_sel >= 0) {
         Obj& o = g_objs[g_sel];
         auto snap = [](float v, float q) { if (!g_snap) q = 0.01f; return std::round(v / q) * q; };   /* from where it was taken: keeps its line */
@@ -2296,8 +2472,13 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             iso_from_screen(g_iso, (io.MousePos.x - c.org.x) / c.zoom, (io.MousePos.y - c.org.y) / c.zoom, plane, &x, &y);
             float tx = ox + snap(x - sx0, step_of(0)), ty = oy + snap(y - sy0, step_of(1));
             bool moved = false;
-            if (std::fabs(tx - o.x) > 0.001f) moved |= try_move(g_sel, 0, tx - o.x) != 0;
-            if (std::fabs(ty - g_objs[g_sel].y) > 0.001f) moved |= try_move(g_sel, 1, ty - g_objs[g_sel].y) != 0;
+            for (int ax = 0; ax < 2; ax++) {
+                float want = (ax == 0 ? tx : ty) - (ax == 0 ? g_objs[g_sel].x : g_objs[g_sel].y);
+                if (std::fabs(want) <= 0.001f) continue;
+                float got = try_move(g_sel, ax, want);
+                moved |= got != 0;
+                if (std::fabs(got) < std::fabs(want) - 0.001f) moved |= hop_sel(ax, want - got);   /* onto it / down */
+            }
             if (moved) fall_sel();
         } else {
             float x0, y0, x1, y1;
@@ -2329,6 +2510,7 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             else if (g_naviAgent > 0) way_tap(bx, by);
             else { select(pick(c, down)); g_status.clear(); g_selChanged = g_hierScroll = true; }
         } else if (mode == M_RECT) { if (g_gh.on && g_rect.on) ghost_put(); }
+        else if (mode == M_WALL) wall_put();
         else if (mode == M_MOVE || mode == M_LIFT) {
             if (g_sel >= 0) {
                 settle_sel();
@@ -2365,6 +2547,22 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
     if (inside && ImGui::IsMouseDragging(2, 0)) { g_panX -= io.MouseDelta.x / g_zoom; g_panY -= io.MouseDelta.y / g_zoom; }
 }
 
+/* what stopped the last move or put: red; one the editor does not show (a hidden layer, Przekroj) says so */
+void blocker_draw(ImDrawList* dl, const Cam& c) {
+    const Obj& o = g_objs[g_blocker];
+    float k[6]; box_of(o, k);
+    bool unseen = hidden(o);
+    draw_box(dl, c, k, IM_COL32(255, 40, 40, unseen ? 45 : 90), true, 0);
+    draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, unseen ? 1.5f : 2.5f);
+    if (unseen) {
+        char t[160];
+        snprintf(t, sizeof t, "schowany (warstwa %d): %s", layer_of(o), short_name(o).c_str());
+        ImVec2 p = P(c, k[0] + k[3], k[1], k[2]);
+        ImVec2 ts = ImGui::CalcTextSize(t);
+        dl->AddRectFilled(ImVec2(p.x + 6, p.y - 2), ImVec2(p.x + ts.x + 14, p.y + ts.y + 2), IM_COL32(60, 0, 0, 220), 3);
+        dl->AddText(ImVec2(p.x + 10, p.y), IM_COL32(255, 150, 150, 255), t);
+    }
+}
 void canvas(ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 a = ImGui::GetCursorScreenPos(), z(a.x + size.x, a.y + size.y);
@@ -2459,6 +2657,18 @@ void canvas(ImVec2 size) {
     const float margin = 160;               /* base px: pictures stick out of their boxes */
     float minX = (a.x - c.org.x) / c.zoom - margin, minY = (a.y - c.org.y) / c.zoom - margin;
     float maxX = (z.x - c.org.x) / c.zoom + margin, maxY = (z.y - c.org.y) / c.zoom + margin;
+    if (g_pc && g_view != V_BOXES) {        /* Studio PC: a faint grid of the working floor (every GRID), under everything */
+        float zf = work_z(), ix[4], iy[4];
+        float sx[4] = { minX, maxX, minX, maxX }, sy[4] = { minY, minY, maxY, maxY };
+        for (int k = 0; k < 4; k++) iso_from_screen(g_iso, sx[k], sy[k], zf, &ix[k], &iy[k]);
+        float x0 = std::floor(*std::min_element(ix, ix + 4) / GRID) * GRID, x1 = *std::max_element(ix, ix + 4);
+        float y0 = std::floor(*std::min_element(iy, iy + 4) / GRID) * GRID, y1 = *std::max_element(iy, iy + 4);
+        if ((x1 - x0) / GRID < 400 && (y1 - y0) / GRID < 400) {
+            ImU32 col = IM_COL32(255, 255, 255, 22);
+            for (float x = x0; x <= x1; x += GRID) dl->AddLine(P(c, x, y0, zf), P(c, x, y1, zf), col);
+            for (float y = y0; y <= y1; y += GRID) dl->AddLine(P(c, x0, y, zf), P(c, x1, y, zf), col);
+        }
+    }
     Uint64 t0 = SDL_GetPerformanceCounter();
     int n = iso_sort(g_iso, minX, minY, maxX, maxY);
     double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
@@ -2579,9 +2789,7 @@ void canvas(ImVec2 size) {
         bool blocked = ImGui::GetTime() < g_blockedUntil || (g_freeMove && collides(b, g_sel) >= 0);
         draw_box(dl, c, b, blocked ? IM_COL32(255, 60, 60, 255) : IM_COL32(255, 170, 30, 255), false, 2.5f);
         if (g_blocker >= 0 && g_blocker < (int)g_objs.size()) {        /* what stopped it, until the next move */
-            float k[6]; box_of(g_objs[g_blocker], k);
-            draw_box(dl, c, k, IM_COL32(255, 40, 40, 90), true, 0);
-            draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, 2.5f);
+            blocker_draw(dl, c);
         }
     }
     /* the plumb line: from the middle of the bottom straight down to the first top under it (or the ground), with
@@ -2609,7 +2817,7 @@ void canvas(ImVec2 size) {
     };
     if (g_sel >= 0 && !g_gh.on) { float b[6]; box_of(g_objs[g_sel], b); plumb(b, g_sel, IM_COL32(255, 200, 60, 255)); }
     if (g_gh.on) { float b[6]; ghost_box(b); plumb(b, -1, IM_COL32(120, 230, 255, 255)); }
-    if (g_pc) box_draw(dl, c);
+    if (g_pc) { box_draw(dl, c); wall_draw(dl, c); }
     rect_cells();
     if (g_gh.on && g_rect.on) {             /* the rectangle: each cell like the tile in hand */
         for (const RectCell& rc : g_cells) {
@@ -2628,9 +2836,7 @@ void canvas(ImVec2 size) {
         bool hit = collides(b) >= 0;
         draw_box(dl, c, b, hit ? IM_COL32(255, 60, 60, 255) : IM_COL32(80, 255, 120, 255), false, 2.5f);
         if (g_blocker >= 0 && g_blocker < (int)g_objs.size() && ImGui::GetTime() < g_blockedUntil + 1.5) {
-            float k[6]; box_of(g_objs[g_blocker], k);
-            draw_box(dl, c, k, IM_COL32(255, 40, 40, 90), true, 0);
-            draw_box(dl, c, k, IM_COL32(255, 40, 40, 255), false, 2.5f);
+            blocker_draw(dl, c);
         }
     }
     /* the compass: which D-pad arrow moves along which map axis */
@@ -3250,6 +3456,51 @@ int g_selSeen = -2;
 char g_hierFind[64];
 bool g_hierNamed;
 
+void palette_show(const Obj& o);
+/* "Wersja": the tiles of the same category with the same box (size and offsets) and the same side (_SW, _SE...):
+   swapping one for another changes only the picture, so a wall does not move and collisions stay the same */
+std::vector<std::pair<int, int>> versions_of(const Spr& s) {
+    std::vector<std::pair<int, int>> v;
+    int c = category_of(s.name);
+    if (c < 0) return v;
+    load_category(c);
+    const Cat& k = g_cats[c];
+    std::string side = side_of(s.name);
+    auto same = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    for (int i = k.img0; i >= 0 && i < k.img0 + k.nimg; i++)
+        for (size_t j = 0; j < g_imgs[i].spr.size(); j++) {
+            const Spr& t = g_imgs[i].spr[j];
+            if (same(t.sx, s.sx) && same(t.sy, s.sy) && same(t.sz, s.sz) && same(t.dx, s.dx) && same(t.dy, s.dy) &&
+                same(t.z, s.z) && side_of(t.name) == side && !t.zone) v.push_back({ i, (int)j });
+        }
+    std::sort(v.begin(), v.end(), [](const std::pair<int, int>& a, const std::pair<int, int>& b) {
+        return lower(g_imgs[a.first].spr[a.second].name) < lower(g_imgs[b.first].spr[b.second].name); });
+    return v;
+}
+/* the selected tile (or the one in hand) by d versions on; the status says which of how many */
+void version_step(int d) {
+    bool hand = g_gh.on;
+    if (!hand && (g_sel < 0 || is_zone(g_objs[g_sel]))) return;
+    const Spr& cur = hand ? g_imgs[g_gh.img].spr[g_gh.spr] : spr_of(g_objs[g_sel]);
+    std::string name = lower(cur.name);
+    auto v = versions_of(cur);
+    if (v.size() < 2) { g_status = "ten kafel nie ma innych wersji o tym samym pudle"; return; }
+    int at = 0;
+    for (size_t i = 0; i < v.size(); i++) if (lower(g_imgs[v[i].first].spr[v[i].second].name) == name) at = (int)i;
+    at = (at + d + (int)v.size()) % (int)v.size();
+    if (hand) { g_gh.img = v[at].first; g_gh.spr = v[at].second; }
+    else {
+        Obj& o = g_objs[g_sel];
+        Undo u{ g_sel, o.x, o.y, o.z, U_TILE }; u.img = o.img; u.spr = o.spr;
+        g_undo.push_back(u);
+        o.img = v[at].first; o.spr = v[at].second;
+        g_dirty = true;
+        palette_show(o);
+    }
+    const std::string& n = g_imgs[v[at].first].spr[v[at].second].name;
+    char t[48]; snprintf(t, sizeof t, "wersja %d z %d: ", at + 1, (int)v.size());
+    g_status = t + n.substr(n.find_last_of('/') + 1);
+}
 /* the palette opens the object's category and lights its tile (as Unity's "ping" in the Project window) */
 void palette_show(const Obj& o) {
     if (is_zone(o)) { g_palFocus.clear(); return; }
@@ -3315,7 +3566,13 @@ void pc_keys() {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) delete_sel();
     if (ImGui::IsKeyPressed(ImGuiKey_Q, false) && g_sel >= 0 && !g_gh.on) take_same();
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) version_step(-1);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) version_step(1);
     if (ImGui::IsKeyPressed(ImGuiKey_F, false) && g_sel >= 0) center_on(g_sel);
+    if (ImGui::IsKeyPressed(ImGuiKey_F, false) && g_gh.on && g_wallOn) {
+        g_wallBack = !g_wallBack;
+        g_status = g_wallBack ? "ściana: tył (NW / NE)" : "ściana: przód (SE / SW)";
+    }
 }
 /* steps as Cofnij / Ponow count them: a group (a rectangle, a drag) is one */
 int steps_of(const std::vector<Undo>& v) {
@@ -3323,10 +3580,21 @@ int steps_of(const std::vector<Undo>& v) {
     for (size_t i = 0; i < v.size(); i++) if (!v[i].group || i == 0 || v[i - 1].group != v[i].group) n++;
     return n;
 }
+/* a switch: on = green with white text, off = dark grey with dim text (the default blue was nearly the same) */
 bool tog(const char* l, bool on) {
-    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
+    if (on) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.26f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.64f, 0.33f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.42f, 0.20f, 1));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.17f, 0.18f, 0.21f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.28f, 0.33f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.32f, 0.34f, 0.40f, 1));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.62f, 0.64f, 0.68f, 1));
+    }
     bool r = ImGui::Button(l);
-    if (on) ImGui::PopStyleColor();
+    ImGui::PopStyleColor(4);
     return r;
 }
 std::string obj_label(const Obj& o) {
@@ -3337,6 +3605,7 @@ std::string obj_label(const Obj& o) {
 } // namespace
 
 void map_pc_open(const std::string& mapDir, const std::string& appDir) {
+    if (!g_pc) g_layerH = 13;           /* Studio PC: a storey = a wall (12) on a floor plate (1); the field "co" changes it */
     g_pc = true;
     if (g_appDir != appDir || g_cats.empty()) { g_appDir = appDir; read_categories(); }
     choose_project(project_of(mapDir));
@@ -3436,6 +3705,15 @@ void map_pc_tools() {
         if (ImGui::Button("Z +")) ghost_move(2, 1);
         ImGui::SameLine();
         if (ImGui::Button("Odłóż")) { g_gh.on = false; g_status.clear(); }
+        ImGui::SameLine();
+        if (tog(g_wallOn ? "Rysuj ścianę: tak" : "Rysuj ścianę", g_wallOn)) { g_wallOn = !g_wallOn; g_rect.on = g_rectArm = false; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("przeciągnij linię: kawałki tej samej ściany wzdłuż X albo Y; F = druga strona (%s)",
+                                                      g_wallBack ? "tył: NW / NE" : "przód: SE / SW");
+        ImGui::SameLine();
+        if (ImGui::Button("◀##wersjar")) version_step(-1);
+        ImGui::SameLine(0, 2); ImGui::TextUnformatted("Wersja");
+        ImGui::SameLine(0, 2);
+        if (ImGui::Button("▶##wersjar")) version_step(1);
     } else if (g_sel >= 0) {
         const Obj& o = g_objs[g_sel];
         ImGui::TextColored(ImVec4(1, 0.7f, 0.2f, 1), "Zaznaczony:");
@@ -3448,6 +3726,12 @@ void map_pc_tools() {
         if (!is_zone(o) && category_of(spr_of(o).name) >= 0) {
             ImGui::SameLine();
             if (ImGui::Button("Weź taki sam")) take_same();
+            ImGui::SameLine();
+            if (ImGui::Button("◀##wersja")) version_step(-1);
+            ImGui::SameLine(0, 2); ImGui::TextUnformatted("Wersja");
+            ImGui::SameLine(0, 2);
+            if (ImGui::Button("▶##wersja")) version_step(1);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("inna wersja kafla o tym samym pudle i stronie ([ i ])");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("ten sam kafel do ręki (Q); w palecie podświetlony na pomarańczowo");
         }
         if (!o.script.empty() && exists(script_path(o.script))) {
@@ -3487,11 +3771,11 @@ void map_pc_tools() {
     ImGui::SameLine(0, 16);
     ImGui::TextDisabled("Krok");
     ImGui::SameLine(); if (tog("Sprajt", g_step == S_SPRITE)) g_step = S_SPRITE;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("krok = wymiar pudła kafla; mysz układa go w siatce sąsiada tej samej wielkości");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("krok = wymiar pudła (strzałki); mysz: krawędź kafla przykleja się do krawędzi sąsiadów (do 3 jedn.)");
     ImGui::SameLine(0, 2); if (ImGui::Button("−##krok")) { g_step = S_ONE; step_preset(-1); }
     ImGui::SameLine(0, 2);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.5f);
-    if (g_step != S_SPRITE) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.24f, 0.36f, 0.56f, 1));
+    if (g_step != S_SPRITE) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.16f, 0.52f, 0.26f, 1));
     if (ImGui::DragFloat("##krokw", &g_stepVal, 0.05f, 0.1f, 100, "%g")) { g_step = S_ONE; g_stepVal = std::max(0.1f, std::round(g_stepVal * 100) / 100); }
     if (g_step != S_SPRITE) ImGui::PopStyleColor();
     if (ImGui::IsItemActivated()) g_step = S_ONE;
@@ -3505,7 +3789,7 @@ void map_pc_tools() {
     ImGui::SameLine(0, 2); if (tog("Przesuw swobodny", g_freeMove)) g_freeMove = !g_freeMove;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("przez sąsiadów; puszczony w kolizji wraca na miejsce");
     ImGui::SameLine(0, 16); if (tog("Przekrój", g_cut)) g_cut = !g_cut;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("chowa to, co zaczyna się wyżej niż %g nad wysokością pracy (dachy, piętra)", g_cutH);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("chowa to, co zaczyna się wyżej niż %g nad podłogą wybranej warstwy (Wszystkie: nad gruntem) - dachy, piętra", g_cutH);
     ImGui::SameLine(0, 2); if (tog("Niewidzialne", g_showInvisible)) { g_showInvisible = !g_showInvisible; select(-1); }
     char nt[48];
     if (g_naviAgent) snprintf(nt, sizeof nt, "Chodzenie: postać %d###chodz", g_naviAgent); else snprintf(nt, sizeof nt, "Chodzenie###chodz");
@@ -3520,7 +3804,8 @@ void map_pc_tools() {
     auto setLayer = [](int l) {
         g_allLayers = false; g_layer = std::max(0, l);
         if (g_sel >= 0 && hidden_by_layer(g_objs[g_sel])) select(-1);
-        if (g_gh.on && !g_gravity) {        /* the tile in hand goes to the layer's floor */
+        if (g_gh.on) {                      /* the tile in hand goes to the layer's floor (then the mouse moves it on it) */
+            g_pcLift = 0; g_zManual = false;
             float b[6]; ghost_box(b);
             g_gh.z = std::round((g_gh.z + layer_floor() - b[2]) * 100) / 100;
         }
@@ -3558,17 +3843,19 @@ void map_pc_hierarchy() {
     ImGui::Checkbox("tylko nazwane / ze skryptem", &g_hierNamed);
     std::string f = lower(g_hierFind);
     std::vector<int> rows;
-    int hid = 0, all = 0;
+    int hid = 0, all = 0, byLayer = 0;
     for (size_t i = 0; i < g_objs.size(); i++) {
         const Obj& o = g_objs[i];
         if (o.del) continue;
         all++;
+        if (!o.hide && hidden_by_layer(o) && (int)i != g_sel) { byLayer++; continue; }   /* not seen in the scene: not to be picked here */
         if (o.hide) hid++;
         if (g_hierNamed && o.script.empty() && prop_of(o, "nazwa").empty() && !is_zone(o)) continue;
         if (!f.empty() && lower(obj_label(o) + " " + o.script).find(f) == std::string::npos) continue;
         rows.push_back((int)i);
     }
     ImGui::TextDisabled("%d z %d obiektów", (int)rows.size(), all);
+    if (byLayer) { ImGui::SameLine(); ImGui::TextDisabled("(warstwy schowały %d)", byLayer); }
     if (hid) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1, 0.75f, 0.3f, 1), "ukryte: %d", hid);

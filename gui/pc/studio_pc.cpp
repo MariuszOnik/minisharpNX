@@ -432,6 +432,39 @@ void panel_title(const char* t) {
     ImGui::Separator();
 }
 
+/* "+ Nowa scena": mapy/<nazwa>/mapa.json (empty, "Grunt": 0 = a ground to stand on) and iso.json with the start
+   scene's iso world (Kafel, Proporcja, Kat, JednostkaZ) - the same look; the scene's tiles are added when saved */
+char g_newScene[48];
+bool g_newSceneOn;
+std::string iso_num(const std::string& js, const char* key, const char* def) {
+    size_t k = js.find(std::string("\"") + key + "\"");
+    if (k == std::string::npos) return def;
+    size_t c = js.find(':', k);
+    if (c == std::string::npos) return def;
+    size_t a = js.find_first_not_of(" \t\r\n", c + 1), b = js.find_first_of(",}", a);
+    std::string v = a == std::string::npos ? "" : js.substr(a, b - a);
+    return v.empty() ? def : v;
+}
+bool new_scene(const std::string& name, std::string* why) {
+    for (char ch : name)
+        if (!(isalnum((unsigned char)ch) || ch == '_' || ch == '-')) { *why = "nazwa: litery bez polskich znaków, cyfry, _ i -"; return false; }
+    if (name.empty()) { *why = "wpisz nazwę"; return false; }
+    std::string dir = g_projDir + "/mapy/" + name;
+    if (is_dir(dir)) { *why = "taka scena już jest"; return false; }
+    bool ok;
+    std::string iso = g_startScene.empty() ? std::string() : read_file(g_projDir + "/mapy/" + g_startScene + "/iso.json", &ok);
+    MKDIR((g_projDir + "/mapy").c_str());
+    MKDIR(dir.c_str());
+    std::string isoNew = "{\"Kafel\":" + iso_num(iso, "Kafel", "6") + ",\"Proporcja\":" + iso_num(iso, "Proporcja", "0.5") +
+                         ",\"Kat\":" + iso_num(iso, "Kat", "45") + ",\"JednostkaZ\":" + iso_num(iso, "JednostkaZ", "7") + ",\"Obrazy\":[]}";
+    if (!write_file(dir + "/iso.json", isoNew) || !write_file(dir + "/mapa.json", "{\"Katalog\":\"iso.json\",\"Grunt\":0,\"Obiekty\":[]}")) {
+        *why = "nie umiem zapisać w " + dir; return false;
+    }
+    g_scenes.push_back(name);
+    std::sort(g_scenes.begin(), g_scenes.end());
+    out_write(("nowa scena: " + dir + "\n").c_str());
+    return true;
+}
 void hierarchy_ui() {
     panel_title("Hierarchia");
     ImGuiTreeNodeFlags pf = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -454,6 +487,21 @@ void hierarchy_ui() {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(open ? "otwarta w panelu Scena" : "klik = otwórz w panelu Scena");
         }
         if (g_scenes.empty()) ImGui::TextDisabled("brak scen");
+        static std::string why;
+        if (!g_newSceneOn) {
+            if (ImGui::SmallButton("+ Nowa scena") && !running()) { g_newSceneOn = true; g_newScene[0] = 0; why.clear(); ImGui::SetKeyboardFocusHere(1); }
+        } else {
+            ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);
+            bool enter = ImGui::InputTextWithHint("##nowascena", "nazwa sceny", g_newScene, sizeof g_newScene, ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Utwórz") || enter) {
+                std::string n = g_newScene;
+                if (new_scene(n, &why)) { g_newSceneOn = false; request(ACT_OPEN_SCENE, nullptr, n); }
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("×")) g_newSceneOn = false;
+            if (!why.empty()) ImGui::TextColored(ImVec4(1, 0.5f, 0.5f, 1), "%s", why.c_str());
+        }
         ImGui::TreePop();
     }
     if (map_pc_loaded()) {
