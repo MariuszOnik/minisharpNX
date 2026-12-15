@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <cstring>
 #include <cstdint>
 #include <cstdarg>
@@ -81,13 +82,15 @@ struct Obj {
     std::vector<std::pair<std::string, std::string>> props;    /* "Wlasciwosci": texts for the script (nazwa, opis, cel...) */
     bool del = false;                   /* deleted (kept for undo; left out when saving) */
     bool hide = false;                  /* hidden in the editor (Studio PC's Hierarchy), not saved; still blocks */
+    std::string grp;                    /* "Grupa": the group it belongs to (Studio PC, like Unity's empty parent), "" none */
 };
-enum UndoKind { U_MOVE, U_ADD, U_DEL, U_PROPS, U_TILE };
+enum UndoKind { U_MOVE, U_ADD, U_DEL, U_PROPS, U_TILE, U_GROUP };
 /* group: undone together (a rectangle); U_PROPS: the script and properties before a change */
 struct Undo {
     int obj; float x, y, z; int kind = U_MOVE; int group = 0;
     int img = -1, spr = -1;             /* U_TILE: the tile before (Wersja) */
     std::string script; std::vector<std::pair<std::string, std::string>> props;
+    std::string grp;                    /* U_GROUP: the group before */
 };
 /* the tile catalogue: categories from kategorie.json; a category's sheets are added to g_imgs when first needed */
 struct Cat { std::string name; int tiles = 0, sheets = 0; bool loaded = false; int img0 = -1, nimg = 0; };
@@ -661,7 +664,7 @@ void load(const std::string& dir) {
     if (const JVal* a = g_root.get("Obiekty"))
         for (size_t k = 0; k < a->a.size(); k++) {
             const JVal& j = a->a[k];
-            Obj o; o.json = (int)k; o.script = j.str("Skrypt");
+            Obj o; o.json = (int)k; o.script = j.str("Skrypt"); o.grp = j.str("Grupa");
             if (const JVal* w = j.get("Wlasciwosci")) if (w->t == 4)
                 for (auto& q : w->o) if (q.second.t == 2) o.props.push_back({ q.first, q.second.s });
             std::string file = j.str("Obraz"), tile = j.str("Kafel");
@@ -921,6 +924,8 @@ void save() {
             JVal pb; pb.t = 4; set_num(pb, "X", zs.sx); set_num(pb, "Y", zs.sy); set_num(pb, "Z", zs.sz);
             jset(j, "Pudlo", pb);
         }
+        if (!o.grp.empty()) jset(j, "Grupa", jstr(o.grp));
+        else for (size_t q = 0; q < j.o.size(); q++) if (j.o[q].first == "Grupa") { j.o.erase(j.o.begin() + q); break; }
         if (!o.script.empty()) jset(j, "Skrypt", jstr(o.script));
         else for (size_t q = 0; q < j.o.size(); q++) if (j.o[q].first == "Skrypt") { j.o.erase(j.o.begin() + q); break; }
         if (!o.props.empty()) {
@@ -1321,6 +1326,71 @@ bool hop_sel(int axis, float d) {
 void remove_obj(int i);
 /* ---------- many selected (Studio PC): g_sel + g_multi ---------- */
 /* Shift + klik: in or out of the selection (the first one becomes the main one: Inspector, palette) */
+/* ---------- groups (Studio PC): a name shared by objects ("Grupa" in mapa.json), like an empty parent in Unity;
+   Rysuj sciane and the rectangle make one each, Grupuj / Rozgrupuj by hand; the game does not read it ---------- */
+/* the next free "base N"; taken = names given out but not on any object yet */
+std::string group_new_name(const std::string& base, const std::set<std::string>* taken = nullptr) {
+    int top = 0;
+    auto see = [&](const std::string& g) {
+        if (g.compare(0, base.size() + 1, base + " ") == 0) top = std::max(top, atoi(g.c_str() + base.size() + 1));
+    };
+    for (const Obj& o : g_objs) if (!o.del) see(o.grp);
+    if (taken) for (const std::string& g : *taken) see(g);
+    return base + " " + std::to_string(top + 1);
+}
+/* the name of a new group by what is in it: all of one tag -> "Podloga 3", "Sciana 2"; else "Grupa N" */
+std::string group_base(const std::vector<int>& mem) {
+    int t = -2;
+    for (int m : mem) {
+        const Obj& o = g_objs[m];
+        int k = is_zone(o) ? TAG_N : tag_of(spr_of(o));
+        if (t == -2) t = k; else if (t != k) return "Grupa";
+    }
+    return t == TAG_FLOOR ? "Podłoga" : t == TAG_WALL ? "Ściana" : t == TAG_ROOF ? "Dach" : t == TAG_STAIRS ? "Schody" : t == TAG_N ? "Strefy" : "Grupa";
+}
+void group_set(const std::vector<int>& mem, const std::string& name) {
+    int ug = ++g_groupSeq;
+    for (int m : mem) {
+        Obj& o = g_objs[m];
+        if (o.grp == name) continue;
+        Undo u{ m, o.x, o.y, o.z, U_GROUP }; u.grp = o.grp; u.group = ug;
+        g_undo.push_back(u);
+        o.grp = name;
+        g_dirty = true;
+    }
+}
+std::vector<int> group_members(const std::string& name) {
+    std::vector<int> v;
+    if (name.empty()) return v;
+    for (size_t i = 0; i < g_objs.size(); i++) if (!g_objs[i].del && g_objs[i].grp == name) v.push_back((int)i);
+    return v;
+}
+std::set<std::string> g_groupOpen;      /* the Hierarchy's opened groups */
+bool g_groupScroll;                     /* scroll the Hierarchy to the selected group's line */
+/* the whole group selected (add = to what is selected already) */
+void group_select(const std::string& name, bool add) {
+    std::vector<int> mem = group_members(name);
+    if (!add) select(-1);
+    for (int m : mem) {
+        if (is_selected(m) || hidden_by_layer(g_objs[m])) continue;
+        if (g_sel < 0) select(m); else { g_multi.push_back(m); put_in_sorter(m, true); }
+    }
+    char t[160]; snprintf(t, sizeof t, "grupa %s: %d obiektów", name.c_str(), (int)mem.size());
+    g_status = t; g_selChanged = true;
+}
+void group_make() {
+    std::vector<int> mem = sel_all();
+    if (mem.empty()) return;
+    std::string n = group_new_name(group_base(mem));
+    group_set(mem, n);
+    g_groupOpen.insert(n);
+    g_status = "nowa grupa: " + n + " (Cofnij ją zdejmie)";
+}
+void group_break() {
+    std::vector<int> mem = sel_all();
+    group_set(mem, "");
+    g_status = "wyjęte z grup";
+}
 void multi_toggle(int i) {
     if (i < 0) return;
     if (g_sel < 0) { select(i); return; }
@@ -1401,8 +1471,22 @@ void multi_delete() {
 /* Ctrl + przeciagnij: copies of all the selected, in the same places; the copies become the selection */
 void multi_copy(int grp) {
     std::vector<int> mem = sel_all(), copies;
+    std::map<std::string, std::string> rename;   /* a whole group copied -> the copies are a new group; a part -> stays in it */
+    for (int m : mem) {
+        const std::string& g = g_objs[m].grp;
+        if (g.empty() || rename.count(g)) continue;
+        bool whole = true;
+        for (int q : group_members(g)) if (!is_selected(q)) { whole = false; break; }
+        if (!whole) { rename[g] = g; continue; }
+        size_t sp = g.find_last_of(' ');
+        std::string base = sp != std::string::npos && sp + 1 < g.size() && isdigit((unsigned char)g[sp + 1]) ? g.substr(0, sp) : g;
+        std::set<std::string> taken;
+        for (auto& p : rename) taken.insert(p.second);
+        rename[g] = group_new_name(base, &taken);
+    }
     for (int m : mem) {
         Obj o = g_objs[m]; o.id = -1;
+        if (!o.grp.empty()) o.grp = rename[o.grp];
         g_objs.push_back(o);
         int n = (int)g_objs.size() - 1;
         put_in_sorter(n, false);
@@ -2058,9 +2142,18 @@ void rect_toggle() {
 void rect_put() {
     rect_cells();
     int put = 0, hit = 0, grp = ++g_groupSeq;
+    std::string gname;                  /* Studio PC: the rectangle is one group ("Podloga 3"), if more than one tile */
+    if (g_pc) {
+        int n = 0; for (const RectCell& c : g_cells) n += !c.hit;
+        if (n > 1) {
+            int t = tag_of(g_imgs[g_gh.img].spr[g_gh.spr]);
+            gname = group_new_name(t == TAG_FLOOR ? "Podłoga" : t == TAG_WALL ? "Ściana" : t == TAG_ROOF ? "Dach" : "Grupa");
+            g_groupOpen.insert(gname);
+        }
+    }
     for (const RectCell& c : g_cells) {
         if (c.hit) { hit++; continue; }
-        Obj o; o.img = c.img; o.spr = c.spr; o.x = c.x; o.y = c.y; o.z = c.z;
+        Obj o; o.img = c.img; o.spr = c.spr; o.x = c.x; o.y = c.y; o.z = c.z; o.grp = gname;
         tile_script(o);
         g_objs.push_back(o);
         int i = (int)g_objs.size() - 1;
@@ -2097,6 +2190,7 @@ void undo_one() {
         o.script = u.script; o.props = u.props;
         g_dirty = true; g_redo.push_back(r); return;
     }
+    if (u.kind == U_GROUP) { r.grp = o.grp; o.grp = u.grp; g_dirty = true; g_redo.push_back(r); return; }
     if (u.kind == U_TILE) {
         r.img = o.img; r.spr = o.spr;
         o.img = u.img; o.spr = u.spr;
@@ -2119,6 +2213,7 @@ void redo_one() {
     else if (r.kind == U_DEL) remove_obj(r.obj);
     else if (r.kind == U_PROPS) { u.script = o.script; u.props = o.props; o.script = r.script; o.props = r.props; }
     else if (r.kind == U_TILE) { u.img = o.img; u.spr = o.spr; o.img = r.img; o.spr = r.spr; }
+    else if (r.kind == U_GROUP) { u.grp = o.grp; o.grp = r.grp; }
     else {
         u.x = o.x; u.y = o.y; u.z = o.z;
         o.x = r.x; o.y = r.y; o.z = r.z;
@@ -2578,10 +2673,12 @@ void wall_update(float ex, float ey) {
 }
 void wall_put() {
     int put = 0, grp = ++g_groupSeq;
+    int n = 0; for (const WallPiece& w : g_wall) n += !w.hit;
+    std::string gname = n > 1 ? group_new_name("Ściana") : "";    /* the wall is one group */
     for (const WallPiece& w : g_wall) {
         if (w.hit) continue;
         const Spr& t = g_imgs[w.img].spr[w.spr];
-        Obj o; o.img = w.img; o.spr = w.spr;
+        Obj o; o.img = w.img; o.spr = w.spr; o.grp = gname;
         o.x = std::round((w.bx - t.dx) * 100) / 100; o.y = std::round((w.by - t.dy) * 100) / 100; o.z = std::round((w.bz - t.z) * 100) / 100;
         tile_script(o);
         g_objs.push_back(o);
@@ -2719,7 +2816,12 @@ void pc_mouse(const Cam& c, ImVec2 a, ImVec2 z, bool hov) {
             } else if (g_gh.on) { ghost_follow(c, down); ghost_put(); }
             else if (g_naviAgent > 0) way_tap(bx, by);
             else if (io.KeyShift) { multi_toggle(pick(c, down)); g_selChanged = g_hierScroll = true; }
-            else { select(-1); select(pick(c, down)); g_status.clear(); g_selChanged = g_hierScroll = true; }
+            else {
+                int k = pick(c, down);
+                if (k >= 0 && !g_objs[k].grp.empty() && io.MouseClickedLastCount[0] >= 2) group_select(g_objs[k].grp, false);
+                else { select(-1); select(k); g_status.clear(); }
+                g_selChanged = g_hierScroll = true;
+            }
         } else if (mode == M_MARQ) {
             g_marqOn = false;                   /* only what is seen: on the floor - the box's middle (X, Y) inside and on
                                                    the working layer; on the screen - the drawn middle inside */
@@ -3395,6 +3497,33 @@ void tag_ui(const std::string& name, float big) {
         g_status = st;
     }
 }
+/* the selected one's group: its name (to change: all members), select it all, take this one out */
+char g_grpEdit[96]; std::string g_grpEditOf;
+void group_ui(const Obj& o, float big, float w2) {
+    if (o.grp.empty()) {
+        if (ImGui::Button("Nowa grupa z zaznaczonych", ImVec2(-1, big))) group_make();
+        return;
+    }
+    if (g_grpEditOf != o.grp) { g_grpEditOf = o.grp; snprintf(g_grpEdit, sizeof g_grpEdit, "%s", o.grp.c_str()); }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImVec4(0.55f, 0.85f, 1, 1), "Grupa");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##grupa", g_grpEdit, sizeof g_grpEdit, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) {
+        std::string n = g_grpEdit;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        if (!n.empty() && n != o.grp) {
+            if (!group_members(n).empty()) g_status = "grupa " + n + " już jest: wybierz inną nazwę";
+            else { std::string old = o.grp; group_set(group_members(old), n); g_groupOpen.insert(n); g_status = "grupa " + old + " -> " + n; }
+        }
+        g_grpEditOf.clear();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("nazwa grupy (Enter = zmień dla całej)");
+    std::string gname = o.grp;          /* copies: the buttons below change o */
+    if (ImGui::Button("Zaznacz grupę", ImVec2(w2, big))) group_select(gname, false);
+    ImGui::SameLine();
+    if (ImGui::Button("Wyjmij z grupy", ImVec2(w2, big))) group_break();
+}
 void sel_panel(float big, float w2) {
     auto Sel = [&](const char* l, bool on, float w) {
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.36f, 0.56f, 1));
@@ -3411,6 +3540,7 @@ void sel_panel(float big, float w2) {
     ImGui::Text("X %g  Y %g  Z %g", o.x, o.y, o.z);
     ImGui::Text("pudlo %gx%gx%g  warstwa %d", s.sx, s.sy, s.sz, layer_of(o));
     if (g_pc && !is_zone(o)) tag_ui(s.name, big);
+    if (g_pc) group_ui(o, big, w2);
     if (is_zone(o)) {                   /* the size: width (X), depth (Y), height (Z) */
         const char* nm[3] = { "Szer. X", "Dl. Y", "Wys. Z" };
         for (int ax = 0; ax < 3; ax++) {   /* step: the "Krok" setting (Sprajt: 6 sideways, 1 up) */
@@ -4050,6 +4180,11 @@ void map_pc_tools() {
         if (ImGui::Button("Losuj wersje")) version_step(0);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("każdy zaznaczony dostaje losową inną wersję (Cofnij = wszystkie naraz)");
         ImGui::SameLine();
+        if (ImGui::Button("Grupuj")) group_make();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("zaznaczone = jedna grupa (w Hierarchii gałąź; klik na nią zaznacza całą)");
+        bool anyGrp = false; for (int m : sel_all()) anyGrp = anyGrp || !g_objs[m].grp.empty();
+        if (anyGrp) { ImGui::SameLine(); if (ImGui::Button("Rozgrupuj")) group_break(); }
+        ImGui::SameLine();
         if (ImGui::Button("Odznacz")) select(-1);
         ImGui::SameLine();
         ImGui::TextDisabled("Shift+klik = dodaj/odejmij, Shift+ciągnij = ramka na podłodze (+Alt = na ekranie), strzałki = całość");
@@ -4207,10 +4342,30 @@ void map_pc_hierarchy() {
         if (o.hide) hid++;
         if (g_hierNamed && o.script.empty() && prop_of(o, "nazwa").empty() && !is_zone(o)) continue;
         if (!sel_passes((int)i) && (int)i != g_sel) continue;          /* "Zaznaczaj" in the scene's toolbar */
-        if (!f.empty() && lower(obj_label(o) + " " + o.script).find(f) == std::string::npos) continue;
+        if (!f.empty() && lower(obj_label(o) + " " + o.script + " " + o.grp).find(f) == std::string::npos) continue;
         rows.push_back((int)i);
     }
-    ImGui::TextDisabled("%d z %d obiektów", (int)rows.size(), all);
+    int shown = (int)rows.size();
+    /* groups: a line of their own (row = -1 - its number in gnames), then the members when opened; the rest after them */
+    std::vector<std::string> gnames;
+    std::map<std::string, std::vector<int>> gmem;
+    std::vector<int> loose;
+    for (int i : rows) {
+        const std::string& g = g_objs[i].grp;
+        if (g.empty()) { loose.push_back(i); continue; }
+        if (!gmem.count(g)) gnames.push_back(g);
+        gmem[g].push_back(i);
+    }
+    std::sort(gnames.begin(), gnames.end());
+    if (g_hierScroll && g_sel >= 0 && !g_objs[g_sel].grp.empty()) g_groupOpen.insert(g_objs[g_sel].grp);
+    rows.clear();
+    for (size_t gi = 0; gi < gnames.size(); gi++) {
+        rows.push_back(-1 - (int)gi);
+        if (g_groupOpen.count(gnames[gi])) rows.insert(rows.end(), gmem[gnames[gi]].begin(), gmem[gnames[gi]].end());
+    }
+    rows.insert(rows.end(), loose.begin(), loose.end());
+    ImGui::TextDisabled("%d z %d obiektów", shown, all);
+    if (!gnames.empty()) { ImGui::SameLine(); ImGui::TextDisabled("grup %d", (int)gnames.size()); }
     if (byLayer) { ImGui::SameLine(); ImGui::TextDisabled("(warstwy schowały %d)", byLayer); }
     if (hid) {
         ImGui::SameLine();
@@ -4227,8 +4382,33 @@ void map_pc_hierarchy() {
     while (clip.Step())
         for (int r = clip.DisplayStart; r < clip.DisplayEnd; r++) {
             int i = rows[r];
+            if (i < 0) {                        /* a group's line */
+                const std::string& gn = gnames[-1 - i];
+                const std::vector<int>& mem = gmem[gn];
+                bool open = g_groupOpen.count(gn) > 0, allHid = true, allSel = true;
+                for (int m : mem) { allHid = allHid && g_objs[m].hide; allSel = allSel && is_selected(m); }
+                ImGui::PushID(gn.c_str());
+                if (ImGui::SmallButton(allHid ? "○" : "●")) { for (int m : mem) { g_objs[m].hide = !allHid; if (!allHid && is_selected(m)) select(-1); } }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("ukryj / pokaż całą grupę w edytorze");
+                ImGui::SameLine();
+                if (ImGui::SmallButton(open ? "▼" : "▶")) { if (open) g_groupOpen.erase(gn); else g_groupOpen.insert(gn); }
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.85f, 1, 1));
+                char l[200]; snprintf(l, sizeof l, "%s  (%d)", gn.c_str(), (int)mem.size());
+                if (ImGui::Selectable(l, allSel && !mem.empty(), ImGuiSelectableFlags_AllowDoubleClick)) {
+                    g_gh.on = false; g_hereMode = false;
+                    const ImGuiIO& io = ImGui::GetIO();
+                    group_select(gn, io.KeyCtrl || io.KeyShift);
+                    if (ImGui::IsMouseDoubleClicked(0)) { if (open) g_groupOpen.erase(gn); else g_groupOpen.insert(gn); if (g_sel >= 0) center_on(g_sel); }
+                }
+                ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("grupa: klik = zaznacz całą (Ctrl = dołóż), dwuklik = rozwiń i pokaż w scenie");
+                ImGui::PopID();
+                continue;
+            }
             Obj& o = g_objs[i];
             ImGui::PushID(i);
+            if (!o.grp.empty()) ImGui::Indent(ImGui::GetFontSize() * 1.2f);
             if (ImGui::SmallButton(o.hide ? "○" : "●")) { o.hide = !o.hide; if (o.hide && g_sel == i) select(-1); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(o.hide ? "ukryty w edytorze: kliknij, żeby pokazać" : "ukryj w edytorze (gra i zapis bez zmian)");
             ImGui::SameLine();
@@ -4243,7 +4423,7 @@ void map_pc_hierarchy() {
                     if (!io.KeyCtrl) select(-1);
                     int a = std::min(at, r), b = std::max(at, r);
                     if (g_sel < 0) select(rows[at]);
-                    for (int q = a; q <= b; q++) if (!is_selected(rows[q])) { g_multi.push_back(rows[q]); put_in_sorter(rows[q], true); }
+                    for (int q = a; q <= b; q++) if (rows[q] >= 0 && !is_selected(rows[q])) { g_multi.push_back(rows[q]); put_in_sorter(rows[q], true); }
                     char t[48]; snprintf(t, sizeof t, "zaznaczonych %d", (int)sel_all().size()); g_status = t;
                 } else if (g_pc && (io.KeyCtrl || io.KeyShift)) { multi_toggle(i); g_hierAnchor = i; }
                 else { select(-1); select(i); g_hierAnchor = i; }
@@ -4257,6 +4437,7 @@ void map_pc_hierarchy() {
                 ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", o.script.c_str());
             }
             if (g_hierScroll && i == g_sel) ImGui::SetScrollHereY(0.5f);
+            if (!o.grp.empty()) ImGui::Unindent(ImGui::GetFontSize() * 1.2f);
             ImGui::PopID();
         }
     clip.End();

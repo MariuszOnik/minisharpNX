@@ -420,11 +420,18 @@ automatycznej wieży po Postaw; wybrana warstwa = podłoże dla Grawitacji, wyso
 (Hierarchia: `mapy/<n>`, `"Grunt": 0`, świat iso ze sceny startowej), siatka podłogi; **przeskok** zaznaczonego na
 przeszkodę / w dół (z Grawitacją); **Wersja ◀ ▶** (`[` `]`: ta sama kategoria, pudło i strona); **Rysuj ścianę**
 (linia wzdłuż X/Y, kawałki rodziny od najdłuższych, strona z kierunku, F = tył). Przełączniki: zielony = wł.
-**Następne (Maniek 15.12):** zaznaczanie wielu (Shift + klik, Shift + ramka, przesuń / Usuń / kopia / Wersja /
-Losuj wersje na całości), potem **grupy jak Empty w Unity** (Ściana N / Podłoga N automatycznie z narzędzi, „Grupuj”
-ręcznie, gałęzie w Hierarchii, `{"Grupa": ...}` + `"Rodzic"` w `mapa.json` – wczesna wersja kroku 9). Potem: paleta kafli z Zasobów
-projektu (`.til` z `tiles_0.bos`, arkusz sceny wariant A), na końcu Ustawienia projektu + szablony. Test myszy bez
-klikania: skrypt `mysz.ps1` (SetCursorPos + mouse_event na oknie Studia, log `przeciagnij ...` w `mapa_log.txt`).
+**15.12 (po południu), zrobione:** zaznaczanie wielu (`g_multi`: Shift+klik, Shift+ciągnij = ramka **na podłodze**
+warstwy, Shift+Alt = ramka ekranowa, Alt+ciągnij = wysokość; przesuń / Usuń / Ctrl-kopia / Wersja / **Losuj wersje**
+na całości, jedno Cofnij); Hierarchia jak lista plików (Shift = zakres, Ctrl = dodaj/odejmij); **tagi kafli**
+(Podłoga / Ściana / Obiekt / Dach / Schody, domyślnie z kategorii FT, ręczne zmiany w `<projekt>/tagi.json`) i filtr
+**Zaznaczaj** na pasku Warstwa; **grupy** (`"Grupa": "Ściana 1"` w obiekcie `mapa.json`, gra pomija): automatycznie z
+Rysuj ścianę i prostokąta, Grupuj / Rozgrupuj, gałęzie w Hierarchii (klik = cała), dwuklik w scenie = cała grupa,
+nazwa do zmiany w Inspektorze, kopia całej grupy = nowa grupa. Grupy bez zagnieżdżania („Rodzic” – może w kroku 9).
+**Następne:** pomysł Mańka „**Wypełnij pudełko**” (pudełko narysowane w widoku Pudła → podłoga na dnie + ściany
+wzdłuż krawędzi z wybranego zestawu, jedna grupa „Pokój N”; korzysta z tagów i logiki Rysuj ścianę), potem paleta
+kafli z Zasobów projektu (`.til` z `tiles_0.bos`, arkusz sceny wariant A), na końcu Ustawienia projektu + szablony.
+Zapytaj Mańka, co pierwsze. Test myszy bez klikania: skrypt `mysz.ps1` (SetCursorPos + mouse_event na oknie Studia,
+log `przeciagnij ...` w `mapa_log.txt`).
 
 Krok 3 [x] (14.12, Maniek przetestował; `.nro` z nim działa na konsoli). **Następny: krok 4** (precyzja układania,
 warstwy wysokości, Ustawienia projektu, szablony „Pusty” / „Iso”, **paleta kafli z Zasobów projektu** zamiast
