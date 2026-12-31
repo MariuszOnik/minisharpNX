@@ -1,12 +1,16 @@
 #!/bin/sh
 # MiniSharp Studio started from its own tile in the BananaOS menu ([minisharp] in /data/banana/systems.conf).
-# The same settings as msnx-dev/rgds.json: the GPU (kmsdrm) on the bottom, touch screen, 1024x768.
+# Both panels as one 1024x1536 window, drawn by the GPU straight onto them (BananaOS SDL2 patch 0002: offscreen +
+# stack + an OpenGL ES renderer): the code on top, the buttons and the keyboard on the bottom (touch) screen.
+# The offscreen window never gets the input focus: without ALLOW_BACKGROUND_EVENTS SDL drops the pad's events.
+# One screen (kmsdrm, the bottom panel): tile-jeden-ekran.sh.
 D=/data/dev
 mkdir -p "$D/logs" "$D/msnx-home"
 exec > "$D/logs/msnx-tile.log" 2>&1
 export HOME=$D/home XDG_RUNTIME_DIR=/run
-export SDL_VIDEODRIVER=kmsdrm SDL_VIDEO_DISPLAY_PRIORITY=DSI-1 SDL_TOUCH_MOUSE_EVENTS=1
-export MS_STUDIO_KONSOLA=1 MS_STUDIO_SIZE=1024x768
+export SDL_VIDEODRIVER=offscreen SDL_BANANA_PANELS=stack SDL_BANANA_TOP=DSI-2 SDL_RENDER_DRIVER=opengles2
+export SDL_TOUCH_MOUSE_EVENTS=1 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+export MS_STUDIO_KONSOLA=1 MS_STUDIO_SIZE=1024x1536
 export SDL_GAMECONTROLLERCONFIG="190000004b4800000111000000010000,RetroGame Joypad,a:b1,b:b0,back:b8,guide:b10,dpdown:b14,dpleft:b15,dpright:b16,dpup:b13,leftshoulder:b4,leftstick:b11,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b12,righttrigger:b7,start:b9,x:b2,y:b3,platform:Linux,"
 export MS_PAD_MAP="RetroGame Joypad,a:b1,b:b0,back:b8,guide:b10,dpdown:b14,dpleft:b15,dpright:b16,dpup:b13,leftshoulder:b4,leftstick:b11,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b12,righttrigger:b7,start:b9,x:b2,y:b3,platform:Linux,"
 cd "$(dirname "$0")" || exit 1

@@ -1189,6 +1189,8 @@ void dual_ui(bool& quit, bool& openNew) {
 
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(half);
+    /* no scrollbars up here: the top screen has no touch (the code follows the cursor, the pad scrolls) */
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 0.0f);
     ImGui::Begin("Studio_gora", nullptr, fl);
     status_line();
     float h = ImGui::GetContentRegionAvail().y;
@@ -1196,6 +1198,7 @@ void dual_ui(bool& quit, bool& openNew) {
     else if (outTop) output_ui(h);
     else code_panel(h, false);
     ImGui::End();
+    ImGui::PopStyleVar();
 
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + half.y));
     ImGui::SetNextWindowSize(half);
