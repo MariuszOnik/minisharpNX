@@ -549,6 +549,17 @@ void send_input(const char* line) {
 
 /* ---------- new file / project ---------- */
 char g_newName[64];
+/* two screens as one tall window (RG DS Plus: 1024x1536, only the bottom half has touch): the code / output on the
+   top screen, the buttons, the keyboard, Menu and the tool screens on the bottom one (dual_ui) */
+bool g_dual;
+/* Menu -> Skala - / +: the whole Studio drawn at a lower resolution and stretched to the screen (larger letters and
+   buttons; studio.cfg "res"); the renderer's logical size, SDL turns the touch / mouse into its pixels */
+struct ResOpt { const char* label; float scale; };
+const ResOpt RES_OPTS[] = { { "100%", 1.0f }, { "115%", 1.15f }, { "130%", 1.3f }, { "150%", 1.5f }, { "175%", 1.75f } };
+const int RES_N = (int)(sizeof RES_OPTS / sizeof RES_OPTS[0]);
+int g_res = 0;
+bool g_debug = getenv("MS_STUDIO_DEBUG") != nullptr;
+bool g_newDlg;                          /* dual: the name of a new file / project typed on the bottom screen */
 bool g_newProject;
 void create_new() {
     std::string n = g_newName;
@@ -652,6 +663,7 @@ void load_settings() {
         for (int i = 0; i < Z_N; i++)
             if (k == std::string("zoom.") + Z_NAMES[i] && z >= 14 && z <= 56) g_zoom[i] = g_zoomWanted[i] = z;
         if (k == "ai.model") g_aiModel = v;
+        if (k == "res" && z >= 0 && z < RES_N) g_res = z;
         if (k.compare(0, 4, "pad.") == 0)
             for (int a = 0; a < PA_COUNT; a++)
                 if (k.substr(4) == PAD_ACTS[a].id) g_osk.bind[a] = v.empty() ? -1 : pad_binding_parse(v);
@@ -663,6 +675,7 @@ void save_settings() {
     if (!f) return;
     for (int i = 0; i < Z_N; i++) fprintf(f, "zoom.%s=%d\n", Z_NAMES[i], g_zoom[i]);
     if (!g_aiModel.empty()) fprintf(f, "ai.model=%s\n", g_aiModel.c_str());
+    fprintf(f, "res=%d\n", g_res);
     for (int a = 0; a < PA_COUNT; a++) fprintf(f, "pad.%s=%s\n", PAD_ACTS[a].id, pad_binding_name(g_osk.bind[a]).c_str());
     fclose(f);
 }
@@ -710,6 +723,13 @@ void pad_action(int act) {
 void osk_events() {
     for (const OskEvent& e : g_osk.events) {
         if (e.kind == OSK_ACTION) { pad_action(e.dx); continue; }
+        if (g_newDlg) {                     /* dual: the name of a new file / project */
+            size_t n = strlen(g_newName);
+            if (e.kind == OSK_TEXT && n + e.text.size() < sizeof g_newName) strcat(g_newName, e.text.c_str());
+            else if (e.kind == OSK_BACKSPACE && n) { do n--; while (n && ((unsigned char)g_newName[n] & 0xC0) == 0x80); g_newName[n] = 0; }
+            else if (e.kind == OSK_ENTER && n) { create_new(); g_newDlg = false; }
+            continue;
+        }
         if (g_run.waiting) {
             size_t n = strlen(g_input);
             if (e.kind == OSK_TEXT && n + e.text.size() < sizeof g_input) strcat(g_input, e.text.c_str());
@@ -834,14 +854,17 @@ bool g_gameOut;                         /* the console shown over the game */
 bool game_shown() { return g_run.phase == PH_FRAMES && !g_run.waiting; }
 void game_ui() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
+    /* dual: the picture on the top screen; Stop, Konsola and the console on the bottom (touch) one */
+    ImVec2 gsz = g_dual ? ImVec2(vp->WorkSize.x, vp->WorkSize.y / 2) : vp->WorkSize;
+    ImVec2 bp(vp->WorkPos.x, vp->WorkPos.y + gsz.y);           /* dual: the bottom screen */
     ImGui::SetNextWindowPos(vp->WorkPos);
-    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowSize(gsz);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::Begin("Gra", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = vp->WorkPos, sz = vp->WorkSize;
+    ImVec2 p = vp->WorkPos, sz = gsz;
     dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), IM_COL32(0, 0, 0, 255));
     float s = std::min(sz.x / GAME_W, sz.y / GAME_H);           /* the whole game, centred */
     float ox = p.x + (sz.x - GAME_W * s) / 2, oy = p.y + (sz.y - GAME_H * s) / 2;
@@ -864,6 +887,21 @@ void game_ui() {
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                           ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse |
                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (g_dual) {                       /* the bottom screen: the buttons always (the pad's + and - stop too), the console */
+        ImGui::SetNextWindowPos(bp);
+        ImGui::SetNextWindowSize(gsz);
+        ImGui::Begin("##gra_dol", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        float bw2 = ImGui::GetFontSize() * 7, bh2 = ImGui::GetFrameHeight() * 1.6f;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1));
+        bool stop = ImGui::Button("Stop", ImVec2(bw2, bh2));
+        ImGui::PopStyleColor();
+        if (stop) { ImGui::End(); game_stop(); return; }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", g_status.c_str());
+        output_ui(ImGui::GetContentRegionAvail().y);
+        ImGui::End();
+        return;
+    }
     if (shown) {
         ImGui::SetNextWindowPos(ImVec2(p.x + sz.x - 6, p.y + 6), ImGuiCond_Always, ImVec2(1, 0));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -945,6 +983,12 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     std::string zl = std::string("A\xe2\x88\x92 ") + Z_LABELS[g_zoomOf], zp = std::string("A+ ") + Z_LABELS[g_zoomOf];
     if (T(zl.c_str())) zoom_by(-2);             /* stays open: the size is seen at once in the status */
     if (T(zp.c_str())) zoom_by(2);
+    {   /* the whole Studio larger / smaller; stays open, the new size is seen at once */
+        std::string rm = std::string("Skala \xe2\x88\x92 (") + RES_OPTS[g_res].label + ")";
+        std::string rp = std::string("Skala + (") + RES_OPTS[g_res].label + ")";
+        if (T(rm.c_str()) && g_res > 0) { g_res--; save_settings(); }
+        if (T(rp.c_str()) && g_res < RES_N - 1) { g_res++; save_settings(); }
+    }
     if (T("Przyciski pada")) { g_padScreen = true; g_help = g_aiScreen = g_isoScreen = g_mapScreen = g_assetsScreen = false; done(); }
     if (T("Sprajty iso")) {     /* the boxes of isometric sprites, in the folder of the open file */
         std::string d = g_path.empty() ? std::string(g_cfg->appDir) : g_path.substr(0, g_path.find_last_of('/'));
@@ -969,6 +1013,14 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     ImGui::Spacing();
     ImGui::TextDisabled("%s", g_status.c_str());
     ImGui::EndChild();
+}
+
+/* the open file, the cursor's line and the status */
+void status_line() {
+    std::string name = g_path.empty() ? "(brak pliku)" : g_path.substr(g_path.find_last_of('/') + 1);
+    int line = 0, col = 0;
+    if (!g_path.empty()) g_ed.GetCursorPosition(line, col);
+    ImGui::TextDisabled("%s%s   %d:%d   %s", name.c_str(), modified() ? " *" : "", line + 1, col + 1, g_status.c_str());
 }
 
 /* the top line: few buttons (Menu, Run, Cofnij, Klaw., Konsola) and the file, the cursor's line and the status */
@@ -999,9 +1051,9 @@ void top_line() {
         if (B("Wklej")) { g_ed.Paste(); g_select = false; }
         if (B("Koniec zazn.", 2)) g_select = false;
     } else if (B("Cofnij")) g_ed.Undo();
-    bool kbShown = g_osk.visible && (!g_showOut || g_run.waiting);
+    bool kbShown = g_osk.visible && (g_dual || !g_showOut || g_run.waiting);
     if (B("Klaw.", kbShown ? 1 : 0)) {
-        if (g_osk.visible && g_showOut && !g_run.waiting) g_showOut = false;    /* the console was in its place */
+        if (!g_dual && g_osk.visible && g_showOut && !g_run.waiting) g_showOut = false;    /* the console was in its place */
         else g_osk.visible = !g_osk.visible;
     }
     bool newOut = !g_showOut && g_out.size() != g_outSeen;
@@ -1010,18 +1062,80 @@ void top_line() {
     if (g_aiScreen || g_help || g_isoScreen || g_padScreen || g_mapScreen || g_assetsScreen) {
         if (B("\xe2\x86\x90 Kod")) g_aiScreen = g_help = g_isoScreen = g_padScreen = g_mapScreen = g_assetsScreen = false;
     } else if (g_mapBack && B("\xe2\x86\x90 Mapa")) g_mapScreen = true;
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (bh - fs) * 0.5f);
-    std::string name = g_path.empty() ? "(brak pliku)" : g_path.substr(g_path.find_last_of('/') + 1);
-    int line = 0, col = 0;
-    if (!g_path.empty()) g_ed.GetCursorPosition(line, col);
-    ImGui::TextDisabled("%s%s   %d:%d   %s", name.c_str(), modified() ? " *" : "", line + 1, col + 1, g_status.c_str());
+    if (!g_dual) {              /* dual: this line is on the top screen (status_line) */
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (bh - fs) * 0.5f);
+        status_line();
+    }
     ImGui::EndChild();
 }
+
+bool tool_screen() { return g_aiScreen || g_mapScreen || g_assetsScreen || g_isoScreen || g_padScreen || g_help; }
+
+/* the screen of a tool (assistant, map, assets, iso sprites, pad buttons, help) in a box mainH high */
+void tool_panel(float mainH) {
+    if (g_aiScreen) {
+        ImGui::BeginChild("ai_box", ImVec2(0, mainH));
+        if (!ai_ui(g_cfg->askText)) g_aiScreen = false;
+        ImGui::EndChild();
+    } else if (g_mapScreen) {
+        ImGui::BeginChild("mapa_box", ImVec2(0, mainH));
+        if (!map_editor_ui(g_cfg->askText)) g_mapScreen = g_assetsScreen = false;
+        std::string play;
+        if (map_editor_code_request(&play)) { open_file(play); g_mapScreen = g_assetsScreen = false; g_mapBack = true; g_showOut = false; }
+        if (map_editor_play_request(&play)) {
+            if (g_path.find("/skrypty/") != std::string::npos && modified()) save();   /* the map's script: as Run does */
+            run_file(play);             /* "Graj": Stop comes back to this screen */
+        }
+        ImGui::EndChild();
+    } else if (g_assetsScreen) {
+        ImGui::BeginChild("zasoby_box", ImVec2(0, mainH));
+        if (!assets_ui()) g_assetsScreen = false;
+        ImGui::EndChild();
+    } else if (g_isoScreen) {
+        ImGui::BeginChild("iso_box", ImVec2(0, mainH));
+        if (!iso_editor_ui(g_cfg->askText)) g_isoScreen = false;
+        ImGui::EndChild();
+    } else if (g_padScreen) {
+        ImGui::BeginChild("przyciski_box", ImVec2(0, mainH));
+        pad_screen_ui();
+        ImGui::EndChild();
+    } else if (g_help) {
+        ImGui::PushFont(g_font[Z_HELP]);
+        ImGui::BeginChild("pomoc", ImVec2(0, mainH));
+        help_ui(g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs", try_example);
+        ImGui::EndChild();
+        ImGui::PopFont();
+        zoom_panel(Z_HELP, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    }
+}
+
+/* the code (or the output while Console.ReadLine waits with the keyboard shown) in a box mainH high */
+void code_panel(float mainH, bool waitKb) {
+    if (waitKb) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
+    else if (!g_path.empty()) {
+        ImGui::PushFont(g_font[Z_CODE]);
+        /* the cursor stays visible while the on-screen keyboard or the pad types (a tap on a key takes ImGui's focus) */
+        g_ed.mShowCursorAlways = g_osk.visible || g_osk.padSeen;
+        g_ed.Render("kod", false, ImVec2(0, mainH), true);
+        ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        sug_update();
+        sug_ui(a, b);
+        ImGui::PopFont();
+        zoom_panel(Z_CODE, a, b);
+    } else {
+        ImGui::BeginChild("kod0", ImVec2(0, mainH), ImGuiChildFlags_Borders);
+        ImGui::TextWrapped("Otw\xc3\xb3rz program: Menu \xe2\x86\x92 Pliki (albo utw\xc3\xb3rz nowy). Pomoc: Menu \xe2\x86\x92 Pomoc.");
+        ImGui::EndChild();
+    }
+}
+
+void dual_ui(bool& quit, bool& openNew);
 
 bool frame_ui() {
     if (game_shown()) { game_ui(); return false; }
     bool quit = false, openNew = false;
+    if (g_dual) { dual_ui(quit, openNew); return quit; }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
@@ -1040,55 +1154,8 @@ bool frame_ui() {
         int bottom = waitKb ? 1 : (g_showOut || g_run.waiting) ? 2 : g_osk.visible ? 1 : 0;
         float botH = bottom == 0 ? 0 : g_osk.visible ? avail.y * 0.48f : avail.y * 0.36f;
         float mainH = avail.y - (botH > 0 ? botH + sp : 0);
-        if (g_aiScreen) {
-            ImGui::BeginChild("ai_box", ImVec2(0, mainH));
-            if (!ai_ui(g_cfg->askText)) g_aiScreen = false;
-            ImGui::EndChild();
-        } else if (g_mapScreen) {
-            ImGui::BeginChild("mapa_box", ImVec2(0, mainH));
-            if (!map_editor_ui(g_cfg->askText)) g_mapScreen = g_assetsScreen = false;
-            std::string play;
-            if (map_editor_code_request(&play)) { open_file(play); g_mapScreen = g_assetsScreen = false; g_mapBack = true; g_showOut = false; }
-            if (map_editor_play_request(&play)) {
-                if (g_path.find("/skrypty/") != std::string::npos && modified()) save();   /* the map's script: as Run does */
-                run_file(play);             /* "Graj": Stop comes back to this screen */
-            }
-            ImGui::EndChild();
-        } else if (g_assetsScreen) {
-            ImGui::BeginChild("zasoby_box", ImVec2(0, mainH));
-            if (!assets_ui()) g_assetsScreen = false;
-            ImGui::EndChild();
-        } else if (g_isoScreen) {
-            ImGui::BeginChild("iso_box", ImVec2(0, mainH));
-            if (!iso_editor_ui(g_cfg->askText)) g_isoScreen = false;
-            ImGui::EndChild();
-        } else if (g_padScreen) {
-            ImGui::BeginChild("przyciski_box", ImVec2(0, mainH));
-            pad_screen_ui();
-            ImGui::EndChild();
-        } else if (g_help) {
-            ImGui::PushFont(g_font[Z_HELP]);
-            ImGui::BeginChild("pomoc", ImVec2(0, mainH));
-            help_ui(g_cfg->docsDir ? g_cfg->docsDir : "sdk/docs", try_example);
-            ImGui::EndChild();
-            ImGui::PopFont();
-            zoom_panel(Z_HELP, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-        } else if (waitKb) output_ui(mainH);    /* typing for Console.ReadLine: the output gets the room */
-        else if (!g_path.empty()) {
-            ImGui::PushFont(g_font[Z_CODE]);
-            /* the cursor stays visible while the on-screen keyboard or the pad types (a tap on a key takes ImGui's focus) */
-            g_ed.mShowCursorAlways = g_osk.visible || g_osk.padSeen;
-            g_ed.Render("kod", false, ImVec2(0, mainH), true);
-            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            sug_update();
-            sug_ui(a, b);
-            ImGui::PopFont();
-            zoom_panel(Z_CODE, a, b);
-        } else {
-            ImGui::BeginChild("kod0", ImVec2(0, mainH), ImGuiChildFlags_Borders);
-            ImGui::TextWrapped("Otw\xc3\xb3rz program: Menu \xe2\x86\x92 Pliki (albo utw\xc3\xb3rz nowy). Pomoc: Menu \xe2\x86\x92 Pomoc.");
-            ImGui::EndChild();
-        }
+        if (tool_screen()) tool_panel(mainH);
+        else code_panel(mainH, waitKb);
         if (bottom == 1) g_osk.Draw(avail.x, botH);
         else if (bottom == 2) output_ui(botH);
     }
@@ -1106,6 +1173,55 @@ bool frame_ui() {
     if (ImGui::IsKeyPressed(ImGuiKey_F5) && !running()) run_start();
     ImGui::End();
     return quit;
+}
+
+/* two screens as one tall window (g_dual): the top screen has no touch - the line with the file and the status, then
+   the code, or the console after Run (Konsola switches), or the assistant; the bottom (touch) screen: the buttons and
+   below them the keyboard, or Menu, a tool screen, the name of a new file */
+void dual_ui(bool& quit, bool& openNew) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImVec2 half(vp->WorkSize.x, vp->WorkSize.y / 2);
+    ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                          ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (g_osk.wantKeys) { g_showOut = false; g_osk.wantKeys = false; }  /* the pad typed: the code again */
+    bool outTop = g_showOut || g_run.waiting;
+    if (outTop) g_outSeen = g_out.size();
+
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(half);
+    ImGui::Begin("Studio_gora", nullptr, fl);
+    status_line();
+    float h = ImGui::GetContentRegionAvail().y;
+    if (g_aiScreen) tool_panel(h);          /* the assistant types from the keyboard below */
+    else if (outTop) output_ui(h);
+    else code_panel(h, false);
+    ImGui::End();
+
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + half.y));
+    ImGui::SetNextWindowSize(half);
+    ImGui::Begin("Studio_dol", nullptr, fl);
+    if (g_menuScreen) menu_screen_ui(quit, openNew);
+    else if (g_newDlg) {                    /* the name from the keyboard below; Enter or Utwórz makes it */
+        float bh = ImGui::GetFrameHeight() * 1.4f, fs = ImGui::GetFontSize();
+        ImGui::Text("%s", g_newProject ? "Nazwa projektu (folderu):" : "Nazwa pliku (.cs):");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1, 0.85f, 0.4f, 1), "%s_", g_newName);
+        if (ImGui::Button("Utw\xc3\xb3rz", ImVec2(fs * 8, bh)) && g_newName[0]) { create_new(); g_newDlg = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Anuluj", ImVec2(fs * 8, bh))) g_newDlg = false;
+        ImVec2 avail = ImGui::GetContentRegionAvail();
+        g_osk.Draw(avail.x, avail.y);
+    } else {
+        top_line();
+        ImVec2 avail = ImGui::GetContentRegionAvail();
+        if (tool_screen() && !g_aiScreen) tool_panel(avail.y);
+        else if (g_osk.visible) g_osk.Draw(avail.x, avail.y);
+        else ImGui::TextWrapped("Klaw. pokazuje klawiatur\xc4\x99.");
+    }
+    if (openNew) { g_newDlg = true; g_osk.visible = true; }
+    if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) save();
+    if (ImGui::IsKeyPressed(ImGuiKey_F5) && !running()) run_start();
+    ImGui::End();
 }
 
 /* for checks on the PC without a pad: MS_STUDIO_KEYS = "Con|{down}|{enter}" is played one step every 4 frames
@@ -1236,10 +1352,29 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         if (cfg->log) { cfg->log("SDL_Init: "); cfg->log(SDL_GetError()); cfg->log("\n"); }
         return 1;
     }
+    /* the pads SDL sees (in the log); MS_PAD_MAP = a mapping without its GUID ("name,a:b1,b:b0,...") for a pad SDL
+       does not know as a game controller: added under the pad's own GUID (RG DS Plus: BananaOS's RetroGame Joypad) */
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        char guid[64];
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guid, sizeof guid);
+        const char* map = getenv("MS_PAD_MAP");
+        if (!SDL_IsGameController(i) && map) SDL_GameControllerAddMapping((std::string(guid) + "," + map).c_str());
+        if (cfg->log) {
+            char line[256];
+            snprintf(line, sizeof line, "pad %d: %s guid %s controller %s\n", i, SDL_JoystickNameForIndex(i), guid,
+                     SDL_IsGameController(i) ? "tak" : "nie");
+            cfg->log(line);
+        }
+    }
     int winW = 1280, winH = 720;                    /* the console's screen; on the PC a bigger window (90% of the desktop) */
     SDL_Rect desk;
     if (!studio_compact() && !cfg->fullscreen && SDL_GetDisplayUsableBounds(0, &desk) == 0 && desk.w > 1400) {
         winW = desk.w * 9 / 10; winH = desk.h * 9 / 10;
+    }
+    /* MS_STUDIO_SIZE=WxH: a fixed window, e.g. 1024x1536 on the RG DS Plus (both screens as one window, BananaOS) */
+    if (const char* sz = getenv("MS_STUDIO_SIZE")) {
+        int w = 0, h = 0;
+        if (sscanf(sz, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
     }
     SDL_Window* win = SDL_CreateWindow("MiniSharpNX Studio", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH,
                                        (cfg->fullscreen ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_RESIZABLE) | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -1269,6 +1404,9 @@ extern "C" int studio_run(const StudioConfig* cfg) {
     io.MouseDoubleClickMaxDist = 30;                /* a double tap (selects a word in the code): two taps of a finger */
     io.MouseDoubleClickTime = 0.45f;
     load_settings();
+    /* a tall window (or MS_STUDIO_DUAL): two screens, the keyboard shown from the start */
+    g_dual = winH * 10 > winW * 14 || getenv("MS_STUDIO_DUAL");
+    if (g_dual) g_osk.visible = true;
     build_fonts();
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
@@ -1322,6 +1460,18 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             ImGui_ImplSDL2_ProcessEvent(&ev);
+            if (g_debug && cfg->log) {          /* MS_STUDIO_DEBUG: the pad's raw events in the log */
+                char d[128] = "";
+                if (ev.type == SDL_JOYBUTTONDOWN || ev.type == SDL_JOYBUTTONUP)
+                    snprintf(d, sizeof d, "joy button %d %s %u ms\n", ev.jbutton.button, ev.type == SDL_JOYBUTTONDOWN ? "down" : "up",
+                             ev.jbutton.timestamp);
+                else if (ev.type == SDL_JOYHATMOTION) snprintf(d, sizeof d, "joy hat %d = %d\n", ev.jhat.hat, ev.jhat.value);
+                else if (ev.type == SDL_JOYAXISMOTION && ev.jaxis.axis >= 2 && (ev.jaxis.value > 4000 || ev.jaxis.value < -4000))
+                    snprintf(d, sizeof d, "joy axis %d = %d\n", ev.jaxis.axis, ev.jaxis.value);
+                else if (ev.type == SDL_CONTROLLERBUTTONDOWN) snprintf(d, sizeof d, "controller button %s\n",
+                                                                       SDL_GameControllerGetStringForButton((SDL_GameControllerButton)ev.cbutton.button));
+                if (d[0]) cfg->log(d);
+            }
             if (ev.type == SDL_QUIT) quit = true;
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win)) quit = true;
         }
@@ -1340,8 +1490,17 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             save_settings();
         }
         run_frame();
+        static int resNow = -1;
+        int ww, wh;
+        SDL_GetWindowSize(win, &ww, &wh);
+        int lw = (int)(ww / RES_OPTS[g_res].scale), lh = (int)(wh / RES_OPTS[g_res].scale);
+        if (resNow != g_res) {          /* Skala changed (or the start) */
+            resNow = g_res;
+            SDL_RenderSetLogicalSize(ren, g_res ? lw : 0, g_res ? lh : 0);
+        }
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+        if (g_res) { io.DisplaySize = ImVec2((float)lw, (float)lh); io.DisplayFramebufferScale = ImVec2(1, 1); }
         ImGui::NewFrame();
         if (openMenu) { g_menuScreen = true; openMenu = false; }
         if (frame_ui()) quit = true;
@@ -1349,10 +1508,13 @@ extern "C" int studio_run(const StudioConfig* cfg) {
             ImGui::GetForegroundDrawList()->AddCircleFilled(io.MousePos, g_select ? 22.0f : 14.0f,
                                                             g_select ? IM_COL32(255, 140, 30, 170) : IM_COL32(255, 220, 80, 140), 20);
         g_fps = g_fps * 0.95f + (io.DeltaTime > 0 ? 1.0f / io.DeltaTime : 60) * 0.05f;
+        if (g_debug && cfg->log && ImGui::GetFrameCount() % 120 == 0) {
+            char d[64]; snprintf(d, sizeof d, "fps %.1f\n", g_fps); cfg->log(d);
+        }
         test_keys();
         osk_events();
         ImGui::Render();
-        SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+        if (!g_res) SDL_RenderSetScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);   /* else the logical size scales */
         SDL_SetRenderDrawColor(ren, 20, 22, 28, 255);
         SDL_RenderClear(ren);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), ren);

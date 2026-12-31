@@ -1,0 +1,24 @@
+{
+  "host": "192.168.1.27",
+  "name": "msnx",
+  "files": [
+    "studio",
+    "sdk",
+    "start.sh",
+    "tile.sh"
+  ],
+  "exec": "start.sh",
+  "args": [],
+  "env": {
+    "SDL_VIDEODRIVER": "kmsdrm",
+    "SDL_BANANA_PANELS": "",
+    "SDL_TOUCH_MOUSE_EVENTS": "1",
+    "MS_STUDIO_KONSOLA": "1",
+    "LD_LIBRARY_PATH": "/usr/lib:/lib",
+    "SDL_GAMECONTROLLERCONFIG": "190000004b4800000111000000010000,RetroGame Joypad,a:b1,b:b0,back:b8,guide:b10,dpdown:b14,dpleft:b15,dpright:b16,dpup:b13,leftshoulder:b4,leftstick:b11,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b12,righttrigger:b7,start:b9,x:b2,y:b3,platform:Linux,",
+    "MS_STUDIO_SIZE": "1024x768",
+    "MS_PAD_MAP": "RetroGame Joypad,a:b1,b:b0,back:b8,guide:b10,dpdown:b14,dpleft:b15,dpright:b16,dpup:b13,leftshoulder:b4,leftstick:b11,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b12,righttrigger:b7,start:b9,x:b2,y:b3,platform:Linux,",
+    "MS_STUDIO_DEBUG": "1",
+    "SDL_VIDEO_DISPLAY_PRIORITY": "DSI-1"
+  }
+}
