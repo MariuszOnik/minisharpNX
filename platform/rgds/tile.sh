@@ -8,6 +8,7 @@ D=/data/dev
 mkdir -p "$D/logs" "$D/msnx-home"
 exec > "$D/logs/msnx-tile.log" 2>&1
 export HOME=$D/home XDG_RUNTIME_DIR=/run
+export TZ="CET-1CEST,M3.5.0,M10.5.0/3"   # Polish time for the clock (the console keeps UTC)
 export SDL_VIDEODRIVER=offscreen SDL_BANANA_PANELS=stack SDL_BANANA_TOP=DSI-2 SDL_RENDER_DRIVER=opengles2
 export SDL_TOUCH_MOUSE_EVENTS=1 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 export MS_STUDIO_KONSOLA=1 MS_STUDIO_SIZE=1024x1536

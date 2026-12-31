@@ -26,6 +26,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include <cstdlib>
 #include <dirent.h>
@@ -400,10 +401,16 @@ char g_input[512];
 bool g_focusInput;
 
 int frame_millis() { return (int)g_ms; }
+SDL_GameController* g_startPad;        /* the console: START = Run, and Stop while a program runs (studio_compact) */
+bool g_startPressed;
 int stop_pressed() {
     if (g_cfg->stopPressed && g_cfg->stopPressed()) return 1;
     SDL_PumpEvents();
     const Uint8* k = SDL_GetKeyboardState(nullptr);
+    if (g_startPad && studio_compact() && SDL_GameControllerGetButton(g_startPad, SDL_CONTROLLER_BUTTON_START)) {
+        g_startPressed = false;         /* this press stopped a long loop: not Run again */
+        return 1;
+    }
     return k[SDL_SCANCODE_ESCAPE];
 }
 
@@ -586,7 +593,12 @@ void create_new() {
 void tree_ui(const std::vector<Entry>& v) {
     for (const Entry& e : v) {
         if (e.dir) {
-            if (ImGui::TreeNodeEx(e.path.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth, "[%s]", e.name.c_str())) {
+            /* a folder's row as tall as a file's (a finger) */
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, ImGui::GetFontSize() * 0.35f));
+            bool open = ImGui::TreeNodeEx(e.path.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding,
+                                          "[%s]", e.name.c_str());
+            ImGui::PopStyleVar();
+            if (open) {
                 tree_ui(e.kids);
                 ImGui::TreePop();
             }
@@ -629,6 +641,7 @@ const char* Z_NAMES[Z_N] = { "ui", "code", "help", "out" };
 const char* Z_LABELS[Z_N] = { "przyciski i listy", "kod", "pomoc", "konsola" };
 int g_zoom[Z_N] = { 24, 24, 24, 24 }, g_zoomWanted[Z_N] = { 24, 24, 24, 24 };   /* font pixels; the loop rebuilds the fonts */
 ImFont* g_font[Z_N];
+ImFont* g_uiBig;                        /* dual: Menu, the files, the new-name dialog on the bottom (touch) screen */
 int g_zoomOf = Z_CODE;                  /* the panel A- / A+ work on: the one touched last (its frame is lit) */
 bool g_padScreen;                       /* the "Przyciski" screen */
 std::string settings_path() { return std::string(g_cfg->appDir) + "/studio.cfg"; }
@@ -689,6 +702,7 @@ void build_fonts() {
     for (int i = 0; i < Z_N; i++)       /* the first = the default font (the bar, the lists, the menus) */
         g_font[i] = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), (float)g_zoom[i], &fc, ranges);
     g_osk.font = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), 44.0f, &fc, ranges);
+    g_uiBig = io.Fonts->AddFontFromMemoryTTF((void*)ms_font_ttf, (int)(ms_font_ttf_end - ms_font_ttf), 32.0f, &fc, ranges);
 }
 void zoom_by(int d) {
     int& z = g_zoomWanted[g_zoomOf];
@@ -934,7 +948,7 @@ void game_ui() {
 
 /* Menu over the whole screen: large tiles (the actions) and the files; it closes after an action */
 void menu_screen_ui(bool& quit, bool& openNew) {
-    float big = ImGui::GetFrameHeight() * 1.6f, fs = ImGui::GetFontSize();
+    float big = ImGui::GetFrameHeight() * (g_dual ? 1.9f : 1.6f), fs = ImGui::GetFontSize();
     auto on = [](bool b) { ImGui::PushStyleColor(ImGuiCol_Button, b ? ImVec4(0.26f, 0.42f, 0.7f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button)); };
     if (ImGui::Button("\xe2\x86\x90 Wr\xc3\xb3\xc4\x87", ImVec2(fs * 7, big))) g_menuScreen = false;     /* ← Wróć */
     ImGui::SameLine();
@@ -949,11 +963,12 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     if (g_menuTab == 1) {
         ImGui::BeginChild("menu_pliki", ImVec2(0, 0), ImGuiChildFlags_Borders);
         touch_scroll();
-        if (ImGui::Button("Nowy plik", ImVec2(fs * 9, big))) { g_newName[0] = 0; g_newProject = false; openNew = true; g_menuScreen = false; }
+        float tw = g_dual ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3 : fs * 9;   /* dual: three across */
+        if (ImGui::Button("Nowy plik", ImVec2(tw, big))) { g_newName[0] = 0; g_newProject = false; openNew = true; g_menuScreen = false; }
         ImGui::SameLine();
-        if (ImGui::Button("Nowy projekt", ImVec2(fs * 9, big))) { g_newName[0] = 0; g_newProject = true; openNew = true; g_menuScreen = false; }
+        if (ImGui::Button("Nowy projekt", ImVec2(tw, big))) { g_newName[0] = 0; g_newProject = true; openNew = true; g_menuScreen = false; }
         ImGui::SameLine();
-        if (ImGui::Button("Od\xc5\x9bwie\xc5\xbc", ImVec2(fs * 9, big))) rescan();
+        if (ImGui::Button("Od\xc5\x9bwie\xc5\xbc", ImVec2(tw, big))) rescan();
         std::string before = g_path;
         tree_ui(g_tree);
         if (g_path != before) g_menuScreen = false;     /* a file was opened: back to the code */
@@ -963,7 +978,7 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     ImGui::BeginChild("kafelki", ImVec2(0, 0));
     touch_scroll();
     float avail = ImGui::GetContentRegionAvail().x, gap = ImGui::GetStyle().ItemSpacing.x;
-    int cols = std::max(2, (int)((avail + gap) / (fs * 10 + gap)));
+    int cols = g_dual ? 2 : std::max(2, (int)((avail + gap) / (fs * 10 + gap)));   /* dual: two wide columns for a finger */
     float w = (avail - gap * (cols - 1)) / cols;
     int n = 0;
     auto T = [&](const char* label) { if (n++ % cols) ImGui::SameLine(); return ImGui::Button(label, ImVec2(w, big)); };
@@ -1015,35 +1030,81 @@ void menu_screen_ui(bool& quit, bool& openNew) {
     ImGui::EndChild();
 }
 
-/* the open file, the cursor's line and the status */
+/* the battery and the clock (Linux consoles: the RG DS Plus has no way to peek at its menu while Studio runs);
+   read every 10 s, "" where there is no battery */
+std::string battery_clock() {
+    static std::string text;
+    static Uint32 last = 0;
+    Uint32 now = SDL_GetTicks();
+    if (last && now - last < 10000) return text;
+    last = now ? now : 1;
+    text.clear();
+#ifdef __linux__
+    FILE* f = fopen("/sys/class/power_supply/battery/capacity", "rb");
+    if (f) {
+        int cap = -1;
+        if (fscanf(f, "%d", &cap) != 1) cap = -1;
+        fclose(f);
+        char st[32] = "";
+        if ((f = fopen("/sys/class/power_supply/battery/status", "rb"))) { if (!fgets(st, sizeof st, f)) st[0] = 0; fclose(f); }
+        if (cap >= 0) {
+            time_t t = time(nullptr);
+            struct tm lt;
+            localtime_r(&t, &lt);
+            char b[64];
+            snprintf(b, sizeof b, "bateria %d%%%s   %02d:%02d", cap, strncmp(st, "Charging", 8) == 0 ? " (\xc5\x82" "aduje)" : "",
+                     lt.tm_hour, lt.tm_min);
+            text = b;
+        }
+    }
+#endif
+    return text;
+}
+
+/* the open file, the cursor's line and the status; the battery and the clock on the right */
 void status_line() {
     std::string name = g_path.empty() ? "(brak pliku)" : g_path.substr(g_path.find_last_of('/') + 1);
     int line = 0, col = 0;
     if (!g_path.empty()) g_ed.GetCursorPosition(line, col);
     ImGui::TextDisabled("%s%s   %d:%d   %s", name.c_str(), modified() ? " *" : "", line + 1, col + 1, g_status.c_str());
+    std::string bc = battery_clock();
+    if (!bc.empty()) {
+        float w = ImGui::CalcTextSize(bc.c_str()).x;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - w));
+        ImGui::TextDisabled("%s", bc.c_str());
+    }
 }
 
 /* the top line: few buttons (Menu, Run, Cofnij, Klaw., Konsola) and the file, the cursor's line and the status */
 void top_line() {
     float bh = ImGui::GetFrameHeight() * 1.25f, fs = ImGui::GetFontSize();
+    /* dual: the bar on the bottom (touch) screen, large: the keyboard's font a bit smaller, five buttons across */
+    const float DUAL_FONT = 0.72f;
+    float bw = 0;
+    if (g_dual) {
+        fs = (g_osk.font ? g_osk.font->FontSize : fs) * DUAL_FONT;
+        bh = fs * 2.0f;
+        bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 4 - 4) / 5;
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2, 2));
     ImGui::BeginChild("pasek", ImVec2(0, bh + 4), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PopStyleVar();
+    if (g_dual && g_osk.font) { ImGui::PushFont(g_osk.font); ImGui::SetWindowFontScale(DUAL_FONT); }
     touch_scroll(true);
     bool first = true;
     auto B = [&](const char* label, int lit = 0) {      /* lit: 1 = on (blue), 2 = selecting (orange) */
         if (!first) ImGui::SameLine();
         first = false;
         if (lit) ImGui::PushStyleColor(ImGuiCol_Button, lit == 2 ? ImVec4(0.75f, 0.55f, 0.1f, 1) : ImVec4(0.26f, 0.42f, 0.7f, 1));
-        bool r = ImGui::Button(label, ImVec2(0, bh));
+        bool r = ImGui::Button(label, ImVec2(bw, bh));
         if (lit) ImGui::PopStyleColor();
         return r;
     };
     if (B("  Menu  ")) { g_menuScreen = true; g_menuTab = 0; }
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, running() ? ImVec4(0.55f, 0.18f, 0.18f, 1) : ImVec4(0.16f, 0.45f, 0.22f, 1));
-    if (!running()) { if (ImGui::Button("  \xe2\x96\xb6 Run  ", ImVec2(0, bh))) run_start(); }
-    else if (ImGui::Button("  Stop  ", ImVec2(0, bh))) { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
+    if (!running()) { if (ImGui::Button("  \xe2\x96\xb6 Run  ", ImVec2(bw, bh))) run_start(); }
+    else if (ImGui::Button("  Stop  ", ImVec2(bw, bh))) { out_write("\n(zatrzymano)\n"); run_end(nullptr); g_status = "zatrzymano"; }
     ImGui::PopStyleColor();
     if (g_select) {             /* selecting: what can be done with the selection, right here */
         if (B("Kopiuj")) { g_ed.Copy(); g_select = false; g_status = "skopiowano"; }
@@ -1057,7 +1118,9 @@ void top_line() {
         else g_osk.visible = !g_osk.visible;
     }
     bool newOut = !g_showOut && g_out.size() != g_outSeen;
-    if (B(newOut ? "Konsola \xe2\x80\xa2" : "Konsola", g_showOut ? 1 : 0)) g_showOut = !g_showOut;
+    if (g_dual) {               /* what the top screen shows: the code or the program's output */
+        if (B(g_showOut ? "\xe2\x86\x90 Kod" : newOut ? "Wynik \xe2\x80\xa2" : "Wynik", g_showOut ? 1 : 0)) g_showOut = !g_showOut;
+    } else if (B(newOut ? "Konsola \xe2\x80\xa2" : "Konsola", g_showOut ? 1 : 0)) g_showOut = !g_showOut;
     if (g_lastError && !running() && B("AI: b\xc5\x82\xc4\x85" "d")) { g_aiScreen = true; g_help = false; ai_fix_error(); }
     if (g_aiScreen || g_help || g_isoScreen || g_padScreen || g_mapScreen || g_assetsScreen) {
         if (B("\xe2\x86\x90 Kod")) g_aiScreen = g_help = g_isoScreen = g_padScreen = g_mapScreen = g_assetsScreen = false;
@@ -1067,6 +1130,7 @@ void top_line() {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (bh - fs) * 0.5f);
         status_line();
     }
+    if (g_dual && g_osk.font) ImGui::PopFont();
     ImGui::EndChild();
 }
 
@@ -1194,7 +1258,24 @@ void dual_ui(bool& quit, bool& openNew) {
     ImGui::Begin("Studio_gora", nullptr, fl);
     status_line();
     float h = ImGui::GetContentRegionAvail().y;
-    if (g_aiScreen) tool_panel(h);          /* the assistant types from the keyboard below */
+    if (g_newDlg) {                         /* the new name, large: typed on the keyboard below */
+        ImGui::PushFont(g_osk.font);
+        ImGui::Dummy(ImVec2(0, h * 0.25f));
+        ImGui::Indent(30);
+        ImGui::TextUnformatted(g_newProject ? "Nowy projekt (folder):" : "Nowy plik (.cs):");
+        ImGui::Spacing();
+        ImVec2 a = ImGui::GetCursorScreenPos();
+        float bw = ImGui::GetContentRegionAvail().x - 30, bh = ImGui::GetFontSize() * 1.8f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(a, ImVec2(a.x + bw, a.y + bh), IM_COL32(20, 22, 28, 255), 8);
+        dl->AddRect(a, ImVec2(a.x + bw, a.y + bh), IM_COL32(255, 200, 70, 230), 8, 0, 3);
+        ImGui::SetCursorScreenPos(ImVec2(a.x + 16, a.y + bh * 0.22f));
+        ImGui::TextColored(ImVec4(1, 0.85f, 0.4f, 1), "%s_", g_newName);
+        ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + bh + 20));
+        ImGui::PopFont();
+        ImGui::TextDisabled("Enter albo Utw\xc3\xb3rz na dolnym ekranie tworzy, Anuluj wraca.");
+        ImGui::Unindent(30);
+    } else if (g_aiScreen) tool_panel(h);   /* the assistant types from the keyboard below */
     else if (outTop) output_ui(h);
     else code_panel(h, false);
     ImGui::End();
@@ -1203,15 +1284,20 @@ void dual_ui(bool& quit, bool& openNew) {
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + half.y));
     ImGui::SetNextWindowSize(half);
     ImGui::Begin("Studio_dol", nullptr, fl);
-    if (g_menuScreen) menu_screen_ui(quit, openNew);
-    else if (g_newDlg) {                    /* the name from the keyboard below; Enter or Utwórz makes it */
-        float bh = ImGui::GetFrameHeight() * 1.4f, fs = ImGui::GetFontSize();
-        ImGui::Text("%s", g_newProject ? "Nazwa projektu (folderu):" : "Nazwa pliku (.cs):");
+    if (g_menuScreen) {                     /* large letters and tiles; the lists scroll with a finger */
+        ImGui::PushFont(g_uiBig);
+        menu_screen_ui(quit, openNew);
+        ImGui::PopFont();
+    } else if (g_newDlg) {                  /* the name from the keyboard below; Enter or Utwórz makes it */
+        ImGui::PushFont(g_uiBig);           /* the name itself is on the top screen, large */
+        float bh = ImGui::GetFrameHeight() * 1.9f;
+        float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.22f, 1));
+        if (ImGui::Button("Utw\xc3\xb3rz", ImVec2(bw, bh)) && g_newName[0]) { create_new(); g_newDlg = false; }
+        ImGui::PopStyleColor();
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(1, 0.85f, 0.4f, 1), "%s_", g_newName);
-        if (ImGui::Button("Utw\xc3\xb3rz", ImVec2(fs * 8, bh)) && g_newName[0]) { create_new(); g_newDlg = false; }
-        ImGui::SameLine();
-        if (ImGui::Button("Anuluj", ImVec2(fs * 8, bh))) g_newDlg = false;
+        if (ImGui::Button("Anuluj", ImVec2(bw, bh))) g_newDlg = false;
+        ImGui::PopFont();
         ImVec2 avail = ImGui::GetContentRegionAvail();
         g_osk.Draw(avail.x, avail.y);
     } else {
@@ -1476,9 +1562,14 @@ extern "C" int studio_run(const StudioConfig* cfg) {
                 if (d[0]) cfg->log(d);
             }
             if (ev.type == SDL_QUIT) quit = true;
+            if (studio_compact() && ev.type == SDL_CONTROLLERBUTTONDOWN && ev.cbutton.button == SDL_CONTROLLER_BUTTON_START)
+                g_startPressed = true;
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE && ev.window.windowID == SDL_GetWindowID(win)) quit = true;
         }
         if (cfg->quitRequested && cfg->quitRequested()) quit = true;
+        if (studio_compact() && !g_startPad)
+            for (int i = 0; i < SDL_NumJoysticks() && !g_startPad; i++)
+                if (SDL_IsGameController(i)) g_startPad = SDL_GameControllerOpen(i);
         {   /* the on-screen keyboard reads the pad itself; ImGui's gamepad navigation only while it is hidden */
             static Uint32 last = SDL_GetTicks();
             Uint32 now = SDL_GetTicks();
@@ -1507,6 +1598,11 @@ extern "C" int studio_run(const StudioConfig* cfg) {
         ImGui::NewFrame();
         if (openMenu) { g_menuScreen = true; openMenu = false; }
         if (frame_ui()) quit = true;
+        if (g_startPressed) {           /* START: Run, or Stop (a game too: its buttons on the top screen have no touch) */
+            g_startPressed = false;
+            if (game_shown()) game_stop();
+            else pad_action(PA_RUN);
+        }
         if (io.MouseDown[0] && io.MouseSource == ImGuiMouseSource_TouchScreen)   /* a dot where the finger is: the touch got here */
             ImGui::GetForegroundDrawList()->AddCircleFilled(io.MousePos, g_select ? 22.0f : 14.0f,
                                                             g_select ? IM_COL32(255, 140, 30, 170) : IM_COL32(255, 220, 80, 140), 20);
